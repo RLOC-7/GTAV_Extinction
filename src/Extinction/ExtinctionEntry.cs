@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Windows.Forms;
 using Extinction.Core;
 using Extinction.Debug;
+using Extinction.Zombies;
 using GTA;
 
 namespace Extinction
@@ -18,6 +19,7 @@ namespace Extinction
     {
         private GameContext _context;
         private DebugManager _debugManager;
+        private ZombieManager _zombieManager;
         private string _scriptsDirectory;
         private bool _initialized;
 
@@ -145,6 +147,10 @@ namespace Extinction
 
                 _debugManager = new DebugManager(_context);
                 _context.RegisterSystem(_debugManager);
+
+                _zombieManager = new ZombieManager(_context);
+                _context.RegisterSystem(_zombieManager);
+                _context.Services.Register(_zombieManager);
 
                 _context.Initialize();
 

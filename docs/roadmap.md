@@ -3,7 +3,7 @@
 Milestone: **"Extinction carregando no GTA V sem erros e com infraestrutura pronta
 para receber o Zombie System."**
 
-## Phase 0 — Foundation (current)
+## Phase 0 — Foundation (done)
 
 - [x] Repository + solution + project scaffolding
 - [x] Buildable net48 SHVDN assembly
@@ -17,9 +17,23 @@ para receber o Zombie System."**
 **Exit criteria:** The mod loads in GTA V without errors and can be enabled /
 disabled / reloaded safely.
 
-## Phase 1 — Zombies
-Zombie entity, manager, factory, spawner, AI (idle/investigate/chase/attack/
-search), detection, death, despawn.
+## Phase 1 — Zombies (current)
+
+- [x] Pure zombie AI state machine (idle / investigate / chase / attack / search / dead)
+- [x] Zombie status + perception + tunable AI config (pure, unit-tested)
+- [x] Spawn policy (population caps, distance ring, no line-of-sight pop-in)
+- [x] Despawn policy (dead grace period, smart far cull)
+- [x] Population counter (global / local)
+- [x] `WorldPosition` pure 3D value type
+- [x] `ZombieEntity` SHVDN adapter (tasks, attacks, ragdoll death, cleanup)
+- [x] `ZombieManager` (ambient spawning, FSM driving, relationship, despawn)
+- [x] `[Zombie]` / `[Spawn]` / `[Population]` / `[Despawn]` config sections
+- [x] Debug: `Zombies: X/Y` on the overlay + `zombies` / `spawn zombie` / `clear zombies` commands
+- [x] Unit tests (AI transitions, spawner policy, population, despawn policy)
+
+**Exit criteria:** Zombies spawn around the player, stalk in a predictable
+FSM, attack, die, and are despawned cleanly; population respects the configured
+caps.
 
 ## Phase 2 — Horde
 Horde manager, director, noise system, migration, dynamic population, zombie

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using Extinction.Core;
+using Extinction.Zombies;
 using GTA;
 
 namespace Extinction.Debug
@@ -15,6 +16,7 @@ namespace Extinction.Debug
     public sealed class DebugManager : IGameSystem, IFrequencyTickable
     {
         private readonly GameContext _context;
+        private ZombieManager _zombieManager;
 
         /// <summary>Initializes the debug system bound to a game context.</summary>
         public DebugManager(GameContext context)
@@ -45,6 +47,8 @@ namespace Extinction.Debug
 
             OverlayToggleKey = ReadKey("Debug", "OverlayKey", OverlayToggleKey);
             DebugToggleKey = ReadKey("Debug", "DebugKey", DebugToggleKey);
+
+            _zombieManager = _context.Services.Resolve<ZombieManager>();
 
             _context.Logger.Info(
                 "Debug system initialized (enabled={0}, overlay key={1}, debug key={2}).",
@@ -114,7 +118,7 @@ namespace Extinction.Debug
         {
             if (args == null || args.Count == 0)
             {
-                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status");
+                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n], clear zombies");
                 return true;
             }
 
@@ -134,9 +138,68 @@ namespace Extinction.Debug
                     ShowStatus();
                     return true;
 
+                case "zombies":
+                    ShowZombies();
+                    return true;
+
+                case "spawn":
+                    return HandleSpawnCommand(args);
+
+                case "clear":
+                    return HandleClearCommand(args);
+
                 default:
                     return false;
             }
+        }
+
+        private bool HandleSpawnCommand(IReadOnlyList<string> args)
+        {
+            if (args.Count < 2 || !string.Equals(args[1], "zombie", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            DebugCommands.TryGetInt(args, 2, out var count);
+            if (count < 1)
+            {
+                count = 1;
+            }
+
+            if (_zombieManager == null)
+            {
+                _context.Logger.Warning("Zombie system is not available.");
+                return true;
+            }
+
+            var spawned = _zombieManager.SpawnZombiesNearPlayer(count);
+            _context.Logger.Info("Spawned {0}/{1} zombies near the player.", spawned, count);
+            return true;
+        }
+
+        private bool HandleClearCommand(IReadOnlyList<string> args)
+        {
+            if (args.Count < 2 || !string.Equals(args[1], "zombies", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (_zombieManager == null)
+            {
+                _context.Logger.Warning("Zombie system is not available.");
+                return true;
+            }
+
+            var removed = _zombieManager.ClearAll();
+            _context.Logger.Info("Cleared {0} zombies.", removed);
+            return true;
+        }
+
+        private void ShowZombies()
+        {
+            var count = _zombieManager?.ZombieCount ?? 0;
+            var max = _zombieManager?.MaxGlobal ?? 0;
+            _context.Logger.Info("Zombies: {0}/{1} active.", count, max);
         }
 
         private static IReadOnlyList<string> Slice(IReadOnlyList<string> source, int start)
@@ -157,21 +220,30 @@ namespace Extinction.Debug
 
         private void ShowStatus()
         {
+            var zombieCount = _zombieManager?.ZombieCount ?? 0;
+            var zombieMax = _zombieManager?.MaxGlobal ?? 0;
+
             _context.Logger.Info(
-                "Extinction {0} | running={1} | debug={2} | overlay={3}",
+                "Extinction {0} | running={1} | debug={2} | overlay={3} | zombies={4}/{5}",
                 ModInfo.Version,
                 _context.IsRunning,
                 IsDebugEnabled,
-                OverlayVisible);
+                OverlayVisible,
+                zombieCount,
+                zombieMax);
         }
 
         private void DrawOverlay()
         {
+            var zombieCount = _zombieManager?.ZombieCount ?? 0;
+            var zombieMax = _zombieManager?.MaxGlobal ?? 0;
+
             var text =
                 $"EXTINCTION DEBUG\n" +
                 $"Version: {ModInfo.Version}\n" +
                 $"Running: {_context.IsRunning}\n" +
-                $"Debug: {IsDebugEnabled}";
+                $"Debug: {IsDebugEnabled}\n" +
+                $"Zombies: {zombieCount}/{zombieMax}";
 
             GTA.UI.Screen.ShowSubtitle(text, 1000);
         }

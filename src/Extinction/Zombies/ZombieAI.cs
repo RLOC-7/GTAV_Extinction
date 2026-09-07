@@ -1,0 +1,182 @@
+namespace Extinction.Zombies
+{
+    /// <summary>
+    /// Pure finite-state machine for zombie behavior. It takes a
+    /// <see cref="ZombieStatus"/> and a <see cref="ZombiePerception"/> and only
+    /// mutates state data; the game adapter translates the resulting state into
+    /// GTA tasks. All timings use an externally supplied game clock so the
+    /// machine is deterministic and unit-testable.
+    /// </summary>
+    public sealed class ZombieAI
+    {
+        private readonly ZombieAIConfig _config;
+        private long _stateEnteredAtMs;
+        private long _attackCooldownUntilMs;
+
+        /// <summary>Initializes the state machine with the given tuning.</summary>
+        public ZombieAI(ZombieAIConfig config)
+        {
+            _config = config;
+        }
+
+        /// <summary>
+        /// Advances the zombie's state given what it perceived this tick.
+        /// </summary>
+        public void Update(ZombieStatus zombie, ZombiePerception perception, long nowMs)
+        {
+            if (zombie == null)
+            {
+                return;
+            }
+
+            if (zombie.State == ZombieState.Dead)
+            {
+                return;
+            }
+
+            zombie.LastUpdateMs = nowMs;
+
+            if (zombie.Health <= 0f)
+            {
+                Enter(zombie, ZombieState.Dead, nowMs);
+                zombie.DeathTimeMs = nowMs;
+                zombie.AttackRequested = false;
+                return;
+            }
+
+            switch (zombie.State)
+            {
+                case ZombieState.Idle:
+                    UpdateIdle(zombie, perception, nowMs);
+                    break;
+
+                case ZombieState.Investigating:
+                    UpdateInvestigating(zombie, perception, nowMs);
+                    break;
+
+                case ZombieState.Chasing:
+                    UpdateChasing(zombie, perception, nowMs);
+                    break;
+
+                case ZombieState.Attacking:
+                    UpdateAttacking(zombie, perception, nowMs);
+                    break;
+
+                case ZombieState.Searching:
+                    UpdateSearching(zombie, perception, nowMs);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Acknowledges that the adapter performed the requested attack swing,
+        /// starting the cooldown period.
+        /// </summary>
+        public void CompleteAttack(ZombieStatus zombie, long nowMs)
+        {
+            zombie.AttackRequested = false;
+            _attackCooldownUntilMs = nowMs + _config.AttackCooldownMs;
+        }
+
+        private void UpdateIdle(ZombieStatus zombie, ZombiePerception perception, long nowMs)
+        {
+            if (perception != null && perception.HasTarget && perception.CanSeeTarget)
+            {
+                zombie.LastKnownTargetPosition = perception.TargetPosition;
+                Enter(zombie, ZombieState.Chasing, nowMs);
+                return;
+            }
+
+            if (perception != null && perception.HeardNoise)
+            {
+                zombie.LastKnownTargetPosition = perception.NoisePosition;
+                Enter(zombie, ZombieState.Investigating, nowMs);
+            }
+        }
+
+        private void UpdateInvestigating(ZombieStatus zombie, ZombiePerception perception, long nowMs)
+        {
+            if (perception != null && perception.HasTarget && perception.CanSeeTarget)
+            {
+                zombie.LastKnownTargetPosition = perception.TargetPosition;
+                Enter(zombie, ZombieState.Chasing, nowMs);
+                return;
+            }
+
+            if (nowMs - _stateEnteredAtMs >= _config.InvestigateTimeoutMs)
+            {
+                Enter(zombie, ZombieState.Idle, nowMs);
+            }
+        }
+
+        private void UpdateChasing(ZombieStatus zombie, ZombiePerception perception, long nowMs)
+        {
+            if (perception == null || !perception.HasTarget || perception.TargetDistance > _config.LoseTargetDistance)
+            {
+                Enter(zombie, ZombieState.Searching, nowMs);
+                return;
+            }
+
+            if (perception.TargetDistance <= _config.AttackRange)
+            {
+                Enter(zombie, ZombieState.Attacking, nowMs);
+                return;
+            }
+
+            zombie.LastKnownTargetPosition = perception.TargetPosition;
+        }
+
+        private void UpdateAttacking(ZombieStatus zombie, ZombiePerception perception, long nowMs)
+        {
+            if (perception == null || !perception.HasTarget || perception.TargetDistance > _config.LoseTargetDistance)
+            {
+                Enter(zombie, ZombieState.Searching, nowMs);
+                return;
+            }
+
+            if (perception.TargetDistance > _config.AttackRange)
+            {
+                Enter(zombie, ZombieState.Chasing, nowMs);
+                return;
+            }
+
+            if (nowMs >= _attackCooldownUntilMs)
+            {
+                zombie.AttackRequested = true;
+            }
+        }
+
+        private void UpdateSearching(ZombieStatus zombie, ZombiePerception perception, long nowMs)
+        {
+            if (perception != null && perception.HasTarget && perception.CanSeeTarget)
+            {
+                zombie.LastKnownTargetPosition = perception.TargetPosition;
+                Enter(zombie, ZombieState.Chasing, nowMs);
+                return;
+            }
+
+            if (nowMs - _stateEnteredAtMs >= _config.SearchTimeoutMs)
+            {
+                Enter(zombie, ZombieState.Idle, nowMs);
+            }
+        }
+
+        private void Enter(ZombieStatus zombie, ZombieState state, long nowMs)
+        {
+            if (zombie.State == state)
+            {
+                return;
+            }
+
+            zombie.State = state;
+            zombie.AttackRequested = false;
+
+            if (state == ZombieState.Dead)
+            {
+                return;
+            }
+
+            _stateEnteredAtMs = nowMs;
+        }
+    }
+}

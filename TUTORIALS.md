@@ -1,6 +1,6 @@
 # GTA V: Extinction — Guia de Uso
 
-> **Versão:** 0.1.0 (Phase 0 — Foundation)
+> **Versão:** 0.1.0 (Phase 1 — Zombies)
 > Este guia descreve como instalar, configurar e usar o mod **GTA V: Extinction**
 > no estado atual do desenvolvimento.
 
@@ -11,17 +11,24 @@
 **GTA V: Extinction** é um mod de sobrevivência zumbi para GTA V Single-Player,
 desenvolvido do zero em C# usando ScriptHookVDotNet 3.
 
-No estado atual (**Phase 0 — Foundation**), o mod ainda **não possui zumbis**.
-Ele carrega dentro do jogo e fornece a base de infraestrutura:
+No estado atual (**Phase 1 — Zombies**), o mod carrega dentro do jogo, fornece a
+infraestrutura de debug/config/log **e já possui Zumbis Funcionais**:
 
-- carregamento e inicialização seguros dentro do GTA V;
+- população ambiente de zumbis que surge ao redor do jogador (fora do campo de
+  visão), respeitando limites de população globais e locais;
+- IA por máquina de estados: `Idle` (parado) → `Investigating` (investigando
+  barulho) → `Chasing` (perseguindo) → `Attacking` (atacando) →
+  `Searching` (procurando o alvo perdido) → `Idle`;
+- zumbis perseguem o jogador, atacam com dano, morrem (ragdoll), e são
+  removidos do mundo após um período ou quando ficam irrelevantes;
+- visual sem assets custom: peds vanila com roupa aleatória, pele pálida e
+  andar cambaleante (clips de movimento);
 - logger centralizado (arquivo de log);
 - configuração externa via arquivo `.ini` (sem precisar recompilar);
-- game loop com frequências configuráveis;
 - sistema de debug (overlay e comandos no chat).
 
-Os zumbis e a jogabilidade de sobrevivência serão adicionados em fases futuras
-(fase 1 em diante do [PROJECT_PLAN.md](PROJECT_PLAN.md)).
+As hordas e a jogabilidade de sobrevivência serão adicionados em fases futuras
+(fase 2 em diante do [PROJECT_PLAN.md](PROJECT_PLAN.md)).
 
 ---
 
@@ -110,10 +117,6 @@ O caminho do log e a criação da pasta de logs: veja a seção [Logs](#7-logs).
 Os comandos são digitados no chat do jogo (normalmente a tecla **T** para abrir
 o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 
-> **Nota:** como o mod está na Phase 0, hoje existem apenas comandos de
-> infraestrutura/debug. Os comandos de zumbis (spawn, horda, etc.) virão em
-> fases futuras.
-
 ### Sintaxe geral
 
 ```
@@ -127,7 +130,10 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 | `/extinction` | Mostra o resumo de uso dos comandos. |
 | `/extinction debug [on\|off]` | Liga (`on`) ou desliga (`off`) o modo debug. Sem argumento, alterna o estado atual. |
 | `/extinction overlay [on\|off]` | Mostra ou esconde o overlay de status na tela. Sem argumento, alterna. |
-| `/extinction status` | Exibe o status do mod (versão, se está rodando, debug, overlay) no log. |
+| `/extinction status` | Exibe o status do mod (versão, running, debug, overlay, zumbis) no log. |
+| `/extinction zombies` | Exibe quantos zumbis estão ativos no mundo (`X/Y`). |
+| `/extinction spawn zombie [n]` | Gera `n` zumbis ao redor do jogador imediatamente (padrão: 1). |
+| `/extinction clear zombies` | Remove todos os zumbis do mundo. |
 
 ### Exemplos
 
@@ -137,6 +143,9 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 /extinction debug off
 /extinction overlay on
 /extinction status
+/extinction zombies
+/extinction spawn zombie 5
+/extinction clear zombies
 ```
 
 Também é possível usar `1`/`0` ou `true`/`false` no lugar de `on`/`off`:
@@ -169,7 +178,8 @@ Quando ativado, o overlay exibe uma legenda de debug com:
 
 - `Version` — versão do mod;
 - `Running` — se o mod está em execução;
-- `Debug` — se o modo debug está ativo.
+- `Debug` — se o modo debug está ativo;
+- `Zombies` — número de zumbis ativos / máximo global (ex.: `12/40`).
 
 O overlay é desenhado como subtítulo dentro do jogo e é atualizado em
 intervalos regulares (não a cada quadro).
@@ -238,6 +248,34 @@ ShowMetrics=true
 ShowFps=true
 OverlayKey=F9
 DebugKey=F11
+
+[Zombie]
+MaxHealth=100
+AttackDamage=15
+MovementClipSet=move_m@drunk@verydrunk
+VisionDistance=45
+AcquisitionDistance=50
+AttackRange=1.6
+LoseTargetDistance=60
+InvestigateTimeoutMs=6000
+SearchTimeoutMs=10000
+AttackCooldownMs=1400
+WalkSpeed=0.9
+ChaseSpeed=1.8
+
+[Spawn]
+SpawnIntervalMs=1500
+MinSpawnDistance=45
+MaxSpawnDistance=120
+
+[Population]
+MaxGlobal=40
+MaxLocal=8
+LocalCheckRadius=40
+
+[Despawn]
+DeadDespawnDelayMs=10000
+CullDistance=120
 ```
 
 ### Descrição das chaves
@@ -271,6 +309,49 @@ Usado principalmente para desenvolvimento/performance.
 > As opções `ShowMetrics` e `ShowFps` ainda são **reservadas** — nesta versão
 > elas não alteram comportamento; serão implementadas conforme o overlay
 > evolui.
+
+**`[Zombie]`** — características dos zumbis (Phase 1: apenas `Walker`):
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `MaxHealth` | int | `100` | Vida máxima de cada zumbi. |
+| `AttackDamage` | int | `15` | Dano aplicado ao jogador por golpe. |
+| `MovementClipSet` | nome de clip | `move_m@drunk@verydrunk` | Clip de movimento (andar cambaleante). Vazio desativa. |
+| `VisionDistance` | float (m) | `45` | Alcance de visão do zumbi. |
+| `AcquisitionDistance` | float (m) | `50` | Distância em que um jogador visível inicia a perseguição. |
+| `AttackRange` | float (m) | `1.6` | Distância em que a perseguição evolui para ataque. |
+| `LoseTargetDistance` | float (m) | `60` | Perda de alvo na perseguição (entra em `Searching`). |
+| `InvestigateTimeoutMs` | ms | `6000` | Tempo investigando um barulho antes de desistir. |
+| `SearchTimeoutMs` | ms | `10000` | Tempo procurando o alvo perdido antes de voltar ao `Idle`. |
+| `AttackCooldownMs` | ms | `1400` | Intervalo mínimo entre dois golpes. |
+| `WalkSpeed` | float | `0.9` | Velocidade ao andar (não perseguindo). |
+| `ChaseSpeed` | float | `1.8` | Velocidade ao perseguir. |
+
+**`[Spawn]`** — geração ambiente:
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `SpawnIntervalMs` | ms | `1500` | Intervalo entre tentativas de spawn. |
+| `MinSpawnDistance` | float (m) | `45` | Distância mínima do jogador para surgir. |
+| `MaxSpawnDistance` | float (m) | `120` | Distância máxima do jogador para surgir. |
+
+**`[Population]`** — limites populacionais:
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `MaxGlobal` | int | `40` | Teto global de zumbis no mundo. |
+| `MaxLocal` | int | `8` | Máximo de zumbis perto de um mesmo ponto. |
+| `LocalCheckRadius` | float (m) | `40` | Raio usado para contar zumbis "locais". |
+
+**`[Despawn]`** — remoção de zumbis:
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `DeadDespawnDelayMs` | ms | `10000` | Tempo que um cadáver permanece antes de ser removido. |
+| `CullDistance` | float (m) | `120` | Zumbis vivos além dessa distância, sem engajamento nem visão, são removidos. |
+
+> Os zumbis nunca surgem dentro do campo de visão do jogador: a geração é
+> rejeitada quando há linha de visão desobstruída até o ponto candidato.
 
 ---
 
@@ -317,10 +398,19 @@ em tempo de execução.
 - configuração externa (INI);
 - overlay e comandos de debug.
 
-**Em desenvolvimento (fases futuras):**
+**Implementado (Phase 1 — Zombies):**
 
-- zumbis (spawn, IA, perseguição, ataque, morte);
-- hordas;
+- IA de zumbi por máquina de estados (idle / investigar / perseguir / atacar /
+  procurar / morto);
+- geração ambiente de zumbis ao redor do jogador com limites de população;
+- ataque com dano, morte (ragdoll) e remoção (despawn com período de graça);
+- visual com peds vanila (roupa aleatória, pele pálida, andar cambaleante);
+- novos comandos e contador de zumbis no overlay;
+- seções `[Zombie]`, `[Spawn]`, `[Population]`, `[Despawn]` no `.ini`.
+
+**Em desenvolvimento (próximas fases):**
+
+- hordas (director, migração, novos tipos de zumbi);
 - sobrevivência (fome, sede, stamina, infecção);
 - loot e inventário;
 - zonas, sobreviventes, abrigo, progressão e salvamento.

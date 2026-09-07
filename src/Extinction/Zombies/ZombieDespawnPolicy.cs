@@ -1,0 +1,44 @@
+using Extinction.Core;
+
+namespace Extinction.Zombies
+{
+    /// <summary>
+    /// Pure rules deciding when a tracked zombie should be removed from the
+    /// world. Keeps despawn logic testable; the adapter feeds the runtime
+    /// facts (engagement state, visibility, time since death).
+    /// </summary>
+    public static class ZombieDespawnPolicy
+    {
+        /// <summary>
+        /// Decides whether the given zombie should be despawned now. Dead
+        /// zombies are kept for a short grace period so corpses can be seen,
+        /// while alive zombies only leave when they are far away and no longer
+        /// relevant to the player (not engaged, not visible).
+        /// </summary>
+        public static bool ShouldDespawn(
+            ZombieDespawnConfig config,
+            long nowMs,
+            ZombieStatus zombie,
+            WorldPosition playerPosition,
+            bool isEngaged,
+            bool isVisible)
+        {
+            if (config == null || zombie == null)
+            {
+                return false;
+            }
+
+            if (zombie.State == ZombieState.Dead)
+            {
+                return nowMs - zombie.DeathTimeMs >= config.DeadDespawnDelayMs;
+            }
+
+            if (isEngaged || isVisible)
+            {
+                return false;
+            }
+
+            return zombie.Position.DistanceTo(playerPosition) > config.CullDistance;
+        }
+    }
+}
