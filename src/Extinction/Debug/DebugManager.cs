@@ -1,0 +1,161 @@
+using System;
+using System.Collections.Generic;
+using System.Windows.Forms;
+using Extinction.Core;
+using GTA;
+
+namespace Extinction.Debug
+{
+    /// <summary>
+    /// Handles debug-mode state and input. In Phase 0 this provides command
+    /// parsing, a toggleable status overlay, and a debug hot-key. It implements
+    /// <see cref="IFrequencyTickable"/> so its cheap HUD refresh runs at a
+    /// modest cadence rather than every frame.
+    /// </summary>
+    public sealed class DebugManager : IGameSystem, IFrequencyTickable
+    {
+        private readonly GameContext _context;
+
+        /// <summary>Initializes the debug system bound to a game context.</summary>
+        public DebugManager(GameContext context)
+        {
+            _context = context;
+        }
+
+        /// <summary>Whether debug mode is currently enabled.</summary>
+        public bool IsDebugEnabled { get; set; }
+
+        /// <summary>Whether the in-game overlay is visible.</summary>
+        public bool OverlayVisible { get; set; }
+
+        /// <summary>Boolean switch held to toggle the overlay (Default: F8).</summary>
+        public Keys OverlayToggleKey { get; set; } = Keys.F8;
+
+        /// <inheritdoc />
+        public TickFrequency TickFrequency => TickFrequency.Regular;
+
+        /// <inheritdoc />
+        public void Initialize()
+        {
+            IsDebugEnabled = _context.Configuration.GetBool("General", "Debug", false);
+            OverlayVisible = _context.Configuration.GetBool("Debug", "DrawOverlay", false);
+            _context.Logger.Info($"Debug system initialized (enabled={IsDebugEnabled}).");
+        }
+
+        /// <inheritdoc />
+        public void Tick()
+        {
+            if (OverlayVisible)
+            {
+                DrawOverlay();
+            }
+        }
+
+        /// <inheritdoc />
+        public void Shutdown()
+        {
+            _context.Logger.Debug("Debug system shut down.");
+        }
+
+        /// <summary>
+        /// Handles a key press, toggling the debug overlay or debug mode.
+        /// </summary>
+        public void HandleKey(KeyEventArgs e)
+        {
+            if (e.KeyCode == OverlayToggleKey)
+            {
+                OverlayVisible = !OverlayVisible;
+                _context.Logger.Info($"Debug overlay {(OverlayVisible ? "shown" : "hidden")}.");
+                return;
+            }
+
+            // Ctrl+F8 toggles debug mode globally.
+            if (e.KeyCode == Keys.F8 && e.Control)
+            {
+                IsDebugEnabled = !IsDebugEnabled;
+                _context.Logger.Info($"Debug mode {(IsDebugEnabled ? "enabled" : "disabled")}.");
+            }
+        }
+
+        /// <summary>
+        /// Handles a parsed slash command. Returns true when the command was
+        /// recognized.
+        /// </summary>
+        public bool HandleCommand(string command, IReadOnlyList<string> args)
+        {
+            switch (command)
+            {
+                case "extinction":
+                    return HandleExtinctionCommand(args);
+                default:
+                    return false;
+            }
+        }
+
+        private bool HandleExtinctionCommand(IReadOnlyList<string> args)
+        {
+            if (args == null || args.Count == 0)
+            {
+                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status");
+                return true;
+            }
+
+            switch (args[0].ToLowerInvariant())
+            {
+                case "debug":
+                    IsDebugEnabled = DebugCommands.ParseFlag(Slice(args, 1), IsDebugEnabled);
+                    _context.Logger.Info($"Debug mode {(IsDebugEnabled ? "enabled" : "disabled")}.");
+                    return true;
+
+                case "overlay":
+                    OverlayVisible = DebugCommands.ParseFlag(Slice(args, 1), OverlayVisible);
+                    _context.Logger.Info($"Overlay {(OverlayVisible ? "shown" : "hidden")}.");
+                    return true;
+
+                case "status":
+                    ShowStatus();
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        private static IReadOnlyList<string> Slice(IReadOnlyList<string> source, int start)
+        {
+            if (source == null || start >= source.Count)
+            {
+                return Array.Empty<string>();
+            }
+
+            var result = new List<string>(source.Count - start);
+            for (var i = start; i < source.Count; i++)
+            {
+                result.Add(source[i]);
+            }
+
+            return result;
+        }
+
+        private void ShowStatus()
+        {
+            _context.Logger.Info(
+                "Extinction {0} | running={1} | debug={2} | overlay={3}",
+                ModInfo.Version,
+                _context.IsRunning,
+                IsDebugEnabled,
+                OverlayVisible);
+        }
+
+        private void DrawOverlay()
+        {
+            var text =
+                $"EXTINCTION DEBUG\n" +
+                $"Version: {ModInfo.Version}\n" +
+                $"Running: {_context.IsRunning}\n" +
+                $"Debug: {IsDebugEnabled}";
+
+            GTA.UI.Screen.ShowSubtitle(text, 1000);
+        }
+    }
+}

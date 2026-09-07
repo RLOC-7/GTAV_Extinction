@@ -1,0 +1,24 @@
+# Build output
+bin/
+obj/
+*.user
+*.suo
+
+# Visual Studio
+.vs/
+*.userosscache
+*.sln.docstates
+
+# Logs
+logs/
+*.log
+
+# Test results
+TestResults/
+
+# Config (runtime copies)
+config/*.ini.copy
+
+# IDE
+.idea/
+.vscode/
