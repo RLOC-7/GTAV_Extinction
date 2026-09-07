@@ -28,8 +28,11 @@ namespace Extinction.Debug
         /// <summary>Whether the in-game overlay is visible.</summary>
         public bool OverlayVisible { get; set; }
 
-        /// <summary>Boolean switch held to toggle the overlay (Default: F8).</summary>
-        public Keys OverlayToggleKey { get; set; } = Keys.F8;
+        /// <summary>Key toggling the status overlay (default: F9, configurable).</summary>
+        public Keys OverlayToggleKey { get; set; } = Keys.F9;
+
+        /// <summary>Key toggling debug mode (default: F11, configurable).</summary>
+        public Keys DebugToggleKey { get; set; } = Keys.F11;
 
         /// <inheritdoc />
         public TickFrequency TickFrequency => TickFrequency.Regular;
@@ -39,7 +42,23 @@ namespace Extinction.Debug
         {
             IsDebugEnabled = _context.Configuration.GetBool("General", "Debug", false);
             OverlayVisible = _context.Configuration.GetBool("Debug", "DrawOverlay", false);
-            _context.Logger.Info($"Debug system initialized (enabled={IsDebugEnabled}).");
+
+            OverlayToggleKey = ReadKey("Debug", "OverlayKey", OverlayToggleKey);
+            DebugToggleKey = ReadKey("Debug", "DebugKey", DebugToggleKey);
+
+            _context.Logger.Info(
+                "Debug system initialized (enabled={0}, overlay key={1}, debug key={2}).",
+                IsDebugEnabled,
+                OverlayToggleKey,
+                DebugToggleKey);
+        }
+
+        private Keys ReadKey(string section, string key, Keys fallback)
+        {
+            var raw = _context.Configuration.GetString(section, key, null);
+            return Enum.TryParse<Keys>(raw, true, out var parsed) && parsed != 0
+                ? parsed
+                : fallback;
         }
 
         /// <inheritdoc />
@@ -69,8 +88,7 @@ namespace Extinction.Debug
                 return;
             }
 
-            // Ctrl+F8 toggles debug mode globally.
-            if (e.KeyCode == Keys.F8 && e.Control)
+            if (e.KeyCode == DebugToggleKey)
             {
                 IsDebugEnabled = !IsDebugEnabled;
                 _context.Logger.Info($"Debug mode {(IsDebugEnabled ? "enabled" : "disabled")}.");

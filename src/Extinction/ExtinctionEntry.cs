@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
@@ -17,32 +18,85 @@ namespace Extinction
     {
         private GameContext _context;
         private DebugManager _debugManager;
+        private string _scriptsDirectory;
         private bool _initialized;
 
         /// <summary>
-        /// Resolves the scripts directory where this assembly is loaded from.
-        /// SHVDN loads mod DLLs from the game's <c>scripts</c> folder, so the
-        /// assembly location is authoritative.
+        /// Resolves the scripts directory. SHVDN loads mod assemblies with
+        /// shadow copying enabled, so <c>Assembly.Location</c> may point at a
+        /// temporary copy rather than the real <c>scripts</c> folder. To stay
+        /// reliable, the deployed <c>config\extinction.ini</c> file is used as
+        /// the anchor: the real scripts folder is the one that contains it.
         /// </summary>
-        private static string GetScriptDirectory()
+        private static string ResolveScriptsDirectory()
         {
-            var location = Assembly.GetExecutingAssembly().Location;
-            return Path.GetDirectoryName(location) ?? ".";
+            var candidates = new List<string>();
+
+            var assembly = Assembly.GetExecutingAssembly();
+
+            var location = assembly.Location;
+            if (!string.IsNullOrWhiteSpace(location))
+            {
+                candidates.Add(Path.GetDirectoryName(location));
+            }
+
+            try
+            {
+                var codeBase = assembly.CodeBase;
+                if (!string.IsNullOrWhiteSpace(codeBase))
+                {
+                    candidates.Add(Path.GetDirectoryName(new Uri(codeBase).LocalPath));
+                }
+            }
+            catch (UriFormatException)
+            {
+                // Ignore malformed codebases; other candidates still apply.
+            }
+
+            candidates.Add(AppDomain.CurrentDomain.BaseDirectory);
+            candidates.Add(Environment.CurrentDirectory);
+
+            // The config file only exists in the real scripts folder (ours is
+            // deployed next to the DLL). Prefer the candidate holding it.
+            foreach (var candidate in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(candidate))
+                {
+                    continue;
+                }
+
+                if (File.Exists(Path.Combine(candidate, "config", "extinction.ini")))
+                {
+                    return candidate;
+                }
+            }
+
+            // Fallback: shadow copy assembly location (writable, but not the
+            // canonical scripts folder) then the app base.
+            foreach (var candidate in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            return ".";
         }
 
         /// <summary>
         /// Resolves the path to the configuration file, which sits in a
         /// <c>config</c> subfolder next to the loaded script.
         /// </summary>
-        private static string GetConfigPath()
+        private static string GetConfigPath(string scriptsDirectory)
         {
-            return Path.Combine(GetScriptDirectory(), "config", "extinction.ini");
+            return Path.Combine(scriptsDirectory, "config", "extinction.ini");
         }
 
         /// <summary>Resolves the log file path relative to the script folder.</summary>
-        private static string GetLogPath()
+        private static string GetLogPath(string scriptsDirectory)
         {
-            return Path.Combine(GetScriptDirectory(), "logs", "extinction.log");
+            return Path.Combine(scriptsDirectory, "logs", "extinction.log");
         }
 
         /// <summary>
@@ -63,14 +117,29 @@ namespace Extinction
                 return;
             }
 
-            var logger = new Logger(GetLogPath(), line => { }, logToFile: true);
+            Logger logger = null;
 
             try
             {
-                var configuration = new Configuration(GetConfigPath());
+                _scriptsDirectory = ResolveScriptsDirectory();
+
+                var configuration = new Configuration(GetConfigPath(_scriptsDirectory));
                 configuration.Load();
 
-                logger.MinLevel = configuration.GetEnum("General", "LogLevel", logger.MinLevel);
+                var logToFile = configuration.GetBool("General", "LogToFile", true);
+                logger = new Logger(GetLogPath(_scriptsDirectory), null, logToFile);
+                logger.MinLevel = configuration.GetEnum("General", "LogLevel", LogLevel.Info);
+
+                if (configuration.FileExists)
+                {
+                    logger.Info("Configuration loaded from {0}.", configuration.FilePath);
+                }
+                else
+                {
+                    logger.Warning(
+                        "Configuration file not found at {0}; using defaults. Deploy config/ into the scripts folder.",
+                        configuration.FilePath);
+                }
 
                 _context = new GameContext(logger, configuration);
 
@@ -80,11 +149,25 @@ namespace Extinction
                 _context.Initialize();
 
                 _initialized = true;
-                _context.Logger.Info("Extinction v{0} loaded successfully.", ModInfo.Version);
+                _context.Logger.Info("Extinction v{0} loaded successfully (scripts dir: {1}).", ModInfo.Version, _scriptsDirectory);
             }
             catch (Exception ex)
             {
-                logger.Error("Fatal error during initialization.", ex);
+                logger?.Error("Fatal error during initialization.", ex);
+
+                // Last-resort diagnostic when even the logger failed.
+                try
+                {
+                    using (var fallback = new Logger(GetLogPath(Environment.CurrentDirectory), null, true))
+                    {
+                        fallback.Error("Fatal error during initialization.", ex);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Nothing more we can do.
+                }
+
                 throw;
             }
         }

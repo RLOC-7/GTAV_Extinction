@@ -29,6 +29,7 @@
     <Content Include="..\..\config\extinction.ini">
       <Link>config\extinction.ini</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>config\extinction.ini</TargetPath>
     </Content>
   </ItemGroup>
 
@@ -37,6 +38,8 @@
       <ExtinctionOutput Include="$(OutputPath)Extinction.dll" />
     </ItemGroup>
     <Copy SourceFiles="$(OutputPath)Extinction.dll" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
+    <MakeDir Directories="$(GTAVScriptsDir)\config" Condition="Exists('$(GTAVScriptsDir)')" />
+    <Copy SourceFiles="$(OutputPath)config\extinction.ini" DestinationFolder="$(GTAVScriptsDir)\config" Condition="Exists('$(OutputPath)config\extinction.ini')" />
   </Target>
 
 </Project>
