@@ -109,6 +109,8 @@ namespace Extinction.World
             if (pos == null) return;
             string name = "SupplyDrop-" + (nowMs % 100000);
             loot.AddDynamicSpot(name, pos.Value, 4f, "Military", 600000);
+            Prop crate = SpawnCrate(pos.Value);
+            int flare = StartFlare(new WorldPosition(pos.Value.X + 1.5f, pos.Value.Y, pos.Value.Z));
             Blip blip = null;
             try
             {
@@ -120,7 +122,7 @@ namespace Extinction.World
             }
             catch (Exception ex) { Logger.Debug("Supply blip failed: {0}", ex.Message); }
             long life = _context.Configuration.GetInt("Events", "SupplyDropSpotMs", 600000);
-            _active.Add(new ActiveEvent { Type = WorldEventType.SupplyDrop, ExpireMs = nowMs + life, Blip = blip, SpotName = name });
+            _active.Add(new ActiveEvent { Type = WorldEventType.SupplyDrop, ExpireMs = nowMs + life, Blip = blip, SpotName = name, Crate = crate, FlareHandle = flare });
             Logger.Info("Event: supply drop at {0}.", pos.Value);
             Notification.Show("Queda de suprimentos marcada no mapa!");
         }
@@ -341,6 +343,16 @@ namespace Extinction.World
                     {
                         UpdateRescue(active, nowMs);
                     }
+                    else if (active.Type == WorldEventType.SupplyDrop)
+                    {
+                        var loot = Loot();
+                        if (loot != null && !string.IsNullOrEmpty(active.SpotName)
+                            && !loot.IsSpotAvailable(active.SpotName, nowMs))
+                        {
+                            CleanupActive(active);
+                            _active.RemoveAt(i);
+                        }
+                    }
                 }
                 catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
             }
@@ -375,6 +387,32 @@ namespace Extinction.World
             }
         }
 
+        private Prop SpawnCrate(WorldPosition pos)
+        {
+            try
+            {
+                var model = new Model("exp_prop_crate_closed_bc");
+                if (!model.IsValid) return null;
+                model.Request(2000);
+                if (!model.IsLoaded) return null;
+                var prop = GTA.World.CreateProp(model, new Vector3(pos.X, pos.Y, pos.Z), false, false);
+                model.MarkAsNoLongerNeeded();
+                if (prop == null || !prop.Exists()) return null;
+                Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, prop, true, true);
+                return prop;
+            }
+            catch (Exception ex) { Logger.Debug("Supply crate failed: {0}", ex.Message); return null; }
+        }
+
+        private int StartFlare(WorldPosition pos)
+        {
+            try
+            {
+                return Function.Call<int>(Hash.START_SCRIPT_FIRE, pos.X, pos.Y, pos.Z, 25, false);
+            }
+            catch (Exception ex) { Logger.Debug("Supply flare failed: {0}", ex.Message); return -1; }
+        }
+
         private void CleanupActive(ActiveEvent active)
         {
             try
@@ -383,6 +421,16 @@ namespace Extinction.World
                 {
                     try { active.Blip.Delete(); } catch { }
                     active.Blip = null;
+                }
+                if (active.Crate != null)
+                {
+                    try { if (active.Crate.Exists()) active.Crate.Delete(); } catch { }
+                    active.Crate = null;
+                }
+                if (active.FlareHandle >= 0)
+                {
+                    try { Function.Call(Hash.REMOVE_SCRIPT_FIRE, active.FlareHandle); } catch { }
+                    active.FlareHandle = -1;
                 }
                 if (!string.IsNullOrEmpty(active.SpotName))
                 {
@@ -508,6 +556,8 @@ namespace Extinction.World
             public WorldEventType Type;
             public long ExpireMs;
             public Ped TargetPed;
+            public Prop Crate;
+            public int FlareHandle = -1;
             public List<Ped> Peds = new List<Ped>();
             public List<Vehicle> Vehicles = new List<Vehicle>();
             public Blip Blip;

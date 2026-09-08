@@ -418,6 +418,19 @@ namespace Extinction.Loot
             _spots.Add(new LootSpot(name, pos, radius, table, cooldownMs));
         }
 
+        public bool IsSpotAvailable(string name, long nowMs)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            foreach (var s in _spots)
+            {
+                if (s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return !_spotNextMs.TryGetValue(name, out var next) || nowMs >= next;
+                }
+            }
+            return false;
+        }
+
         public void RemoveSpot(string name)
         {
             if (string.IsNullOrEmpty(name)) return;
