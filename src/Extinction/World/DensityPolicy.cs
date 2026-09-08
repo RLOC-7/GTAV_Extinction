@@ -28,7 +28,8 @@ namespace Extinction.Zones
         {
             if (threat != ZoneThreat.Extreme || string.IsNullOrEmpty(typeName)) return 1.0;
             if (typeName.Equals("Runner", StringComparison.OrdinalIgnoreCase)
-                || typeName.Equals("Brute", StringComparison.OrdinalIgnoreCase)) return 1.5;
+                || typeName.Equals("Brute", StringComparison.OrdinalIgnoreCase)
+                || typeName.Equals("Soldier", StringComparison.OrdinalIgnoreCase)) return 1.5;
             return 1.0;
         }
     }

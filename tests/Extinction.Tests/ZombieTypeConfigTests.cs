@@ -19,7 +19,7 @@ namespace Extinction.Tests
         {
             var configs = ZombieTypeConfigParser.BuildAll(EmptyConfig());
 
-            Assert.Equal(4, configs.Length);
+            Assert.Equal(5, configs.Length);
             Assert.Equal(ZombieType.Walker, configs[(int)ZombieType.Walker].Type);
             Assert.Equal(ZombieType.Runner, configs[(int)ZombieType.Runner].Type);
             Assert.Equal(ZombieType.Brute, configs[(int)ZombieType.Brute].Type);
@@ -193,6 +193,18 @@ namespace Extinction.Tests
         {
             Assert.Null(ZombieTypeConfigParser.Pick(null, 0.5));
             Assert.Null(ZombieTypeConfigParser.Pick(Array.Empty<ZombieTypeConfig>(), 0.5));
+        }
+
+        [Fact]
+        public void SoldierDefaultsAreMilitary()
+        {
+            var soldier = ZombieTypeConfigParser.Build(EmptyConfig(), ZombieType.Soldier);
+            Assert.Equal(200, soldier.MaxHealth);
+            Assert.Equal(25, soldier.AttackDamage);
+            Assert.Equal(0.12, soldier.Chance);
+            Assert.Equal("move_m@drunk@verydrunk", soldier.MovementClipSet);
+            Assert.Equal(10, soldier.PedModels.Length);
+            Assert.Contains("s_m_y_blackops_01", soldier.PedModels);
         }
     }
 }

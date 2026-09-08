@@ -31,7 +31,7 @@ namespace Extinction.Zombies
         private readonly Queue<ZombieSpawnRequest> _spawnQueue = new Queue<ZombieSpawnRequest>();
         private readonly Random _random = new Random();
 
-        private ZombieTypeConfig[] _typeConfigs = new ZombieTypeConfig[(int)ZombieType.Screamer + 1];
+        private ZombieTypeConfig[] _typeConfigs = new ZombieTypeConfig[(int)ZombieType.Soldier + 1];
         private ZombieSpawnerConfig _spawnerConfig = new ZombieSpawnerConfig();
         private ZombieDespawnConfig _despawnConfig = new ZombieDespawnConfig();
 

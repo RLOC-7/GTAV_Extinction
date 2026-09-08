@@ -163,8 +163,8 @@ namespace Extinction.Zombies
                         type,
                         maxHealth: 60,
                         attackDamage: 12,
-                        clipSet: "move_m@quick",
-                        models: "a_m_y_hipster_01, a_m_y_hippy_01, a_m_y_roadcyc_01, a_m_y_stbla_01, a_m_y_skater_01",
+                        clipSet: "move_m@drunk@verydrunk",
+                        models: "a_m_y_hipster_01, a_m_y_hippy_01, a_m_y_roadcyc_01, a_m_y_stbla_01, a_m_y_skater_01, a_m_y_juggalo_01, a_m_y_runner_01, a_m_y_runner_02, a_m_y_musclbeac_01, a_m_y_beach_01",
                         ai: new ZombieAIConfig { WalkSpeed = 1.5f, ChaseSpeed = 5.0f, AttackCooldownMs = 800 });
                     runner.JumpAttackChance = 0.3;
                     runner.PlayAudio = true;
@@ -175,8 +175,8 @@ namespace Extinction.Zombies
                         type,
                         maxHealth: 300,
                         attackDamage: 40,
-                        clipSet: "move_m@drunk@slow",
-                        models: "a_m_m_fatlatin_01, a_m_m_hillbilly_01, a_m_m_hasjew_01",
+                        clipSet: "move_m@drunk@verydrunk",
+                        models: "a_m_m_fatlatin_01, a_m_m_hillbilly_01, a_m_m_hasjew_01, a_m_y_fatdress_01, a_m_y_juggalo_01, a_m_m_fatwhite_01",
                         ai: new ZombieAIConfig { WalkSpeed = 0.5f, ChaseSpeed = 1.3f, AttackCooldownMs = 2000 });
 
                 case ZombieType.Screamer:
@@ -184,19 +184,30 @@ namespace Extinction.Zombies
                         type,
                         maxHealth: 50,
                         attackDamage: 8,
-                        clipSet: "move_injured_generic",
-                        models: "a_f_m_beach_01, a_f_y_beach_01, a_f_m_skid_01, a_m_m_trampbe_01",
+                        clipSet: "move_m@drunk@verydrunk",
+                        models: "a_f_m_beach_01, a_f_y_beach_01, a_f_m_skid_01, a_m_m_trampbe_01, a_f_m_business_02, a_f_y_hipster_01, a_f_y_tourist_01, a_f_y_yoga_01",
                         ai: new ZombieAIConfig { WalkSpeed = 0.8f, ChaseSpeed = 1.7f },
                         screamRadius: 60f,
                         screamCooldownMs: 4000);
+
+                case ZombieType.Soldier:
+                    var soldier = NewConfig(
+                        type,
+                        maxHealth: 200,
+                        attackDamage: 25,
+                        clipSet: "move_m@drunk@verydrunk",
+                        models: "s_m_m_marine_01, s_m_y_marine_01, s_m_y_marine_02, s_m_y_marine_03, s_m_y_blackops_01, s_m_y_blackops_02, s_m_m_armoured_01, s_m_m_armoured_02, s_m_y_swat_01, s_m_y_uscg_01",
+                        ai: new ZombieAIConfig { WalkSpeed = 1.0f, ChaseSpeed = 2.6f, AttackCooldownMs = 1400 });
+                    soldier.Chance = 0.12;
+                    return soldier;
 
                 default:
                     return NewConfig(
                         type,
                         maxHealth: 100,
                         attackDamage: 15,
-                        clipSet: "move_injured_generic",
-                        models: "a_m_m_hillbilly_01, a_m_m_trampbe_01, a_m_m_trampez_01, a_m_m_migrant_01, a_m_y_stwhi_01, a_m_y_skater_01",
+                        clipSet: "move_m@drunk@verydrunk",
+                        models: "a_m_m_hillbilly_01, a_m_m_trampbe_01, a_m_m_trampez_01, a_m_m_migrant_01, a_m_y_stwhi_01, a_m_y_skater_01, a_m_y_beach_01, a_m_y_beach_02, a_m_m_business_01, a_m_y_business_01, a_m_y_tourist_01, a_m_y_runner_01, a_m_y_hipster_01, a_m_m_tourist_01, a_m_y_skater_02, a_m_y_stbla_02, a_m_y_mexthug_01, a_m_y_dhill_01",
                         ai: new ZombieAIConfig { WalkSpeed = 0.9f, ChaseSpeed = 1.8f });
             }
         }

@@ -42,6 +42,9 @@ namespace Extinction.Zombies
         Brute = 2,
 
         /// <summary>Weak; periodically screams and attracts other zombies.</summary>
-        Screamer = 3
+        Screamer = 3,
+
+        /// <summary>Military infected: tough, steady, drawn from armed forces peds.</summary>
+        Soldier = 4
     }
 }

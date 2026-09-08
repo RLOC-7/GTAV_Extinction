@@ -39,6 +39,7 @@ namespace Extinction.Tests
         {
             Assert.Equal(1.5, DensityPolicy.ThreatTypeMultiplier(ZoneThreat.Extreme, "Runner"));
             Assert.Equal(1.5, DensityPolicy.ThreatTypeMultiplier(ZoneThreat.Extreme, "Brute"));
+            Assert.Equal(1.5, DensityPolicy.ThreatTypeMultiplier(ZoneThreat.Extreme, "Soldier"));
             Assert.Equal(1.0, DensityPolicy.ThreatTypeMultiplier(ZoneThreat.Extreme, "Walker"));
             Assert.Equal(1.0, DensityPolicy.ThreatTypeMultiplier(ZoneThreat.High, "Runner"));
         }
