@@ -45,6 +45,13 @@ namespace Extinction.Shelter
             _cursor = 0;
         }
 
+        public void OpenWorkbench()
+        {
+            IsOpen = true;
+            _mode = PanelMode.Workbench;
+            _cursor = 0;
+        }
+
         public void Close()
         {
             IsOpen = false;
@@ -182,7 +189,7 @@ namespace Extinction.Shelter
         private void Draw()
         {
             var shelter = Shelter();
-            if (shelter == null || !shelter.HasShelter) { Close(); return; }
+            if (shelter == null || (!shelter.HasShelter && _mode != PanelMode.Workbench)) { Close(); return; }
             float x = 1000f;
             float y = 180f;
             float w = 260f;

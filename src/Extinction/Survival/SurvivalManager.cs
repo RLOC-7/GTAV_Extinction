@@ -393,6 +393,21 @@ namespace Extinction.Survival
             return true;
         }
 
+        public bool UseVest()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            try
+            {
+                if (player.Armor >= 100) return false;
+                if (!_inventory.Consume("Vest")) return false;
+                player.Armor = 100;
+            }
+            catch { return false; }
+            Logger.Info("Vest equipped (armor 100).");
+            return true;
+        }
+
         public void CureAll()
         {
             _stats.ClearAfflictions();

@@ -125,6 +125,23 @@ namespace Extinction.Zombies
             return PickType()?.Type ?? ZombieType.Walker;
         }
 
+        public ZombieType? GetZombieType(int handle)
+        {
+            foreach (var instance in _instances)
+            {
+                try
+                {
+                    if (instance.Entity != null && instance.Entity.Ped != null
+                        && instance.Entity.Ped.Handle == handle)
+                    {
+                        return instance.Entity.Status.Type;
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
         private ZombieTypeConfig PickType()
         {
             try

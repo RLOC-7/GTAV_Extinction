@@ -99,6 +99,7 @@ namespace Extinction.Loot
                 case "MORPHINE": survival.UseMorphine(); break;
                 case "MEDKIT": survival.UseMedkit(); break;
                 case "SUPPRESSOR": survival.ApplySuppressor(); break;
+                case "VEST": survival.UseVest(); break;
                 case "BACKPACK": survival.UseBackpack(); break;
                 case "DIRTYWATER": survival.TryDrinkDirty(); break;
             }

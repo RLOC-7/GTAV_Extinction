@@ -33,6 +33,8 @@ namespace Extinction.Loot
                 case "BUILD_CAMPFIRE": return "Fogueira";
                 case "BUILD_WOODENBARRICADE": return "Barricada de madeira";
                 case "BUILD_WOODENDOOR": return "Porta de madeira";
+                case "WORKBENCH": return "Bancada portatil";
+                case "VEST": return "Colete";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));
@@ -55,6 +57,7 @@ namespace Extinction.Loot
                 case "SUPPRESSOR":
                 case "BACKPACK":
                 case "DIRTYWATER":
+                case "VEST":
                     return true;
                 default:
                     return false;

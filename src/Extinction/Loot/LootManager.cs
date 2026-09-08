@@ -210,6 +210,16 @@ namespace Extinction.Loot
                 string label = GrantItem(item, player);
                 if (!string.IsNullOrEmpty(label)) found.Add(label);
             }
+            if (source.Kind == LootSourceKind.Corpse && source.Ped != null && IsSoldierCorpse(source.Ped.Handle)
+                && _tables.TryGetValue("Military", out var military))
+            {
+                var bonus = military.Roll(_rng);
+                if (bonus != null)
+                {
+                    string label = GrantItem(bonus, player);
+                    if (!string.IsNullOrEmpty(label)) found.Add(label);
+                }
+            }
             if (found.Count > 0) MarkLooted(source, nowMs);
             _promptLabel = null;
             Logger.Info("Looted {0}: {1}.", source.Table, found.Count > 0 ? string.Join(", ", found) : "nothing");
@@ -347,6 +357,16 @@ namespace Extinction.Loot
             }
             catch { }
             return 1.0;
+        }
+
+        private bool IsSoldierCorpse(int handle)
+        {
+            try
+            {
+                var zombies = _context.Services.Resolve<Zombies.ZombieManager>();
+                return zombies != null && zombies.GetZombieType(handle) == Zombies.ZombieType.Soldier;
+            }
+            catch { return false; }
         }
 
         private SurvivalManager Survival()

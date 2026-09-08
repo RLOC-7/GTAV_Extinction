@@ -22,6 +22,9 @@ namespace Extinction.Shelter
         private string _savePath;
         private Prop _tentProp;
         private Blip _shelterBlip;
+        private Prop _workbenchProp;
+        private bool _hasWorkbench;
+        private WorldPosition _workbenchPos;
 
         private readonly List<PlacedPiece> _pieces = new List<PlacedPiece>();
         private string _placingBuildId;
@@ -82,6 +85,25 @@ namespace Extinction.Shelter
             if (player == null || !player.Exists() || player.IsDead) return false;
             try { if (player.IsInVehicle()) return false; } catch { }
             var playerPos = ToWorld(player.Position);
+
+            if (_hasWorkbench && playerPos.DistanceTo(_workbenchPos) < 3f)
+            {
+                if (shift)
+                {
+                    return PickupWorkbench();
+                }
+                ShelterHud bench = null;
+                try { bench = _context.Services.Resolve<ShelterHud>(); } catch { }
+                if (bench == null) return false;
+                bench.OpenWorkbench();
+                return true;
+            }
+
+            var survivalBench = Survival();
+            if (survivalBench != null && survivalBench.Inventory.Get("Workbench") > 0)
+            {
+                return PlaceWorkbench(player, playerPos);
+            }
 
             if (IsPlacing)
             {
@@ -636,9 +658,58 @@ namespace Extinction.Shelter
             _tentProp = null;
         }
 
+        private bool PlaceWorkbench(Ped player, WorldPosition playerPos)
+        {
+            var survival = Survival();
+            if (survival == null || !survival.Inventory.Consume("Workbench")) return false;
+            var forward = player.ForwardVector;
+            var pos = Extinction.WorldGeometry.GroundClamp(
+                playerPos.X + forward.X * 2f, playerPos.Y + forward.Y * 2f, playerPos.Z);
+            var prop = TryCreateProp(new[] { "prop_toolchest_01", "prop_workbench_01", "prop_barrier_work01" }, pos, player.Heading, true);
+            if (prop == null)
+            {
+                survival.Inventory.Add("Workbench", 1);
+                Notification.Show("Modelo indisponivel!");
+                return true;
+            }
+            ClearWorkbenchProp();
+            _workbenchProp = prop;
+            _workbenchPos = pos;
+            _hasWorkbench = true;
+            SaveShelter();
+            Logger.Info("Workbench placed at {0}.", pos);
+            Notification.Show("Bancada montada! E para usar");
+            return true;
+        }
+
+        private bool PickupWorkbench()
+        {
+            if (!_hasWorkbench) return false;
+            var survival = Survival();
+            if (survival == null) return false;
+            if (survival.Inventory.Get("Workbench") >= survival.Inventory.MaxPerItem)
+            {
+                Notification.Show("Mochila cheia!");
+                return true;
+            }
+            survival.Inventory.Add("Workbench", 1);
+            ClearWorkbenchProp();
+            _hasWorkbench = false;
+            SaveShelter();
+            Notification.Show("Bancada recolhida");
+            return true;
+        }
+
+        private void ClearWorkbenchProp()
+        {
+            try { if (_workbenchProp != null && _workbenchProp.Exists()) _workbenchProp.Delete(); } catch { }
+            _workbenchProp = null;
+        }
+
         private void ClearWorldObjects()
         {
             ClearTentProp();
+            ClearWorkbenchProp();
             ClearGhost();
             foreach (var piece in _pieces)
             {
@@ -659,6 +730,8 @@ namespace Extinction.Shelter
                 sb.AppendLine("HasShelter=" + (HasShelter ? "true" : "false"));
                 sb.AppendLine("Level=" + Level);
                 sb.AppendLine("Pos=" + Position.X.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + Position.Y.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + Position.Z.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                sb.AppendLine("HasWorkbench=" + (_hasWorkbench ? "true" : "false"));
+                sb.AppendLine("WorkbenchPos=" + _workbenchPos.X.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + _workbenchPos.Y.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + _workbenchPos.Z.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 sb.AppendLine("[Storage]");
                 foreach (var kv in _storage)
                 {
@@ -737,6 +810,18 @@ namespace Extinction.Shelter
                 var piece = new PlacedPiece { BuildId = def.Id, Prop = prop, Pos = pos, Heading = heading, Locked = locked };
                 _pieces.Add(piece);
                 ApplyCollision(piece);
+            }
+            if (values.TryGetValue("Shelter", out var shelterSec)
+                && shelterSec.TryGetValue("HasWorkbench", out var hasBench) && bool.TryParse(hasBench, out var hb) && hb
+                && shelterSec.TryGetValue("WorkbenchPos", out var benchPos) && Zones.ZonePolicy.TryParseCenter(benchPos, out var bp))
+            {
+                var prop = TryCreateProp(new[] { "prop_toolchest_01", "prop_workbench_01", "prop_barrier_work01" }, bp, 0f, true);
+                if (prop != null)
+                {
+                    _workbenchProp = prop;
+                    _workbenchPos = bp;
+                    _hasWorkbench = true;
+                }
             }
             if (HasShelter) Logger.Info("Shelter restored (level {0}, {1} stored).", Level, _storage.Count);
         }
