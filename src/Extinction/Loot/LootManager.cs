@@ -241,10 +241,10 @@ namespace Extinction.Loot
                             if (owned)
                             {
                                 Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, ammo);
-                                return "+" + ammo + " " + ShortAmmoName(item.Id);
+                                return "+" + ammo + " " + InventoryLabels.DisplayName("AMMO:" + item.Id);
                             }
                             Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, ammo, false, true);
-                            return item.Id;
+                            return InventoryLabels.DisplayName(item.Id);
                         }
                         catch (Exception ex) { Logger.Debug("Give weapon failed: {0}", ex.Message); return null; }
                     }
@@ -259,10 +259,10 @@ namespace Extinction.Loot
                             if (!owned)
                             {
                                 Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, ammo, false, false);
-                                return weaponName + " (+" + ammo + ")";
+                                return InventoryLabels.DisplayName(weaponName) + " (+" + ammo + ")";
                             }
                             Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, ammo);
-                            return "+" + ammo + " " + ShortAmmoName(weaponName);
+                            return "+" + ammo + " " + InventoryLabels.DisplayName(item.Id);
                         }
                         catch (Exception ex) { Logger.Debug("Give ammo failed: {0}", ex.Message); return null; }
                     }
@@ -275,7 +275,7 @@ namespace Extinction.Loot
                             return null;
                         }
                         survival.Inventory.Add(item.Id, 1);
-                        return "+1 " + item.Id;
+                        return "+1 " + InventoryLabels.DisplayName(item.Id);
                     }
             }
         }

@@ -159,7 +159,7 @@ namespace Extinction.Shelter
                 if (FirstBuildItem(survival) != null)
                 {
                     Notification.Show("Monte a tenda primeiro!");
-                    return true;
+                    return false;
                 }
             }
             return false;
@@ -333,7 +333,7 @@ namespace Extinction.Shelter
             if (CraftingPolicy.ApplyCraft(survival.Inventory, recipe))
             {
                 Logger.Info("Crafted {0} x{1}.", recipe.Result, recipe.Count);
-                Notification.Show($"Fabricado: {recipe.Result}!");
+                Notification.Show($"Fabricado: {Loot.InventoryLabels.DisplayName(recipe.Result)}!");
                 return true;
             }
             foreach (var kv in recipe.Ingredients)

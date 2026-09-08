@@ -222,7 +222,7 @@ namespace Extinction.Loot
                 var recipe = _basicRecipes[index];
                 bool selected = i == _craftView.Cursor;
                 bool can = survival != null && CraftingPolicy.CanCraft(survival.Inventory.Counts, recipe);
-                string line = (selected ? "> " : "  ") + recipe.Name + " (" + CraftCost(recipe) + ")";
+                string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(recipe.Result) + " (" + CraftCost(recipe) + ")";
                 var color = selected ? Color.FromArgb(255, 255, 220, 100)
                     : can ? Color.FromArgb(255, 240, 240, 240) : Color.FromArgb(255, 140, 140, 140);
                 try

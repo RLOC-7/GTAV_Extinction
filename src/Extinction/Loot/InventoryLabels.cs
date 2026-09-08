@@ -26,6 +26,17 @@ namespace Extinction.Loot
                 case "METAL": return "Metal";
                 case "TENT": return "Tenda";
                 case "WORKBENCH": return "Bancada portatil";
+                case "BUILD_WALL": return "Parede";
+                case "BUILD_BARRICADE": return "Barricada";
+                case "BUILD_STAIRS": return "Escada";
+                case "BUILD_DOOR": return "Porta";
+                case "BUILD_IRONGATE": return "Portao de ferro";
+                case "BUILD_FENCE": return "Cerca";
+                case "BUILD_IRONGRILLE": return "Grade de ferro";
+                case "BUILD_WEAPONCRATE": return "Caixa de armas";
+                case "BUILD_CAMPFIRE": return "Fogueira";
+                case "BUILD_WOODENBARRICADE": return "Barricada de madeira";
+                case "BUILD_WOODENDOOR": return "Porta de madeira";
                 case "ROPE": return "Corda";
                 case "CANVAS": return "Lona";
                 case "CARBONFIBER": return "Fibra de carbono";

@@ -246,7 +246,7 @@ namespace Extinction.Shelter
                 var recipe = shelter.Recipes[i];
                 bool selected = i == _cursor;
                 bool can = survival != null && CraftingPolicy.CanCraft(survival.Inventory.Counts, recipe);
-                string line = (selected ? "> " : "  ") + recipe.Name + " (" + CostLabel(recipe) + ")";
+                string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(recipe.Result) + " (" + CostLabel(recipe) + ")";
                 var color = selected ? Color.FromArgb(255, 255, 220, 100)
                     : can ? Color.FromArgb(255, 240, 240, 240) : Color.FromArgb(255, 140, 140, 140);
                 DrawLine(line, x + 12f, y + 8f + lineH * (i + 2), 0.24f, color, Alignment.Left);
