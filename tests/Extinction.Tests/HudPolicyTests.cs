@@ -151,7 +151,8 @@ namespace Extinction.Tests
             var hp = HudPolicy.HudLayout(0, 1f, 0, 0, "IconOnlyRight");
             Assert.Equal(20f, b0.Width, 3);
             Assert.Equal(hp.X, b0.X, 3);
-            Assert.True(b1.X > b0.X);
+            Assert.Equal(b0.X, b1.X, 3);
+            Assert.True(b1.Y + b1.Height <= b0.Y);
             Assert.True(b0.Y + b0.Height <= hp.Y);
         }
 

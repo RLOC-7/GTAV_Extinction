@@ -89,8 +89,8 @@ namespace Extinction.Survival
             float iconSize = 32f * scale;
             float gap = 6f * scale;
             float badgeSize = 20f * scale;
-            float y = 720f - 48f * scale - iconSize - gap + offsetY;
-            float x = IconOnlyRightStartX(scale, offsetX) + slot * (badgeSize + 4f * scale);
+            float y = 720f - 48f * scale - iconSize - gap - slot * (badgeSize + 4f * scale) + offsetY;
+            float x = IconOnlyRightStartX(scale, offsetX);
 
             return new BarGeometry
             {
