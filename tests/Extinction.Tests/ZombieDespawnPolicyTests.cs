@@ -90,5 +90,33 @@ namespace Extinction.Tests
             Assert.False(ZombieDespawnPolicy.ShouldDespawn(null, 1000, AliveStatus(ZombieState.Idle, P(200, 0)), P(0, 0), false, false));
             Assert.False(ZombieDespawnPolicy.ShouldDespawn(Config(), 1000, null, P(0, 0), false, false));
         }
+
+        [Fact]
+        public void ImportantAliveZombieSurvivesCullDistance()
+        {
+            var config = Config();
+            var zombie = AliveStatus(ZombieState.Idle, P(500, 0));
+
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, nowMs: 1000, zombie, P(0, 0), isEngaged: false, isVisible: false, isImportant: true));
+        }
+
+        [Fact]
+        public void ImportantDeadZombieIsStillCleanedUp()
+        {
+            var config = Config();
+            var zombie = DeadStatus(P(500, 0), deathTimeMs: 1000);
+
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, nowMs: 1000 + 10000, zombie, P(0, 0), isEngaged: false, isVisible: false, isImportant: true));
+        }
+
+        [Fact]
+        public void ConvertedCivilianIsCulledLikeAnyZombieWhenFar()
+        {
+            var config = Config();
+            var converted = AliveStatus(ZombieState.Idle, P(200, 0));
+
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, nowMs: 1000, converted, P(0, 0), isEngaged: false, isVisible: false));
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, nowMs: 1000, converted, P(0, 0), isEngaged: true, isVisible: false));
+        }
     }
 }

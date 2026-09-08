@@ -113,17 +113,51 @@ namespace Extinction.Zombies
         {
             if (perception == null || !perception.HasTarget || perception.TargetDistance > _config.LoseTargetDistance)
             {
+                ClearOrbit(zombie);
                 Enter(zombie, ZombieState.Searching, nowMs);
                 return;
             }
 
             if (perception.TargetDistance <= _config.AttackRange)
             {
+                ClearOrbit(zombie);
                 Enter(zombie, ZombieState.Attacking, nowMs);
                 return;
             }
 
+            float dz = perception.TargetPosition.Z - zombie.Position.Z;
+            if (System.Math.Abs(dz) >= _config.HeightGiveUpZ)
+            {
+                if (zombie.HeightStuckSinceMs <= 0)
+                {
+                    zombie.HeightStuckSinceMs = nowMs;
+                }
+                else if (StuckOrbitPolicy.ShouldGiveUpHeight(dz, zombie.HeightStuckSinceMs, nowMs, _config.HeightGiveUpZ, _config.HeightGiveUpMs))
+                {
+                    ClearOrbit(zombie);
+                    Enter(zombie, ZombieState.Searching, nowMs);
+                    return;
+                }
+            }
+            else
+            {
+                zombie.HeightStuckSinceMs = 0;
+            }
+
+            if (zombie.IsOrbiting && nowMs - zombie.OrbitStartedMs >= _config.OrbitTimeoutMs)
+            {
+                ClearOrbit(zombie);
+                Enter(zombie, ZombieState.Searching, nowMs);
+                return;
+            }
+
             zombie.LastKnownTargetPosition = perception.TargetPosition;
+        }
+
+        private static void ClearOrbit(ZombieStatus zombie)
+        {
+            zombie.IsOrbiting = false;
+            zombie.HeightStuckSinceMs = 0;
         }
 
         private void UpdateAttacking(ZombieStatus zombie, ZombiePerception perception, long nowMs)

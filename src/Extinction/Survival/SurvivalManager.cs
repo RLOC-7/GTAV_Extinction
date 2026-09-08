@@ -1,0 +1,453 @@
+using System;
+using Extinction.Core;
+using Extinction.Loot;
+using GTA;
+using GTA.Native;
+
+namespace Extinction.Survival
+{
+    public sealed class SurvivalManager : IGameSystem, IFrequencyTickable
+    {
+        private readonly GameContext _context;
+        private SurvivalConfig _config = new SurvivalConfig();
+        private SurvivalStats _stats = new SurvivalStats();
+        private long _lastTickMs;
+        private bool _firstTick = true;
+        private readonly System.Random _rng = new System.Random();
+        private readonly Loot.Inventory _inventory = new Loot.Inventory();
+
+        public Loot.Inventory Inventory => _inventory;
+
+        private string _savePath;
+        private long _lastSaveMs;
+        private int _savedInventoryVersion = -1;
+        private string _savedVitals = string.Empty;
+        private Zones.ZoneManager _zoneManager;
+        private float _lastPlayerHealth = -1f;
+        private long _lastCombatMs;
+        private double _safeHealPerSec = 1.4;
+        private long _safeCombatGraceMs = 10000;
+
+        public SurvivalManager(GameContext context) { _context = context; }
+
+        public TickFrequency TickFrequency => TickFrequency.Slow;
+
+        public SurvivalStats Stats => _stats;
+
+        public SurvivalConfig Config => _config;
+
+        private Logger Logger => _context.Logger;
+
+        public void Initialize()
+        {
+            var cfg = _context.Configuration;
+            _config = new SurvivalConfig
+            {
+                Enabled = cfg.GetBool("Survival", "Enabled", true),
+                HungerDrainPerSec = cfg.GetDouble("Survival", "HungerDrainPerSec", 0.08333333333333333),
+                ThirstDrainPerSec = cfg.GetDouble("Survival", "ThirstDrainPerSec", 0.125),
+                FatigueGainPerSecSprinting = cfg.GetDouble("Survival", "FatigueGainPerSecSprinting", 1.38),
+                SymptomaticFatigueMultiplier = cfg.GetDouble("Survival", "SymptomaticFatigueMultiplier", 1.5),
+                FatigueRecoveryPerSecIdle = cfg.GetDouble("Survival", "FatigueRecoveryPerSecIdle", 0.96),
+                FatigueRecoveryPerSecWalking = cfg.GetDouble("Survival", "FatigueRecoveryPerSecWalking", 0.92),
+                FatigueRecoveryPerSecRunning = cfg.GetDouble("Survival", "FatigueRecoveryPerSecRunning", 0.88),
+                StarvationDamagePerSec = cfg.GetDouble("Survival", "StarvationDamagePerSec", 2.0),
+                DehydrationDamagePerSec = cfg.GetDouble("Survival", "DehydrationDamagePerSec", 3.0),
+                ExhaustionDamagePerSec = cfg.GetDouble("Survival", "ExhaustionDamagePerSec", 1.0),
+                ExhaustionThreshold = cfg.GetDouble("Survival", "ExhaustionThreshold", 100.0),
+                FatigueMode = cfg.GetEnum("Survival", "FatigueMode", FatigueMode.Custom),
+                StaminaRegenBoost = cfg.GetDouble("Survival", "StaminaRegenBoost", 8.0),
+                SprintLockedWhenExhausted = cfg.GetBool("Survival", "SprintLockedWhenExhausted", true),
+                BleedChance = cfg.GetDouble("Survival", "BleedChance", 0.35),
+                BleedDamagePerSec = cfg.GetDouble("Survival", "BleedDamagePerSec", 1.5),
+                BleedDurationMs = cfg.GetInt("Survival", "BleedDurationMs", 30000),
+                BleedMaxStacks = cfg.GetInt("Survival", "BleedMaxStacks", 5),
+                InfectionChance = cfg.GetDouble("Survival", "InfectionChance", 0.25),
+                ImmunityChance = cfg.GetDouble("Survival", "ImmunityChance", 0.05),
+                ExposedMs = cfg.GetInt("Survival", "ExposedMs", 30000),
+                IncubatingMs = cfg.GetInt("Survival", "IncubatingMs", 60000),
+                SymptomaticMs = cfg.GetInt("Survival", "SymptomaticMs", 90000),
+                SymptomaticDamagePerSec = cfg.GetDouble("Survival", "SymptomaticDamagePerSec", 1.0),
+                CriticalDamagePerSec = cfg.GetDouble("Survival", "CriticalDamagePerSec", 4.0),
+                MorphineHealPercent = cfg.GetDouble("Survival", "MorphineHealPercent", 30.0),
+                CriticalBlocksSprint = cfg.GetBool("Survival", "CriticalBlocksSprint", true),
+                InitialBandages = cfg.GetInt("Survival", "InitialBandages", 1),
+                InitialAntibiotics = cfg.GetInt("Survival", "InitialAntibiotics", 0)
+            };
+
+            _inventory.MaxPerItem = cfg.GetInt("Loot", "MaxPerItem", 99);
+            _inventory.Add("Bandage", _config.InitialBandages);
+            _inventory.Add("Antibiotic", _config.InitialAntibiotics);
+
+            _safeHealPerSec = Math.Max(0, cfg.GetDouble("SafeArea", "HealPerSec", 1.4));
+            _safeCombatGraceMs = Math.Max(0, cfg.GetInt("SafeArea", "CombatGraceMs", 10000));
+
+            var configPath = cfg.FilePath;
+            _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_save.ini") : null;
+            LoadSave();
+            MarkSaved((long)System.Environment.TickCount);
+
+            _stats = new SurvivalStats
+            {
+                Hunger = Clamp01(cfg.GetDouble("Survival", "InitialHunger", 100.0)),
+                Thirst = Clamp01(cfg.GetDouble("Survival", "InitialThirst", 100.0)),
+                Fatigue = Clamp01(cfg.GetDouble("Survival", "InitialFatigue", 0.0))
+            };
+
+            Logger.Info("Survival system initialized (enabled={0}, fatigue={1}, hunger={2:F3}/s, thirst={3:F3}/s, regenBoost={4:F1}).",
+                _config.Enabled, _config.FatigueMode, _config.HungerDrainPerSec, _config.ThirstDrainPerSec, _config.StaminaRegenBoost);
+        }
+
+        public void Tick()
+        {
+            if (!_config.Enabled) return;
+
+            var nowMs = (long)Environment.TickCount;
+            if (_firstTick) { _firstTick = false; _lastTickMs = nowMs; return; }
+
+            double deltaSec = (nowMs - _lastTickMs) / 1000.0;
+            _lastTickMs = nowMs;
+            if (deltaSec <= 0 || deltaSec > 5.0) deltaSec = 1.0;
+
+            var player = GamePlayer.TryGetPed(_context.Logger);
+            if (player == null || !player.Exists()) return;
+
+            bool isMoving = false;
+            bool isSprinting = false;
+            bool isWalking = false;
+            bool isRunning = false;
+            try
+            {
+                isSprinting = player.IsSprinting;
+                isWalking = player.IsWalking && !isSprinting;
+                isRunning = player.IsRunning && !isSprinting;
+                isMoving = isSprinting || isRunning || isWalking;
+                if (player.IsInVehicle()) { isMoving = false; isSprinting = false; isWalking = false; isRunning = false; }
+            }
+            catch { }
+
+            double nativeStamina = double.NaN;
+            if (_config.FatigueMode == FatigueMode.Native)
+            {
+                nativeStamina = TryGetNativeStamina();
+            }
+
+            if (_config.FatigueMode == FatigueMode.Custom)
+            {
+                SurvivalPolicy.ApplyDrains(_stats, _config, deltaSec, isMoving, isSprinting, isWalking, isRunning, _stats.InfectionStage);
+            }
+            else
+            {
+                _stats.Hunger -= _config.HungerDrainPerSec * deltaSec;
+                _stats.Thirst -= _config.ThirstDrainPerSec * deltaSec;
+                _stats.Clamp();
+                if (!double.IsNaN(nativeStamina))
+                {
+                    _stats.Fatigue = SurvivalPolicy.ResolveFatigue(FatigueMode.Native, nativeStamina, _stats.Fatigue);
+                }
+            }
+
+            if (_config.FatigueMode == FatigueMode.Native && !double.IsNaN(nativeStamina))
+            {
+                double normStamina = SurvivalPolicy.NormalizeNativeStamina(nativeStamina);
+                bool rawIs01 = nativeStamina >= 0 && nativeStamina <= 1.0;
+                double scale = rawIs01 ? 0.01 : 1.0;
+                bool stuck = normStamina < 5.0;
+                if ((!isSprinting && normStamina < 100) || stuck)
+                {
+                    bool wellFed = _stats.Hunger > 20 && _stats.Thirst > 20;
+                    double rate = (wellFed && _config.StaminaRegenBoost > 0) ? _config.StaminaRegenBoost : 3.0;
+                    if (stuck && isSprinting) rate = Math.Min(rate, 3.0);
+                    TryRestoreStamina(rate * deltaSec * scale);
+                }
+            }
+            else if (_config.FatigueMode != FatigueMode.Native && !isMoving && !isSprinting && !double.IsNaN(nativeStamina))
+            {
+                bool wellFed = _stats.Hunger > 20 && _stats.Thirst > 20;
+                if (wellFed && _config.StaminaRegenBoost > 0 && nativeStamina < 100)
+                {
+                    TryRestoreStamina(_config.StaminaRegenBoost * deltaSec);
+                }
+            }
+
+            BleedPolicy.ExpireStacks(_stats.BleedExpiries, nowMs);
+            UpdateInfection(nowMs);
+
+            if (_config.FatigueMode != FatigueMode.Native
+                && (_config.SprintLockedWhenExhausted || _config.CriticalBlocksSprint))
+            {
+                bool exhausted = _config.SprintLockedWhenExhausted && _stats.Fatigue >= _config.ExhaustionThreshold;
+                bool criticalStun = _config.CriticalBlocksSprint && _stats.InfectionStage == InfectionStage.Critical;
+                TrySetSprintEnabled(!exhausted && !criticalStun);
+            }
+
+            double dmgPerSec = SurvivalPolicy.ComputeDamagePerSec(_stats, _config, _config.FatigueMode)
+                + BleedPolicy.DamagePerSec(_stats.BleedStacks, _config.BleedDamagePerSec)
+                + PlayerInfectionPolicy.StageDamagePerSec(_stats.InfectionStage, _config.SymptomaticDamagePerSec, _config.CriticalDamagePerSec);
+            if (dmgPerSec > 0)
+            {
+                int dmg = Math.Max(1, (int)Math.Round(dmgPerSec * deltaSec));
+                try { Function.Call(Hash.APPLY_DAMAGE_TO_PED, player, dmg, false, false); } catch (Exception ex) { Logger.Debug("Survival damage failed: {0}", ex.Message); }
+            }
+
+            try
+            {
+                if (_lastPlayerHealth >= 0 && player.Health < _lastPlayerHealth) _lastCombatMs = nowMs;
+                _lastPlayerHealth = player.Health;
+                if (_safeHealPerSec > 0 && nowMs - _lastCombatMs >= _safeCombatGraceMs && IsPlayerInSafeZone(player)
+                    && player.Health < player.MaxHealth)
+                {
+                    player.Health = Math.Min(player.MaxHealth, (int)(player.Health + _safeHealPerSec * deltaSec + 0.5));
+                }
+            }
+            catch (Exception ex) { Logger.Debug("Safe heal failed: {0}", ex.Message); }
+
+            SaveIfDirty(nowMs);
+        }
+
+        private bool IsPlayerInSafeZone(Ped player)
+        {
+            try
+            {
+                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
+                if (_zoneManager == null) return false;
+                var p = player.Position;
+                return Zones.ZonePolicy.IsSafePosition(new WorldPosition(p.X, p.Y, p.Z), _zoneManager.Zones);
+            }
+            catch { return false; }
+        }
+
+        public void ApplyBite()
+        {
+            ApplyBiteWithRolls(_rng.NextDouble(), _rng.NextDouble(), _rng.NextDouble(), (long)System.Environment.TickCount);
+        }
+
+        public void ApplyBiteWithRolls(double bleedRoll, double infectRoll, double immunityRoll, long nowMs)
+        {
+            if (!_config.Enabled) return;
+            if (BleedPolicy.TryGrantBleed(bleedRoll, _config.BleedChance))
+            {
+                if (BleedPolicy.AddStack(_stats.BleedExpiries, nowMs, _config.BleedDurationMs, _config.BleedMaxStacks))
+                    Logger.Info("Bitten: bleeding (stacks={0}).", _stats.BleedStacks);
+            }
+            if (PlayerInfectionPolicy.ShouldGrantImmunity(immunityRoll, _config.ImmunityChance, _stats.IsImmune, _stats.InfectionStage))
+            {
+                _stats.IsImmune = true;
+                Logger.Info("Bitten: immune (infection resisted).");
+            }
+            else if (PlayerInfectionPolicy.ShouldInfect(infectRoll, _config.InfectionChance, _stats.IsImmune, _stats.InfectionStage))
+            {
+                _stats.InfectionStage = InfectionStage.Exposed;
+                _stats.InfectionStageUntilMs = nowMs + _config.ExposedMs;
+                Logger.Info("Bitten: infected (exposed).");
+            }
+        }
+
+        private void UpdateInfection(long nowMs)
+        {
+            if (_stats.InfectionStage == InfectionStage.None || _stats.InfectionStage == InfectionStage.Critical) return;
+            if (nowMs < _stats.InfectionStageUntilMs) return;
+            _stats.InfectionStage = PlayerInfectionPolicy.NextStage(_stats.InfectionStage);
+            long duration = PlayerInfectionPolicy.StageDurationMs(_stats.InfectionStage, _config.ExposedMs, _config.IncubatingMs, _config.SymptomaticMs);
+            _stats.InfectionStageUntilMs = duration > 0 ? nowMs + duration : 0;
+            Logger.Info("Infection progressed: {0}.", _stats.InfectionStage);
+        }
+
+        public int Bandages => _inventory.Get("Bandage");
+
+        public int Antibiotics => _inventory.Get("Antibiotic");
+
+        public void AddMedical(MedicalItem item, int count)
+        {
+            if (count <= 0) return;
+            _inventory.Add(item == MedicalItem.Bandage ? "Bandage" : "Antibiotic", count);
+        }
+
+        public bool TryEat()
+        {
+            if (!_inventory.Consume("CannedFood")) return false;
+            Logger.Info("Ate canned food from inventory.");
+            RestoreHunger(100);
+            return true;
+        }
+
+        public bool TryDrink()
+        {
+            if (!_inventory.Consume("WaterBottle")) return false;
+            Logger.Info("Drank water bottle from inventory.");
+            RestoreThirst(100);
+            return true;
+        }
+
+        public bool UseBandage(long nowMs)
+        {
+            if (_stats.BleedStacks <= 0) return false;
+            if (!_inventory.Consume("Bandage")) return false;
+            BleedPolicy.ExpireStacks(_stats.BleedExpiries, nowMs);
+            BleedPolicy.RemoveStacks(_stats.BleedExpiries, 2);
+            Logger.Info("Bandage used (stacks={0}, left={1}).", _stats.BleedStacks, Bandages);
+            return true;
+        }
+
+        public bool UseAntibiotic(long nowMs)
+        {
+            if (_stats.InfectionStage == InfectionStage.None) return false;
+            if (!_inventory.Consume("Antibiotic")) return false;
+            switch (_stats.InfectionStage)
+            {
+                case InfectionStage.Critical:
+                    _stats.InfectionStage = InfectionStage.Symptomatic;
+                    _stats.InfectionStageUntilMs = nowMs + _config.SymptomaticMs;
+                    break;
+                case InfectionStage.Symptomatic:
+                    _stats.InfectionStage = InfectionStage.Incubating;
+                    _stats.InfectionStageUntilMs = nowMs + _config.IncubatingMs;
+                    break;
+                case InfectionStage.Incubating:
+                    _stats.InfectionStage = InfectionStage.Exposed;
+                    _stats.InfectionStageUntilMs = nowMs + _config.ExposedMs;
+                    break;
+                default:
+                    _stats.InfectionStage = InfectionStage.None;
+                    _stats.InfectionStageUntilMs = 0;
+                    break;
+            }
+            Logger.Info("Antibiotic used (stage={0}, left={1}).", _stats.InfectionStage, Antibiotics);
+            return true;
+        }
+
+        public bool UseMorphine()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            try
+            {
+                if (player.Health >= player.MaxHealth) return false;
+                if (!_inventory.Consume("Morphine")) return false;
+                player.Health = Math.Min(player.MaxHealth, player.Health + SurvivalPolicy.HealAmount(player.MaxHealth, _config.MorphineHealPercent));
+            }
+            catch { return false; }
+            Logger.Info("Morphine used.");
+            return true;
+        }
+
+        public void CureAll()
+        {
+            _stats.ClearAfflictions();
+            HealAll();
+        }
+
+        private string VitalsSnapshot()
+        {
+            return Math.Round(_stats.Hunger, 1) + "|" + Math.Round(_stats.Thirst, 1) + "|" + Math.Round(_stats.Fatigue, 1)
+                + "|" + _stats.BleedStacks + "|" + _stats.InfectionStage + "|" + _stats.IsImmune;
+        }
+
+        private void MarkSaved(long nowMs)
+        {
+            _savedInventoryVersion = _inventory.Version;
+            _savedVitals = VitalsSnapshot();
+            _lastSaveMs = nowMs;
+        }
+
+        private void SaveIfDirty(long nowMs)
+        {
+            if (string.IsNullOrEmpty(_savePath)) return;
+            if (nowMs - _lastSaveMs < 5000) return;
+            if (_inventory.Version == _savedInventoryVersion && VitalsSnapshot() == _savedVitals) return;
+            SaveNow(nowMs);
+        }
+
+        private void SaveNow(long nowMs)
+        {
+            if (string.IsNullOrEmpty(_savePath)) return;
+            try
+            {
+                Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(_stats, _inventory.Counts));
+                MarkSaved(nowMs);
+            }
+            catch (Exception ex) { Logger.Debug("Save failed: {0}", ex.Message); }
+        }
+
+        private void LoadSave()
+        {
+            if (string.IsNullOrEmpty(_savePath)) return;
+            string text;
+            try
+            {
+                if (!System.IO.File.Exists(_savePath)) return;
+                text = System.IO.File.ReadAllText(_savePath, System.Text.Encoding.UTF8);
+            }
+            catch (Exception ex) { Logger.Debug("Save load failed: {0}", ex.Message); return; }
+            var data = new SurvivalSaveData();
+            if (!SurvivalSave.TryParse(text, data)) return;
+            long nowMs = System.Environment.TickCount;
+            _stats.Hunger = SurvivalStats.Clamp01(data.Hunger);
+            _stats.Thirst = SurvivalStats.Clamp01(data.Thirst);
+            _stats.Fatigue = SurvivalStats.Clamp01(data.Fatigue);
+            _stats.IsImmune = data.IsImmune;
+            _stats.BleedExpiries.Clear();
+            for (int i = 0; i < Math.Min(99, data.BleedStacks); i++)
+                _stats.BleedExpiries.Add(nowMs + _config.BleedDurationMs);
+            _stats.InfectionStage = data.InfectionStage;
+            _stats.InfectionStageUntilMs = data.InfectionStage == InfectionStage.None || data.InfectionStage == InfectionStage.Critical
+                ? 0
+                : nowMs + PlayerInfectionPolicy.StageDurationMs(data.InfectionStage, _config.ExposedMs, _config.IncubatingMs, _config.SymptomaticMs);
+            foreach (var kv in data.Items) _inventory.Add(kv.Key, kv.Value);
+            Logger.Info("Save loaded (H={0:F0} T={1:F0} F={2:F0} bleed={3}x infection={4} items={5}).",
+                _stats.Hunger, _stats.Thirst, _stats.Fatigue, _stats.BleedStacks, _stats.InfectionStage, data.Items.Count);
+        }
+
+        public void Shutdown()
+        {
+            try { SaveNow((long)System.Environment.TickCount); } catch { }
+            try { TrySetSprintEnabled(true); } catch { }
+            Logger.Debug("Survival system shut down (H={0:F0} T={1:F0} F={2:F0}).", _stats.Hunger, _stats.Thirst, _stats.Fatigue);
+        }
+
+        public void RestoreHunger(double amount = 100) { _stats.Hunger = SurvivalStats.Clamp01(_stats.Hunger + amount); }
+        public void RestoreThirst(double amount = 100) { _stats.Thirst = SurvivalStats.Clamp01(_stats.Thirst + amount); }
+        public void RestoreFatigue(double amount = 100) { _stats.Fatigue = SurvivalStats.Clamp01(_stats.Fatigue - amount); }
+        public void HealAll() { _stats.Hunger = 100; _stats.Thirst = 100; _stats.Fatigue = 0; }
+
+        private static double Clamp01(double v) => v < 0 ? 0 : v > 100 ? 100 : v;
+
+        private double TryGetNativeStamina()
+        {
+            try
+            {
+                var p = Game.Player;
+                if (p != null) return p.RemainingSprintStamina;
+            }
+            catch { }
+            try
+            {
+                int pid = Function.Call<int>(Hash.PLAYER_ID);
+                float s = Function.Call<float>(Hash.GET_PLAYER_SPRINT_STAMINA_REMAINING, pid);
+                if (!float.IsNaN(s)) return s;
+            }
+            catch { }
+            return double.NaN;
+        }
+
+        private void TryRestoreStamina(double amount)
+        {
+            try
+            {
+                int pid = Function.Call<int>(Hash.PLAYER_ID);
+                Function.Call(Hash.RESTORE_PLAYER_STAMINA, pid, (float)amount);
+            }
+            catch (Exception ex) { Logger.Debug("Stamina restore failed: {0}", ex.Message); }
+        }
+
+        private void TrySetSprintEnabled(bool enabled)
+        {
+            try
+            {
+                int pid = Function.Call<int>(Hash.PLAYER_ID);
+                Function.Call(Hash.SET_PLAYER_SPRINT, pid, enabled);
+            }
+            catch (Exception ex) { Logger.Debug("Set sprint failed: {0}", ex.Message); }
+        }
+    }
+}

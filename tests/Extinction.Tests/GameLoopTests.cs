@@ -107,6 +107,78 @@ namespace Extinction.Tests
             Assert.Equal(1, healthy.TickCount);
         }
 
+        [Fact]
+        public void TwoTimedSystemsWithSameFrequencyBothTick()
+        {
+            var a = new TimedCountingSystem { Frequency = TickFrequency.Slow };
+            var b = new TimedCountingSystem { Frequency = TickFrequency.Slow };
+            var intervals = new Dictionary<TickFrequency, TimeSpan>
+            {
+                [TickFrequency.Slow] = TimeSpan.FromMilliseconds(50)
+            };
+
+            var now = 0L;
+            var loop = new GameLoop(LogStub(), intervals, () => now);
+            loop.Start();
+
+            var systems = new List<IGameSystem> { a, b };
+
+            now = 0;
+            loop.Tick(systems);
+            Assert.Equal(0, a.TickCount);
+            Assert.Equal(0, b.TickCount);
+
+            now = 51;
+            loop.Tick(systems);
+            Assert.Equal(1, a.TickCount);
+            Assert.Equal(1, b.TickCount);
+
+            now = 61;
+            loop.Tick(systems);
+            Assert.Equal(1, a.TickCount);
+            Assert.Equal(1, b.TickCount);
+
+            now = 101;
+            loop.Tick(systems);
+            Assert.Equal(2, a.TickCount);
+            Assert.Equal(2, b.TickCount);
+
+            loop.Stop();
+        }
+
+        [Fact]
+        public void SystemsWithDifferentFrequenciesTickIndependently()
+        {
+            var slow = new TimedCountingSystem { Frequency = TickFrequency.Slow };
+            var regular = new TimedCountingSystem { Frequency = TickFrequency.Regular };
+            var intervals = new Dictionary<TickFrequency, TimeSpan>
+            {
+                [TickFrequency.Slow] = TimeSpan.FromMilliseconds(50),
+                [TickFrequency.Regular] = TimeSpan.FromMilliseconds(100)
+            };
+
+            var now = 0L;
+            var loop = new GameLoop(LogStub(), intervals, () => now);
+            loop.Start();
+
+            var systems = new List<IGameSystem> { slow, regular };
+
+            now = 0;
+            loop.Tick(systems);
+
+            now = 51;
+            loop.Tick(systems);
+            Assert.Equal(1, slow.TickCount);
+            Assert.Equal(0, regular.TickCount);
+
+            now = 101;
+            loop.Tick(systems);
+            Assert.Equal(2, slow.TickCount);
+            Assert.Equal(1, regular.TickCount);
+
+            loop.Stop();
+        }
+
         private static Logger LogStub()
         {
             return new Logger(null, null, logToFile: false);

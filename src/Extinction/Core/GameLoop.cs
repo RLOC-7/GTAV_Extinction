@@ -43,8 +43,8 @@ namespace Extinction.Core
     {
         private readonly Logger _logger;
         private readonly Dictionary<TickFrequency, TimeSpan> _intervals;
-        private readonly Dictionary<TickFrequency, long> _lastTickMs =
-            new Dictionary<TickFrequency, long>();
+        private readonly Dictionary<IGameSystem, long> _lastTickMs =
+            new Dictionary<IGameSystem, long>();
         private readonly Stopwatch _stopwatch = new Stopwatch();
 
         // Systems that run every frame, tracked separately for minimal overhead.
@@ -124,7 +124,7 @@ namespace Extinction.Core
                 else
                 {
                     _timedSystems.Add(system);
-                    _lastTickMs[freq] = 0;
+                    _lastTickMs[system] = 0;
                 }
             }
 
@@ -191,9 +191,9 @@ namespace Extinction.Core
                     continue;
                 }
 
-                if (!_lastTickMs.TryGetValue(freq, out var last))
+                if (!_lastTickMs.TryGetValue(system, out var last))
                 {
-                    _lastTickMs[freq] = nowMs;
+                    _lastTickMs[system] = nowMs;
                     continue;
                 }
 
@@ -201,7 +201,7 @@ namespace Extinction.Core
                 if (nowMs - last >= intervalMs)
                 {
                     SafeTick(system);
-                    _lastTickMs[freq] = nowMs;
+                    _lastTickMs[system] = nowMs;
                 }
             }
         }

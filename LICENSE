@@ -1,21 +1,219 @@
-MIT License
+# EXTINCTION TEAM NON-COMMERCIAL SOURCE LICENSE
 
 Copyright (c) 2026 Extinction Team
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+## 1. Permission
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to use,
+study, copy, modify, merge, and distribute the Software, subject to the
+conditions below.
+
+This license is intended to allow community development, modifications,
+improvements, bug fixes, forks, contributions, and free redistribution of the
+Software.
+
+## 2. Non-Commercial Use
+
+The Software may be used, studied, modified, copied, forked, and distributed
+free of charge for personal, educational, community, or other non-commercial
+purposes.
+
+The Software, or any substantial portion of the Software, may NOT be:
+
+* sold;
+* licensed for a fee;
+* rented or leased;
+* offered as a paid download;
+* placed behind a mandatory subscription or paywall;
+* distributed in exchange for payment;
+* included as a substantial component of a paid product or service;
+* used to provide a commercial service where access to the Software itself
+  is a material part of the service;
+* monetized by charging users for access to the Software or a modified
+  version of the Software.
+
+Nothing in this section prohibits voluntary donations or sponsorships made
+to support the development, maintenance, infrastructure, hosting, testing,
+documentation, or community activities of the Project, as described in
+Section 3.
+
+## 3. Donations and Community Support
+
+Voluntary donations and financial contributions supporting the Project are
+permitted and welcomed.
+
+Donations may be used to support, among other things:
+
+* software development;
+* bug fixing and maintenance;
+* server and hosting costs;
+* infrastructure;
+* testing;
+* documentation;
+* community resources;
+* development tools and services.
+
+A donation does not constitute the purchase or sale of the Software and does
+not grant the donor any additional rights, features, privileges, ownership,
+or exclusive access to the Software.
+
+No person may require a donation, payment, subscription, membership, or other
+financial contribution as a condition for obtaining, using, modifying, or
+redistributing the Software.
+
+Community members may use platforms such as Patreon, Ko-fi, GitHub Sponsors,
+crowdfunding platforms, or similar services to voluntarily support the
+Project or its contributors, provided that such support is not used to sell
+the Software, restrict access to the Software, or provide paid access to
+modified versions of the Software.
+
+## 4. Modifications and Forks
+
+You are permitted to modify the Software and create derivative works,
+including forks, provided that:
+
+1. The derivative work remains subject to this license;
+2. The original copyright notice is preserved;
+3. The derivative work is distributed free of charge;
+4. The original project and Extinction Team are clearly credited;
+5. Significant modifications are clearly identified;
+6. You do not represent the derivative work as an official release of
+   Extinction Team without written permission.
+
+Forks and derivative works may have their own names and branding, provided
+that they do not falsely imply that they are official Extinction Team
+releases or are endorsed by Extinction Team.
+
+## 5. Redistribution
+
+You may redistribute original or modified copies of the Software free of
+charge.
+
+Every redistribution must include:
+
+* this license;
+* the original copyright notice;
+* clear attribution to Extinction Team;
+* a statement identifying significant modifications, where applicable.
+
+You may not remove, obscure, or alter copyright notices belonging to
+Extinction Team.
+
+Redistribution must not be used as a means to circumvent the
+non-commercial restrictions of this license.
+
+## 6. Commercial Licensing
+
+Commercial use is not granted by this license.
+
+Any commercial use, commercial distribution, sale, monetization, licensing
+for a fee, or incorporation of the Software into a commercial product or
+service requires prior written permission from Extinction Team.
+
+Extinction Team may, at its sole discretion, grant separate commercial
+licenses under different terms.
+
+A commercial license granted to one party does not grant permission to any
+other party.
+
+## 7. Contributions
+
+Contributions to the official Extinction Team repository are welcome.
+
+By submitting a contribution, including but not limited to source code,
+documentation, bug fixes, assets, configuration files, or other material,
+the contributor confirms that:
+
+1. They have the legal right to submit the contribution;
+2. The contribution does not knowingly violate the rights of third parties;
+3. The contribution is submitted voluntarily;
+4. They grant Extinction Team a perpetual, worldwide, non-exclusive,
+   royalty-free license to use, reproduce, modify, adapt, publish, distribute,
+   sublicense, and incorporate the contribution into the Project;
+5. Extinction Team may include and distribute the contribution as part of
+   the Project under the project's current license or a future license
+   applicable to the Project.
+
+Contributors retain copyright in their original contributions unless
+otherwise agreed in writing.
+
+Submitting a contribution does not grant the contributor ownership of the
+Project or control over official Extinction Team releases.
+
+## 8. Official Releases
+
+Only releases published by Extinction Team through its official project
+channels may be represented as official Extinction Team releases.
+
+Community forks, modified versions, and unofficial builds must clearly
+identify themselves as unofficial unless explicitly authorized by
+Extinction Team.
+
+No person may falsely claim that a fork, modified version, build, server,
+launcher, or other derivative project is operated, maintained, endorsed, or
+officially supported by Extinction Team.
+
+## 9. Trademark and Branding
+
+This license does not grant permission to use the Extinction Team name,
+logos, trademarks, project branding, artwork, or other identifying marks in a
+manner that suggests endorsement, affiliation, sponsorship, or official
+status.
+
+Community members may refer to the original project and use the project name
+solely for accurate attribution, compatibility, or informational purposes.
+
+Permission to use Extinction Team branding for commercial purposes requires
+prior written authorization.
+
+## 10. Third-Party Materials
+
+This license applies only to original material owned or controlled by
+Extinction Team.
+
+This license does not grant any rights to third-party software, game assets,
+models, textures, sounds, characters, trademarks, copyrighted materials, or
+other intellectual property belonging to third parties.
+
+Any third-party material included with or used by the Project remains subject
+to its respective license or applicable terms.
+
+## 11. No Warranty
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR
+OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## 12. License Changes
+
+Extinction Team reserves the right to publish future versions of this
+license or change the licensing terms for future releases.
+
+Unless otherwise explicitly stated, versions already released under this
+license remain governed by the license applicable to those releases.
+
+## 13. Acceptance
+
+By using, copying, modifying, or distributing the Software, you agree to be
+bound by the terms of this license.
+
+If you do not agree to these terms, you may not use, copy, modify, or
+distribute the Software.
+
+---
+
+Copyright (c) 2026 Extinction Team
+
+Community contributions are welcome.
+
+Donations and sponsorships are welcome.
+
+The Software must remain free of charge.
+
+Commercial exploitation requires prior written permission from Extinction Team.

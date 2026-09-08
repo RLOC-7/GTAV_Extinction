@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using Extinction.Core;
+using Extinction.Horde;
+using Extinction.Noise;
+using Extinction.Survival;
+using Extinction.Zones;
 using Extinction.Zombies;
 using GTA;
 
@@ -17,6 +21,10 @@ namespace Extinction.Debug
     {
         private readonly GameContext _context;
         private ZombieManager _zombieManager;
+        private HordeManager _hordeManager;
+        private NoiseManager _noiseManager;
+        private SurvivalManager _survivalManager;
+        private ZoneManager _zoneManager;
 
         /// <summary>Initializes the debug system bound to a game context.</summary>
         public DebugManager(GameContext context)
@@ -36,6 +44,30 @@ namespace Extinction.Debug
         /// <summary>Key toggling debug mode (default: F11, configurable).</summary>
         public Keys DebugToggleKey { get; set; } = Keys.F11;
 
+        /// <summary>Key spawning zombies near the player (default: F6, configurable).</summary>
+        public Keys SpawnZombieKey { get; set; } = Keys.F6;
+
+        /// <summary>Key forming a horde near the player (default: F7, configurable).</summary>
+        public Keys SpawnHordeKey { get; set; } = Keys.F7;
+
+        /// <summary>Key clearing all zombies (default: F10, configurable).</summary>
+        public Keys ClearZombiesKey { get; set; } = Keys.F10;
+
+        /// <summary>Key emitting a loud noise burst at the player (default: F12, configurable).</summary>
+        public Keys NoiseBurstKey { get; set; } = Keys.F12;
+
+        /// <summary>Key looting a nearby corpse/vehicle/spot (default: E, configurable).</summary>
+        public Keys LootKey { get; set; } = Keys.E;
+
+        /// <summary>Key toggling the inventory panel (default: I, configurable).</summary>
+        public Keys InventoryKey { get; set; } = Keys.I;
+
+        /// <summary>Key closing the inventory panel (default: Backspace, configurable).</summary>
+        public Keys InventoryCloseKey { get; set; } = Keys.Back;
+
+        private int _sunriseHour = 6;
+        private int _sunsetHour = 18;
+
         /// <inheritdoc />
         public TickFrequency TickFrequency => TickFrequency.Regular;
 
@@ -47,22 +79,45 @@ namespace Extinction.Debug
 
             OverlayToggleKey = ReadKey("Debug", "OverlayKey", OverlayToggleKey);
             DebugToggleKey = ReadKey("Debug", "DebugKey", DebugToggleKey);
+            SpawnZombieKey = ReadKey("Debug", "SpawnZombieKey", SpawnZombieKey);
+            SpawnHordeKey = ReadKey("Debug", "SpawnHordeKey", SpawnHordeKey);
+            ClearZombiesKey = ReadKey("Debug", "ClearZombiesKey", ClearZombiesKey);
+            NoiseBurstKey = ReadKey("Debug", "NoiseBurstKey", NoiseBurstKey);
+            LootKey = ReadKey("Loot", "LootKey", LootKey);
+            InventoryKey = ReadKey("Loot", "InventoryKey", InventoryKey);
+            InventoryCloseKey = ReadKey("Loot", "InventoryCloseKey", InventoryCloseKey);
+
+            _sunriseHour = _context.Configuration.GetInt("Director", "SunriseHour", 6);
+            _sunsetHour = _context.Configuration.GetInt("Director", "SunsetHour", 18);
 
             _zombieManager = _context.Services.Resolve<ZombieManager>();
+            _hordeManager = _context.Services.Resolve<HordeManager>();
+            _noiseManager = _context.Services.Resolve<NoiseManager>();
+            _survivalManager = _context.Services.Resolve<SurvivalManager>();
+            _zoneManager = _context.Services.Resolve<ZoneManager>();
+            if (_zoneManager != null) _zoneManager.ZoneChanged += OnZoneChanged;
 
             _context.Logger.Info(
-                "Debug system initialized (enabled={0}, overlay key={1}, debug key={2}).",
+                "Debug system initialized (enabled={0}, keys: overlay={1}, debug={2}, spawnZ={3}, spawnH={4}, clear={5}, noise={6}).",
                 IsDebugEnabled,
                 OverlayToggleKey,
-                DebugToggleKey);
+                DebugToggleKey,
+                SpawnZombieKey,
+                SpawnHordeKey,
+                ClearZombiesKey,
+                NoiseBurstKey);
         }
 
         private Keys ReadKey(string section, string key, Keys fallback)
         {
             var raw = _context.Configuration.GetString(section, key, null);
-            return Enum.TryParse<Keys>(raw, true, out var parsed) && parsed != 0
-                ? parsed
-                : fallback;
+            if (!string.IsNullOrEmpty(raw))
+            {
+                if (raw.Equals("Backspace", StringComparison.OrdinalIgnoreCase)) return Keys.Back;
+                if (raw.Equals("Esc", StringComparison.OrdinalIgnoreCase)) return Keys.Escape;
+                if (Enum.TryParse<Keys>(raw, true, out var parsed) && parsed != 0) return parsed;
+            }
+            return fallback;
         }
 
         /// <inheritdoc />
@@ -77,11 +132,24 @@ namespace Extinction.Debug
         /// <inheritdoc />
         public void Shutdown()
         {
+            try { if (_zoneManager != null) _zoneManager.ZoneChanged -= OnZoneChanged; } catch { }
             _context.Logger.Debug("Debug system shut down.");
         }
 
+        private bool _wasInSafeZone;
+
+        private void OnZoneChanged(string name, ZoneThreat threat)
+        {
+            bool safe = threat == ZoneThreat.Safe;
+            if (safe && !_wasInSafeZone) Notify("AREA SEGURA - sem ameaca");
+            else if (!safe && _wasInSafeZone) Notify("Saindo da area segura");
+            _wasInSafeZone = safe;
+        }
+
         /// <summary>
-        /// Handles a key press, toggling the debug overlay or debug mode.
+        /// Handles a key press: toggles the debug overlay / debug mode, or runs
+        /// the hotkey actions added in Phase 2 (Story Mode has no chat, so the
+        /// most useful commands are bound to keys).
         /// </summary>
         public void HandleKey(KeyEventArgs e)
         {
@@ -96,7 +164,160 @@ namespace Extinction.Debug
             {
                 IsDebugEnabled = !IsDebugEnabled;
                 _context.Logger.Info($"Debug mode {(IsDebugEnabled ? "enabled" : "disabled")}.");
+                return;
             }
+
+            if (e.KeyCode == SpawnZombieKey)
+            {
+                SpawnZombiesNearPlayer(5);
+                return;
+            }
+
+            if (e.KeyCode == SpawnHordeKey)
+            {
+                SpawnHordeNearPlayer();
+                return;
+            }
+
+            if (e.KeyCode == ClearZombiesKey)
+            {
+                ClearZombies();
+                return;
+            }
+
+            if (e.KeyCode == NoiseBurstKey)
+            {
+                NoiseBurst();
+                return;
+            }
+
+            if (e.KeyCode == LootKey)
+            {
+                TryLootNearby();
+                return;
+            }
+
+            if (HandleInventoryKey(e.KeyCode))
+            {
+                return;
+            }
+        }
+
+        private bool HandleInventoryKey(Keys key)
+        {
+            Loot.InventoryHud hud = null;
+            try { hud = _context.Services.Resolve<Loot.InventoryHud>(); } catch { }
+            if (hud == null) return false;
+
+            if (key == InventoryKey)
+            {
+                hud.Toggle();
+                return true;
+            }
+            if (!hud.IsOpen)
+            {
+                Survivors.TraderHud shop = null;
+                try { shop = _context.Services.Resolve<Survivors.TraderHud>(); } catch { }
+                if (shop == null || !shop.IsOpen) return false;
+                if (key == InventoryCloseKey || key == InventoryKey) { shop.Close(); return true; }
+                if (key == Keys.Up) { shop.MoveCursor(-1); return true; }
+                if (key == Keys.Down) { shop.MoveCursor(1); return true; }
+                if (key == Keys.Enter) { shop.BuySelected(); return true; }
+                return false;
+            }
+            if (key == InventoryCloseKey)
+            {
+                hud.Close();
+                return true;
+            }
+            if (key == Keys.Up) { hud.MoveCursor(-1); return true; }
+            if (key == Keys.Down) { hud.MoveCursor(1); return true; }
+            if (key == Keys.Left) { hud.ChangePage(-1); return true; }
+            if (key == Keys.Right) { hud.ChangePage(1); return true; }
+            if (key == Keys.Enter) { hud.UseSelected(); return true; }
+            return false;
+        }
+
+        private void TryLootNearby()
+        {
+            try
+            {
+                var survivorManager = _context.Services.Resolve<Survivors.SurvivorManager>();
+                if (survivorManager != null && survivorManager.TryRecruit()) return;
+                if (survivorManager != null && survivorManager.TryShop()) return;
+            }
+            catch (Exception ex)
+            {
+                _context.Logger.Debug("Recruit hotkey failed: {0}", ex.Message);
+            }
+            try
+            {
+                var lootManager = _context.Services.Resolve<Loot.LootManager>();
+                lootManager?.TryLoot();
+            }
+            catch (Exception ex)
+            {
+                _context.Logger.Debug("Loot hotkey failed: {0}", ex.Message);
+            }
+        }
+
+        private void SpawnZombiesNearPlayer(int count)
+        {
+            if (_zombieManager == null)
+            {
+                Notify("Zombie system is not available.");
+                return;
+            }
+
+            var spawned = _zombieManager.SpawnZombiesNearPlayer(count);
+            _context.Logger.Info("Hotkey: spawned {0}/{1} zombies near the player.", spawned, count);
+            Notify(spawned > 0
+                ? $"{spawned} zombie{(spawned == 1 ? "" : "s")} spawned"
+                : "Could not spawn zombies now.");
+        }
+
+        private void SpawnHordeNearPlayer()
+        {
+            if (_hordeManager == null)
+            {
+                Notify("Horde system is not available.");
+                return;
+            }
+
+            var spawned = _hordeManager.SpawnHordeNearPlayer(null);
+            _context.Logger.Info("Hotkey: queued {0} horde.", spawned);
+            Notify(spawned > 0 ? "Horde queued." : "Horde could not spawn (population at cap).");
+        }
+
+        private void ClearZombies()
+        {
+            if (_zombieManager == null)
+            {
+                Notify("Zombie system is not available.");
+                return;
+            }
+
+            var removed = _zombieManager.ClearAll();
+            _context.Logger.Info("Hotkey: cleared {0} zombies.", removed);
+            Notify($"{removed} zombie{(removed == 1 ? "" : "s")} cleared");
+        }
+
+        private void NoiseBurst()
+        {
+            if (_noiseManager == null)
+            {
+                Notify("Noise system is not available.");
+                return;
+            }
+
+            _noiseManager.EmitBurst();
+            _context.Logger.Info("Hotkey: noise burst emitted at the player.");
+            Notify("Noise burst emitted");
+        }
+
+        private static void Notify(string text)
+        {
+            GTA.UI.Notification.Show(text);
         }
 
         /// <summary>
@@ -118,7 +339,7 @@ namespace Extinction.Debug
         {
             if (args == null || args.Count == 0)
             {
-                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n], clear zombies");
+                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine, inv, event [supplydrop|outbreak|convoy|helicopter|looters|rescue], zone, zones, survivors");
                 return true;
             }
 
@@ -142,6 +363,65 @@ namespace Extinction.Debug
                     ShowZombies();
                     return true;
 
+                case "types":
+                    ShowTypes();
+                    return true;
+
+                case "survivors":
+                    ShowSurvivors();
+                    return true;
+
+                case "noise":
+                    HandleNoiseCommand(args);
+                    return true;
+
+                case "survival":
+                    ShowSurvival();
+                    return true;
+
+                case "eat":
+                    SurviveEat();
+                    return true;
+
+                case "drink":
+                    SurviveDrink();
+                    return true;
+
+                case "heal":
+                    SurviveHeal();
+                    return true;
+
+                case "cure":
+                    SurviveCure();
+                    return true;
+
+                case "bandage":
+                    SurviveBandage();
+                    return true;
+
+                case "antibiotic":
+                    SurviveAntibiotic();
+                    return true;
+
+                case "morphine":
+                    SurviveMorphine();
+                    return true;
+
+                case "inv":
+                    ShowInventory();
+                    return true;
+
+                case "event":
+                    return HandleEventCommand(args);
+
+                case "zone":
+                    ShowZone();
+                    return true;
+
+                case "zones":
+                    ShowZones();
+                    return true;
+
                 case "spawn":
                     return HandleSpawnCommand(args);
 
@@ -153,28 +433,73 @@ namespace Extinction.Debug
             }
         }
 
+        private void HandleNoiseCommand(IReadOnlyList<string> args)
+        {
+            if (_noiseManager == null)
+            {
+                _context.Logger.Warning("Noise system is not available.");
+                return;
+            }
+
+            if (args.Count < 2)
+            {
+                _context.Logger.Info("Noise is currently {0}.", _noiseManager.Enabled ? "on" : "off");
+                return;
+            }
+
+            var action = args[1].ToLowerInvariant();
+            if (action == "burst")
+            {
+                _noiseManager.EmitBurst();
+                _context.Logger.Info("Noise burst emitted at the player.");
+                return;
+            }
+
+            _noiseManager.Enabled = DebugCommands.ParseFlag(Slice(args, 1), _noiseManager.Enabled);
+            _context.Logger.Info($"Noise {( _noiseManager.Enabled ? "enabled" : "disabled")}.");
+        }
+
         private bool HandleSpawnCommand(IReadOnlyList<string> args)
         {
-            if (args.Count < 2 || !string.Equals(args[1], "zombie", StringComparison.OrdinalIgnoreCase))
+            if (args.Count < 2)
             {
                 return false;
             }
 
-            DebugCommands.TryGetInt(args, 2, out var count);
-            if (count < 1)
+            if (string.Equals(args[1], "zombie", StringComparison.OrdinalIgnoreCase))
             {
-                count = 1;
-            }
+                DebugCommands.TryGetInt(args, 2, out var count);
+                if (count < 1)
+                {
+                    count = 1;
+                }
 
-            if (_zombieManager == null)
-            {
-                _context.Logger.Warning("Zombie system is not available.");
+                if (_zombieManager == null)
+                {
+                    _context.Logger.Warning("Zombie system is not available.");
+                    return true;
+                }
+
+                var spawned = _zombieManager.SpawnZombiesNearPlayer(count);
+                _context.Logger.Info("Spawned {0}/{1} zombies near the player.", spawned, count);
                 return true;
             }
 
-            var spawned = _zombieManager.SpawnZombiesNearPlayer(count);
-            _context.Logger.Info("Spawned {0}/{1} zombies near the player.", spawned, count);
-            return true;
+            if (string.Equals(args[1], "horde", StringComparison.OrdinalIgnoreCase))
+            {
+                DebugCommands.TryGetInt(args, 2, out var size);
+                if (_hordeManager == null)
+                {
+                    _context.Logger.Warning("Horde system is not available.");
+                    return true;
+                }
+
+                var spawned = _hordeManager.SpawnHordeNearPlayer(size > 0 ? size : (int?)null);
+                _context.Logger.Info("Queued {0} horde{1}.", spawned, spawned == 1 ? "" : "s");
+                return true;
+            }
+
+            return false;
         }
 
         private bool HandleClearCommand(IReadOnlyList<string> args)
@@ -198,8 +523,139 @@ namespace Extinction.Debug
         private void ShowZombies()
         {
             var count = _zombieManager?.ZombieCount ?? 0;
-            var max = _zombieManager?.MaxGlobal ?? 0;
-            _context.Logger.Info("Zombies: {0}/{1} active.", count, max);
+            var max = _zombieManager?.TargetPopulation ?? 0;
+            var hordes = _hordeManager?.ActiveHordeCount ?? 0;
+            _context.Logger.Info("Zombies: {0}/{1} active, hordes: {2}.", count, max, hordes);
+        }
+
+        private void ShowZone()
+        {
+            if (_zoneManager == null) { _context.Logger.Warning("Zone system is not available."); return; }
+            var z = _zoneManager.CurrentZone;
+            if (z == null) _context.Logger.Info("Zone: Wilderness (Low) density={0:F2}", _zoneManager.CurrentZombieDensity);
+            else _context.Logger.Info("Zone: {0} ({1}) center={2} radius={3:F0} density={4:F2} loot={5:F2}", z.Name, z.Threat, z.Center, z.Radius, z.ZombieDensity, z.LootMultiplier);
+        }
+
+        private void ShowZones()
+        {
+            if (_zoneManager == null) { _context.Logger.Warning("Zone system is not available."); return; }
+            foreach (var z in _zoneManager.Zones)
+                _context.Logger.Info("Zone {0}: center={1} radius={2:F0} threat={3} density={4:F2}", z.Name, z.Center, z.Radius, z.Threat, z.ZombieDensity);
+            if (_zoneManager.Zones.Count == 0) _context.Logger.Info("No zones configured.");
+        }
+
+        private void ShowSurvival()
+        {
+            if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
+            var s = _survivalManager.Stats;
+            _context.Logger.Info("Survival: H={0:F0} T={1:F0} F={2:F0} bleed={3}x infection={4}{5} bandages={6} antibiotics={7}.",
+                s.Hunger, s.Thirst, s.Fatigue, s.BleedStacks, s.InfectionStage,
+                s.IsImmune ? " (immune)" : string.Empty, _survivalManager.Bandages, _survivalManager.Antibiotics);
+        }
+
+        private void SurviveEat()
+        {
+            if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
+            if (_survivalManager.TryEat()) { _context.Logger.Info("Ate: hunger restored."); Notify("Ate (hunger 100)"); }
+            else { _context.Logger.Info("Eat: no canned food. Loot one with E."); Notify("Sem comida - saqueie com E"); }
+        }
+
+        private void SurviveDrink()
+        {
+            if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
+            if (_survivalManager.TryDrink()) { _context.Logger.Info("Drank: thirst restored."); Notify("Drank (thirst 100)"); }
+            else { _context.Logger.Info("Drink: no water bottle. Loot one with E."); Notify("Sem agua - saqueie com E"); }
+        }
+
+        private void SurviveHeal()
+        {
+            if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
+            _survivalManager.HealAll(); _context.Logger.Info("Healed: all vitals restored."); Notify("Healed (all 100/0)");
+        }
+
+        private void SurviveMorphine()
+        {
+            if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
+            if (_survivalManager.UseMorphine()) Notify("Morfina (+30% HP)");
+            else { _context.Logger.Info("Morphine: none available or full health."); Notify("Sem morfina"); }
+        }
+
+        private void SurviveCure()
+        {
+            if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
+            _survivalManager.CureAll(); _context.Logger.Info("Cured: vitals, bleeding and infection cleared."); Notify("Cured");
+        }
+
+        private void SurviveBandage()
+        {
+            if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
+            var nowMs = (long)System.Environment.TickCount;
+            if (_survivalManager.UseBandage(nowMs)) Notify("Bandaged");
+            else { _context.Logger.Info("Bandage: none available or not bleeding."); Notify("No bandage"); }
+        }
+
+        private void SurviveAntibiotic()
+        {
+            if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
+            var nowMs = (long)System.Environment.TickCount;
+            if (_survivalManager.UseAntibiotic(nowMs)) Notify("Antibiotic taken");
+            else { _context.Logger.Info("Antibiotic: none available or not infected."); Notify("No antibiotic"); }
+        }
+
+        private void ShowInventory()
+        {
+            if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
+            var counts = _survivalManager.Inventory.Counts;
+            if (counts.Count == 0) { _context.Logger.Info("Inventory: empty."); return; }
+            var parts = new System.Text.StringBuilder();
+            foreach (var kv in counts) parts.Append(kv.Key).Append('=').Append(kv.Value).Append(' ');
+            _context.Logger.Info("Inventory: {0}", parts.ToString().Trim());
+        }
+
+        private bool HandleEventCommand(IReadOnlyList<string> args)
+        {
+            World.EventManager eventsManager = null;
+            try { eventsManager = _context.Services.Resolve<World.EventManager>(); } catch { }
+            if (eventsManager == null) { _context.Logger.Warning("Event system is not available."); return true; }
+            if (args.Count < 2) { _context.Logger.Info("Usage: event [supplydrop|outbreak|convoy|helicopter|looters]"); return true; }
+            string name = args[1].ToLowerInvariant() == "supplydrop" ? "SupplyDrop" : args[1];
+            if (eventsManager.ForceEvent(name)) { _context.Logger.Info("Event triggered: {0}.", name); Notify("Evento: " + name); }
+            else _context.Logger.Warning("Unknown event or no player: {0}.", args[1]);
+            return true;
+        }
+
+        private void ShowSurvivors()
+        {
+            Survivors.SurvivorManager survivors = null;
+            try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+            if (survivors == null) { _context.Logger.Warning("Survivor system is not available."); return; }
+            _context.Logger.Info("Survivors: {0} active, {1} followers.", survivors.SurvivorCount, survivors.FollowerCount);
+        }
+
+        private void ShowTypes()
+        {
+            if (_zombieManager == null)
+            {
+                _context.Logger.Warning("Zombie system is not available.");
+                return;
+            }
+
+            foreach (var type in _zombieManager.ZombieTypes)
+            {
+                if (type != null)
+                {
+                    _context.Logger.Info(
+                        "Type {0}: hp={1}, dmg={2}, walk={3:F2}, chase={4:F2}, chance={5:P0}, models={6}{7}",
+                        type.Type,
+                        type.MaxHealth,
+                        type.AttackDamage,
+                        type.AI.WalkSpeed,
+                        type.AI.ChaseSpeed,
+                        type.Chance,
+                        type.PedModels.Length,
+                        type.ScreamRadius > 0f ? $", scream={type.ScreamRadius:F0}m" : string.Empty);
+                }
+            }
         }
 
         private static IReadOnlyList<string> Slice(IReadOnlyList<string> source, int start)
@@ -221,31 +677,86 @@ namespace Extinction.Debug
         private void ShowStatus()
         {
             var zombieCount = _zombieManager?.ZombieCount ?? 0;
-            var zombieMax = _zombieManager?.MaxGlobal ?? 0;
+            var zombieMax = _zombieManager?.TargetPopulation ?? 0;
+            var hordes = _hordeManager?.ActiveHordeCount ?? 0;
 
             _context.Logger.Info(
-                "Extinction {0} | running={1} | debug={2} | overlay={3} | zombies={4}/{5}",
+                "Extinction {0} | running={1} | debug={2} | overlay={3} | zombies={4}/{5} | hordes={6} | noise={7}",
                 ModInfo.Version,
                 _context.IsRunning,
                 IsDebugEnabled,
                 OverlayVisible,
                 zombieCount,
-                zombieMax);
+                zombieMax,
+                hordes,
+                _noiseManager?.Enabled == true ? "on" : "off");
         }
 
         private void DrawOverlay()
         {
             var zombieCount = _zombieManager?.ZombieCount ?? 0;
-            var zombieMax = _zombieManager?.MaxGlobal ?? 0;
+            var zombieMax = _zombieManager?.TargetPopulation ?? 0;
+            var queue = _zombieManager?.QueuedSpawnCount ?? 0;
+            var hordes = _hordeManager?.ActiveHordeCount ?? 0;
+            var noise = _noiseManager?.Enabled == true ? "on" : "off";
+            var time = FormatTimeOfDay(CurrentHour());
+            var mode = IsNight(CurrentHour()) ? "Night" : "Day";
+
+            string survivalLine = "";
+            if (_survivalManager != null)
+            {
+                var s = _survivalManager.Stats;
+                survivalLine = $"\nH:{s.Hunger:F0} T:{s.Thirst:F0} F:{s.Fatigue:F0}";
+            }
+
+            string zoneLine = "";
+            if (_zoneManager != null)
+            {
+                zoneLine = $"\nZone: {_zoneManager.CurrentZoneName} ({_zoneManager.CurrentThreat})";
+            }
 
             var text =
                 $"EXTINCTION DEBUG\n" +
                 $"Version: {ModInfo.Version}\n" +
                 $"Running: {_context.IsRunning}\n" +
                 $"Debug: {IsDebugEnabled}\n" +
-                $"Zombies: {zombieCount}/{zombieMax}";
+                $"Time: {time} ({mode})\n" +
+                $"Zombies: {zombieCount}/{zombieMax}\n" +
+                $"Spawn Queue: {queue}\n" +
+                $"Hordes: {hordes}\n" +
+                $"Noise: {noise}" +
+                survivalLine +
+                zoneLine;
 
             GTA.UI.Screen.ShowSubtitle(text, 1000);
+        }
+
+        private float CurrentHour()
+        {
+            try
+            {
+                return (float)GTA.World.CurrentTimeOfDay.TotalHours;
+            }
+            catch (Exception)
+            {
+                return -1f;
+            }
+        }
+
+        private bool IsNight(float hour)
+        {
+            return hour >= _sunsetHour || hour < _sunriseHour;
+        }
+
+        private static string FormatTimeOfDay(float hour)
+        {
+            if (hour < 0f)
+            {
+                return "--:--";
+            }
+
+            var totalMinutes = (int)(hour * 60f);
+            return $"{totalMinutes / 60:00}:{totalMinutes % 60:00}";
         }
     }
 }

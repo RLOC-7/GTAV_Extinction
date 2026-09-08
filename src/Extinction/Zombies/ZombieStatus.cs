@@ -45,6 +45,58 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond the zombie died, when applicable.</summary>
         public long DeathTimeMs { get; set; }
 
+        /// <summary>
+        /// True while the zombie belongs to a horde. Horde members skip the
+        /// distance culling so a migrating horde does not fall apart.
+        /// </summary>
+        public bool IsHordeMember { get; set; }
+
+        /// <summary>
+        /// Optional world point the horde wants this zombie to walk toward.
+        /// Consumed as a heard noise so members naturally flock to the horde
+        /// center. Null when no horde is pulling the zombie.
+        /// </summary>
+        public WorldPosition? FollowPoint { get; set; }
+
+        /// <summary>Game-clock millisecond before which a screamer cannot scream again.</summary>
+        public long NextScreamMs { get; set; }
+
+        /// <summary>Game handle of the current target ped (-1 when none).</summary>
+        public int TargetPedHandle { get; set; } = -1;
+
+        /// <summary>Whether the current target is the player.</summary>
+        public bool TargetIsPlayer { get; set; }
+
+        /// <summary>Whether the current target is dead (feeding, not fighting).</summary>
+        public bool TargetIsDead { get; set; }
+
+        /// <summary>Game-clock millisecond before which no new target scan runs.</summary>
+        public long NextTargetScanMs { get; set; }
+
+        /// <summary>Last position where chase progress was observed.</summary>
+        public WorldPosition LastProgressPosition { get; set; }
+
+        /// <summary>Game-clock millisecond progress was last observed.</summary>
+        public long LastProgressMs { get; set; }
+
+        /// <summary>True while orbiting an obstacle instead of pushing into it.</summary>
+        public bool IsOrbiting { get; set; }
+
+        /// <summary>Current orbit direction (+1/-1).</summary>
+        public int OrbitDirection { get; set; } = 1;
+
+        /// <summary>Game-clock millisecond to flip the orbit direction.</summary>
+        public long OrbitNextSwitchMs { get; set; }
+
+        /// <summary>Point where the zombie got stuck and orbits around.</summary>
+        public WorldPosition OrbitAnchor { get; set; }
+
+        /// <summary>Game-clock millisecond orbiting started.</summary>
+        public long OrbitStartedMs { get; set; }
+
+        /// <summary>Game-clock millisecond unreachable height was first seen (0 when none).</summary>
+        public long HeightStuckSinceMs { get; set; }
+
         /// <summary>Constructs a new status instance.</summary>
         public ZombieStatus(int id, ZombieType type, WorldPosition position, long spawnTimeMs)
         {

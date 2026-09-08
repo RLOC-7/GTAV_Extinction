@@ -1,0 +1,49 @@
+namespace Extinction.Survival
+{
+    public enum FatigueMode
+    {
+        Native = 0,
+        Custom = 1
+    }
+
+    public sealed class SurvivalConfig
+    {
+        public bool Enabled = true;
+
+        public double HungerDrainPerSec = 0.08333333333333333;
+        public double ThirstDrainPerSec = 0.125;
+        public double FatigueGainPerSecSprinting = 1.38;
+        public double SymptomaticFatigueMultiplier = 1.5;
+        public double FatigueRecoveryPerSecIdle = 0.96;
+        public double FatigueRecoveryPerSecWalking = 0.92;
+        public double FatigueRecoveryPerSecRunning = 0.88;
+
+        public double StarvationDamagePerSec = 2.0;
+        public double DehydrationDamagePerSec = 3.0;
+        public double ExhaustionDamagePerSec = 1.0;
+
+        public double ExhaustionThreshold = 100.0;
+
+        public double BleedChance = 0.35;
+        public double BleedDamagePerSec = 1.5;
+        public long BleedDurationMs = 30000;
+        public int BleedMaxStacks = 5;
+
+        public double InfectionChance = 0.25;
+        public double ImmunityChance = 0.05;
+        public long ExposedMs = 30000;
+        public long IncubatingMs = 60000;
+        public long SymptomaticMs = 90000;
+        public double SymptomaticDamagePerSec = 1.0;
+        public double CriticalDamagePerSec = 4.0;
+        public bool CriticalBlocksSprint = true;
+
+        public int InitialBandages = 1;
+        public int InitialAntibiotics = 0;
+        public double MorphineHealPercent = 30.0;
+
+        public FatigueMode FatigueMode = FatigueMode.Custom;
+        public double StaminaRegenBoost = 8.0;
+        public bool SprintLockedWhenExhausted = true;
+    }
+}

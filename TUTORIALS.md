@@ -1,6 +1,6 @@
 # GTA V: Extinction — Guia de Uso
 
-> **Versão:** 0.1.0 (Phase 1 — Zombies)
+> **Versão:** 0.7.2 (Phase 3 — survival completo: stamina configurável, sangramento, infecção)
 > Este guia descreve como instalar, configurar e usar o mod **GTA V: Extinction**
 > no estado atual do desenvolvimento.
 
@@ -11,24 +11,36 @@
 **GTA V: Extinction** é um mod de sobrevivência zumbi para GTA V Single-Player,
 desenvolvido do zero em C# usando ScriptHookVDotNet 3.
 
-No estado atual (**Phase 1 — Zombies**), o mod carrega dentro do jogo, fornece a
-infraestrutura de debug/config/log **e já possui Zumbis Funcionais**:
+No estado atual (**Phase 2 — Hordes + Infecção**), o mod carrega dentro do jogo,
+fornece a infraestrutura de debug/config/log **e já possui Zumbis Funcionais**:
 
-- população ambiente de zumbis que surge ao redor do jogador (fora do campo de
-  visão), respeitando limites de população globais e locais;
-- IA por máquina de estados: `Idle` (parado) → `Investigating` (investigando
+- **tomada do mundo por infecção** (estilo *Simple Zombies*): civilized
+  existentes ao redor do jogador **se convertem em zumbis** no mundo — o ped
+  mantém a aparência, mas entra no grupo hostil e passa a perseguir/atacar;
+- IA por máquina de estados: `Idle` (vagueando) → `Investigating` (investigando
   barulho) → `Chasing` (perseguindo) → `Attacking` (atacando) →
   `Searching` (procurando o alvo perdido) → `Idle`;
-- zumbis perseguem o jogador, atacam com dano, morrem (ragdoll), e são
-  removidos do mundo após um período ou quando ficam irrelevantes;
+- zumbis perseguem o jogador de forma **agressiva**: sentem o jogador a até
+  ~90m **mesmo sem linha de visão** (não congelam atrás de prédios), atacam com
+  dano, morrem (ragdoll), e são removidos do mundo após um período ou quando
+  ficam irrelevantes;
+- **4 tipos de zumbi**: `Walker`, `Runner`, `Brute` e `Screamer`, com
+  estatísticas e modelos configuráveis por tipo;
 - visual sem assets custom: peds vanila com roupa aleatória, pele pálida e
   andar cambaleante (clips de movimento);
+- **sistema de ruído**: tiros, corrida, veículos e gritos geram eventos que
+  zumbis/hordas ouvem e investigam;
+- **hordas**: grupos lógicos de zumbis que se formam, **marcham em direção ao
+  jogador**, atacam e se dissolvem quando o jogador se afasta ou a horda
+  encolhe;
+- **director dia/noite**: hordas são mais prováveis à noite (a infecção é quem
+  define a densidade ambiente, limitada pelo teto global);
 - logger centralizado (arquivo de log);
 - configuração externa via arquivo `.ini` (sem precisar recompilar);
 - sistema de debug (overlay e comandos no chat).
 
-As hordas e a jogabilidade de sobrevivência serão adicionados em fases futuras
-(fase 2 em diante do [PROJECT_PLAN.md](PROJECT_PLAN.md)).
+A jogabilidade de sobrevivência (fome, sede, loot, abrigo etc.) será adicionada
+nas fases futuras do [PROJECT_PLAN.md](PROJECT_PLAN.md).
 
 ---
 
@@ -103,9 +115,10 @@ scripts\
 Se tudo funcionou, o log deve conter mensagens como:
 
 ```
-[HH:MM:SS] [INFO] Initializing Extinction v0.1.0.
+[HH:MM:SS] [INFO] Initializing Extinction v0.4.2.
+[HH:MM:SS] [INFO] HUD initialized (enabled=True, scale=1.00, opacity=220, values=True).
 [HH:MM:SS] [INFO] Extinction initialized.
-[HH:MM:SS] [INFO] Extinction v0.1.0 loaded successfully.
+[HH:MM:SS] [INFO] Extinction v0.4.2 loaded successfully.
 ```
 
 O caminho do log e a criação da pasta de logs: veja a seção [Logs](#7-logs).
@@ -113,6 +126,12 @@ O caminho do log e a criação da pasta de logs: veja a seção [Logs](#7-logs).
 ---
 
 ## 5. Comandos no chat
+
+> **Importante (Story Mode):** o modo história do GTA V **não tem chat** (a tecla
+> `T` só existe no modo online / com mods de chat). Por isso, os comandos mais
+> úteis também estão disponíveis por **teclas de atalho** — veja a
+> [seção 6](#6-atalhos-de-teclado). Os comandos abaixo continuam válidos em
+> ambientes com chat ou console habilitado.
 
 Os comandos são digitados no chat do jogo (normalmente a tecla **T** para abrir
 o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
@@ -133,7 +152,26 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 | `/extinction status` | Exibe o status do mod (versão, running, debug, overlay, zumbis) no log. |
 | `/extinction zombies` | Exibe quantos zumbis estão ativos no mundo (`X/Y`). |
 | `/extinction spawn zombie [n]` | Gera `n` zumbis ao redor do jogador imediatamente (padrão: 1). |
+| `/extinction spawn horde [n]` | Forma uma horda com `n` membros ao redor do jogador (padrão: tamanho máximo da horda). |
 | `/extinction clear zombies` | Remove todos os zumbis do mundo. |
+| `/extinction types` | Lista os tipos de zumbi configurados (peso de seleção e resumo). |
+| `/extinction noise [on\|off\|burst]` | Liga/desliga o sistema de ruído, ou emite um `burst` de barulho no jogador para teste. |
+| `/extinction survival` | Mostra fome/sede/fadiga, sangramento (Nx), infecção (estágio), bandagens/antibióticos. |
+| `/extinction eat` | Restaura fome (100). |
+| `/extinction drink` | Restaura sede (100). |
+| `/extinction heal` | Restaura todos os vitais (não limpa sangramento/infecção). |
+| `/extinction cure` | Limpa tudo: vitais, sangramento e infecção. |
+| `/extinction bandage` | Usa 1 bandagem: remove até 2 stacks de sangramento. |
+| `/extinction antibiotic` | Usa 1 antibiótico: regride 1 estágio da infecção. |
+| `/extinction morphine` | Usa 1 morfina: recupera 30% do HP (só se ferido). |
+| `/extinction inv` | Mostra o inventário (comida, água, remédios, balas). |
+| `/extinction event [supplydrop\|outbreak\|convoy\|helicopter\|looters\|rescue]` | Força um evento de mundo (também ocorrem sozinhos por chance/cooldown em `[Events]`). |
+| `/extinction survivors` | Mostra sobreviventes ativos e seguidores. |
+
+> O progresso de survival (vitais, sangramento, infecção e inventário) é salvo em
+> `config/extinction_save.ini` e **persiste no `reloadscripts`**: salva a cada 5s
+> quando há mudança e sempre ao descarregar. Para recomeçar do zero, apague o
+> arquivo com o jogo fechado.
 
 ### Exemplos
 
@@ -145,7 +183,10 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 /extinction status
 /extinction zombies
 /extinction spawn zombie 5
+/extinction spawn horde 8
 /extinction clear zombies
+/extinction types
+/extinction noise burst
 ```
 
 Também é possível usar `1`/`0` ou `true`/`false` no lugar de `on`/`off`:
@@ -160,13 +201,24 @@ Também é possível usar `1`/`0` ou `true`/`false` no lugar de `on`/`off`:
 ## 6. Atalhos de teclado
 
 Os atalhos são processados pelo sistema de debug e são **configuráveis** pelo
-arquivo `.ini` (chaves `OverlayKey` e `DebugKey` em `[Debug]`). Os padrões são:
+arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 
 | Tecla | Ação | Chave no `.ini` |
 | --- | --- | --- |
 | `F9` | Liga / desliga o overlay de status na tela. | `OverlayKey` |
 | `F11` | Habilita / desabilita o modo debug globalmente. | `DebugKey` |
+| `F6` | Gera 5 zumbis ao redor do jogador. | `SpawnZombieKey` |
+| `F7` | Forma uma horda perto do jogador. | `SpawnHordeKey` |
+| `F10` | Remove todos os zumbis do mundo. | `ClearZombiesKey` |
+| `F12` | Emite um barulho forte (tiro) no jogador — atrai zumbis. | `NoiseBurstKey` |
+| `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
+| `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
+| `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
+| `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |
 
+> Os atalhos de ação (F6/F7/F10/F12) mostram o resultado como **notificação na
+> tela** (funciona no Story Mode) e também gravam no log.
+>
 > As teclas `F8` e `F4` foram **evitadas por padrão**: `F8` conflita com mod
 > menus como o **Menyoo**, e `F4` abre o console do ScriptHookVDotNet.
 > Qualquer tecla válida (nome de `System.Windows.Forms.Keys`, ex.: `Home`,
@@ -179,7 +231,11 @@ Quando ativado, o overlay exibe uma legenda de debug com:
 - `Version` — versão do mod;
 - `Running` — se o mod está em execução;
 - `Debug` — se o modo debug está ativo;
-- `Zombies` — número de zumbis ativos / máximo global (ex.: `12/40`).
+- `Time` — hora no jogo e fase do ciclo (ex.: `14:32 (Day)` / `21:05 (Night)`);
+- `Zombies` — número de zumbis ativos / teto efetivo (ex.: `12/40`);
+- `Spawn Queue` — fila de spawn pendente do diretor (ex.: `3`);
+- `Hordes` — número de hordas ativas (ex.: `1/2`);
+- `Noise` — estado do sistema de ruído (ex.: `on`/`off`).
 
 O overlay é desenhado como subtítulo dentro do jogo e é atualizado em
 intervalos regulares (não a cada quadro).
@@ -234,7 +290,7 @@ Enabled=true
 Debug=false
 LogLevel=Info
 LogToFile=true
-Version=0.1.0
+Version=0.4.3
 
 [Loop]
 TickIntervalMs=0
@@ -248,27 +304,71 @@ ShowMetrics=true
 ShowFps=true
 OverlayKey=F9
 DebugKey=F11
+SpawnZombieKey=F6
+SpawnHordeKey=F7
+ClearZombiesKey=F10
+NoiseBurstKey=F12
 
 [Zombie]
 MaxHealth=100
 AttackDamage=15
-MovementClipSet=move_m@drunk@verydrunk
-VisionDistance=45
-AcquisitionDistance=50
+MovementClipSet=move_injured_generic
+AttackAnimDict=melee@unarmed@streamed_core
+AttackAnimName=heavy_punch_a
+VisionDistance=90
+AcquisitionDistance=70
 AttackRange=1.6
-LoseTargetDistance=60
+LoseTargetDistance=110
 InvestigateTimeoutMs=6000
 SearchTimeoutMs=10000
 AttackCooldownMs=1400
 WalkSpeed=0.9
 ChaseSpeed=1.8
+ChaseRetaskDistance=3
+ChaseRetaskIntervalMs=1500
+
+[Type.Walker]
+PedModels=a_m_m_hillbilly_01, a_m_m_trampbe_01
+Chance=0.5
+
+[Type.Runner]
+MaxHealth=60
+AttackDamage=12
+MovementClipSet=move_m@quick
+PedModels=a_m_y_hipster_01, a_m_y_hippy_01
+Chance=0.25
+WalkSpeed=1.5
+ChaseSpeed=3.1
+AttackCooldownMs=800
+
+[Type.Brute]
+MaxHealth=300
+AttackDamage=40
+MovementClipSet=move_m@drunk@slow
+PedModels=a_m_m_fatlatin_01
+Chance=0.15
+WalkSpeed=0.5
+ChaseSpeed=1.3
+AttackCooldownMs=2000
+
+[Type.Screamer]
+MaxHealth=50
+AttackDamage=8
+MovementClipSet=move_injured_generic
+PedModels=a_f_m_beach_01, a_f_y_beach_01
+Chance=0.1
+WalkSpeed=0.8
+ChaseSpeed=1.7
+ScreamRadius=60
+ScreamCooldownMs=4000
 
 [Spawn]
 SpawnIntervalMs=1500
-MinSpawnDistance=45
-MaxSpawnDistance=120
+MinSpawnDistance=25
+MaxSpawnDistance=90
 
 [Population]
+AmbientSpawnEnabled=false
 MaxGlobal=40
 MaxLocal=8
 LocalCheckRadius=40
@@ -276,6 +376,52 @@ LocalCheckRadius=40
 [Despawn]
 DeadDespawnDelayMs=10000
 CullDistance=120
+
+[Noise]
+Enabled=true
+GunshotRadius=90
+GunshotCooldownMs=150
+FootstepRadius=25
+FootstepCooldownMs=1000
+VehicleRadius=45
+VehicleCooldownMs=1000
+HearingDistance=80
+EventLifetimeMs=4000
+
+[Horde]
+MaxActive=2
+MinMembers=6
+MaxMembers=12
+SpawnBatchSize=4
+SpawnRingMin=80
+SpawnRingMax=160
+Radius=15
+MigrationSpeed=2
+MigrationRange=120
+DispersalProximity=12
+ScatterRadius=40
+MaxHordePlayerDistance=500
+
+[Director]
+SunriseHour=6
+SunsetHour=18
+PopulationDay=20
+PopulationNight=40
+DayHordeChance=0.02
+NightHordeChance=0.15
+
+[Infection]
+Enabled=true
+Radius=60
+IntervalMs=2500
+ChancePerCandidate=0.35
+MaxConvertsPerTick=3
+MinSpawnDistance=12
+MaxConvertFraction=0.5
+SeedEnabled=true
+SeedIntervalMs=10000
+SeedBatchSize=2
+PedDensityMultiplier=1.5
 ```
 
 ### Descrição das chaves
@@ -288,7 +434,7 @@ CullDistance=120
 | `Debug` | `true` / `false` | `false` | Marca o modo debug como ativo na inicialização. |
 | `LogLevel` | `Trace`..`Fatal` | `Info` | Nível mínimo de log gravado. |
 | `LogToFile` | `true` / `false` | `true` | Liga/desliga a gravação em arquivo. |
-| `Version` | string | `0.1.0` | Versão informativa (mantida como referência). |
+| `Version` | string | `0.2.4` | Versão informativa (mantida como referência). |
 
 **`[Loop]`** — controla os intervalos do game loop (em milissegundos). Os
 intervalos definem a frequência com que cada faixa de `Tick` é processada.
@@ -303,45 +449,86 @@ Usado principalmente para desenvolvimento/performance.
 | `ShowFps` | `true` / `false` | `true` | (reservado) mostra o FPS no overlay. |
 | `OverlayKey` | Nome de `System.Windows.Forms.Keys` | `F9` | Tecla que liga/desliga o overlay. |
 | `DebugKey` | Nome de `System.Windows.Forms.Keys` | `F11` | Tecla que liga/desliga o modo debug. |
+| `SpawnZombieKey` | Nome de `System.Windows.Forms.Keys` | `F6` | Gera 5 zumbis perto do jogador. |
+| `SpawnHordeKey` | Nome de `System.Windows.Forms.Keys` | `F7` | Forma uma horda perto do jogador. |
+| `ClearZombiesKey` | Nome de `System.Windows.Forms.Keys` | `F10` | Remove todos os zumbis. |
+| `NoiseBurstKey` | Nome de `System.Windows.Forms.Keys` | `F12` | Emite um barulho forte no jogador. |
 
 > Evite `F8` (conflito com mod menus como o Menyoo) e `F4` (console do SHVDN).
+
+> O Story Mode não tem chat: use `SpawnZombieKey` / `SpawnHordeKey` /
+> `ClearZombiesKey` / `NoiseBurstKey` no lugar dos comandos de chat quando estiver
+> no modo história. O resultado aparece como notificação na tela.
 
 > As opções `ShowMetrics` e `ShowFps` ainda são **reservadas** — nesta versão
 > elas não alteram comportamento; serão implementadas conforme o overlay
 > evolui.
 
-**`[Zombie]`** — características dos zumbis (Phase 1: apenas `Walker`):
+**`[Zombie]`** — características base dos zumbis (baseline do `Walker`). Cada
+tipo pode sobrescrever as chaves na sua seção `[Type.*]`; as que ele não define
+herdam daqui:
 
 | Chave | Valores | Padrão | Descrição |
 | --- | --- | --- | --- |
 | `MaxHealth` | int | `100` | Vida máxima de cada zumbi. |
 | `AttackDamage` | int | `15` | Dano aplicado ao jogador por golpe. |
-| `MovementClipSet` | nome de clip | `move_m@drunk@verydrunk` | Clip de movimento (andar cambaleante). Vazio desativa. |
-| `VisionDistance` | float (m) | `45` | Alcance de visão do zumbi. |
-| `AcquisitionDistance` | float (m) | `50` | Distância em que um jogador visível inicia a perseguição. |
+| `MovementClipSet` | nome de clip | `move_injured_generic` | Clip de movimento (shambler mancar arrastado; Runner `move_m@quick`, Brute `move_m@drunk@slow`). Vazio desativa. |
+| `VisionDistance` | float (m) | `90` | Envelope de "sentido": dentro dele o zumbi detecta/persegue o jogador **mesmo sem linha de visão** (não congela atrás de prédios). |
+| `AcquisitionDistance` | float (m) | `70` | (reservado) faixa de aquisição agressiva; a partir da v0.2.2 a detecção é por distância até `VisionDistance`. |
 | `AttackRange` | float (m) | `1.6` | Distância em que a perseguição evolui para ataque. |
-| `LoseTargetDistance` | float (m) | `60` | Perda de alvo na perseguição (entra em `Searching`). |
+| `LoseTargetDistance` | float (m) | `110` | Perda de alvo na perseguição (entra em `Searching`). |
 | `InvestigateTimeoutMs` | ms | `6000` | Tempo investigando um barulho antes de desistir. |
 | `SearchTimeoutMs` | ms | `10000` | Tempo procurando o alvo perdido antes de voltar ao `Idle`. |
 | `AttackCooldownMs` | ms | `1400` | Intervalo mínimo entre dois golpes. |
 | `WalkSpeed` | float | `0.9` | Velocidade ao andar (não perseguindo). |
 | `ChaseSpeed` | float | `1.8` | Velocidade ao perseguir. |
+| `ChaseRetaskDistance` | float (m) | `3` | (v0.2.3) Deriva do alvo que força re-emissão do caminho durante a perseguição. |
+| `ChaseRetaskIntervalMs` | ms | `1500` | (v0.2.3) Intervalo mínimo entre comandos de perseguição (re-emitir toda frame congela o ped). |
+| `AttackAnimDict` | string | `melee@unarmed@streamed_core` | (v0.2.5) Dict do golpe — global único; candidatos: `melee@unarmed@streamed_core`, `melee@unarmed@streamed_variations`. |
+| `AttackAnimName` | string | `heavy_punch_a` | (v0.2.5) Anim do golpe — candidatos: `heavy_punch_a`, `heavy_punch_b`, `punch_a` (validar no jogo; dict ausente pula anim e mantém dano). |
+
+**`[Type.Walker]` / `[Type.Runner]` / `[Type.Brute]` / `[Type.Screamer]`** —
+configuração por tipo de zumbi. As chaves de IA não definidas aqui herdam de
+`[Zombie]`:
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `PedModels` | lista separada por vírgula | varia | Modelos de ped vanilla usados por esse tipo. |
+| `Chance` | float (peso) | varia | Peso na seleção ponderada do tipo (soma normalizada pelo sistema). |
+| `MaxHealth` / `AttackDamage` / `WalkSpeed` / `ChaseSpeed` / `AttackCooldownMs` | — | herda de `[Zombie]` | Sobrescreve a baseline para o tipo. |
+| `ScreamRadius` | float (m) | `60` | (Screamer) raio do grito que atrai zumbis/hordas; `0` desativa. |
+| `ScreamCooldownMs` | ms | `4000` | (Screamer) intervalo mínimo entre gritos. |
+
+> Resumo dos tipos padrão: **Walker** (equilibrado, `Chance=0.5`), **Runner**
+> (rápido e frágil, `0.25`), **Brute** (tanque lento, `0.15`) e **Screamer**
+> (grita ao atacar, `0.1`). O Brute usa um modelo vanilla maior, pois não há
+> como redimensionar peds pela API do ScriptHookVDotNet.
 
 **`[Spawn]`** — geração ambiente:
 
 | Chave | Valores | Padrão | Descrição |
 | --- | --- | --- | --- |
 | `SpawnIntervalMs` | ms | `1500` | Intervalo entre tentativas de spawn. |
-| `MinSpawnDistance` | float (m) | `45` | Distância mínima do jogador para surgir. |
-| `MaxSpawnDistance` | float (m) | `120` | Distância máxima do jogador para surgir. |
+| `MinSpawnDistance` | float (m) | `25` | Distância mínima do jogador para surgir. |
+| `MaxSpawnDistance` | float (m) | `90` | Distância máxima do jogador para surgir. |
+
+Os spawns passam por uma **fila** (drenada em lotes de `[Horde]
+SpawnBatchSize`), garantindo que rajadas nunca estourem os tetos de população.
+A geração prefere locais fora da visão, mas em áreas abertas cai para pontos à
+vista para o ambiente nunca ficar vazio.
 
 **`[Population]`** — limites populacionais:
 
 | Chave | Valores | Padrão | Descrição |
 | --- | --- | --- | --- |
+| `AmbientSpawnEnabled` | `true` / `false` | `false` | `false` (recomendado): a população ambiente vem da **infecção** (`[Infection]`), que converte civis. `true`: reativa o gerador clássico que cria peds novos. |
 | `MaxGlobal` | int | `40` | Teto global de zumbis no mundo. |
 | `MaxLocal` | int | `8` | Máximo de zumbis perto de um mesmo ponto. |
 | `LocalCheckRadius` | float (m) | `40` | Raio usado para contar zumbis "locais". |
+
+> Com a infecção ativa, o teto efetivo ambiente é o `MaxGlobal` (o diretor
+> dia/noite deixa de limitar a densidade ambiente). Sem infecção, vale o menor
+> entre `MaxGlobal` e a população desejada pelo diretor (`[Director]`).
 
 **`[Despawn]`** — remoção de zumbis:
 
@@ -350,8 +537,79 @@ Usado principalmente para desenvolvimento/performance.
 | `DeadDespawnDelayMs` | ms | `10000` | Tempo que um cadáver permanece antes de ser removido. |
 | `CullDistance` | float (m) | `120` | Zumbis vivos além dessa distância, sem engajamento nem visão, são removidos. |
 
-> Os zumbis nunca surgem dentro do campo de visão do jogador: a geração é
-> rejeitada quando há linha de visão desobstruída até o ponto candidato.
+> Membros de horda são **imunes ao culling** enquanto vivos (só são removidos
+> quando a própria horda se dissolve).
+
+> Os zumbis nunca surgem **dentro** do alcance de aquisição sem que o jogador
+> perceba: a geração prefere pontos sem linha de visão e faz fallback para
+> pontos à vista quando necessário (v0.2.1), para o mundo não ficar vazio em
+> áreas abertas.
+
+**`[Noise]`** — sistema de ruído (Phase 2):
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `Enabled` | `true` / `false` | `true` | Liga/desliga a geração de eventos de ruído. |
+| `GunshotRadius` | float (m) | `90` | Alcance em que tiros são ouvidos. |
+| `GunshotCooldownMs` | ms | `150` | Intervalo mínimo entre eventos de tiro (filtrar rajadas). |
+| `FootstepRadius` | float (m) | `25` | Alcance em que corrida/caminhada é ouvida. |
+| `FootstepCooldownMs` | ms | `1000` | Intervalo mínimo entre eventos de passo. |
+| `VehicleRadius` | float (m) | `45` | Alcance em que motores/veículos em movimento são ouvidos. |
+| `VehicleCooldownMs` | ms | `1000` | Intervalo mínimo entre eventos de veículo. |
+| `HearingDistance` | float (m) | `80` | Distância máxima em que um zumbi consegue ouvir qualquer evento (raio de audição). |
+| `EventLifetimeMs` | ms | `4000` | Duração de cada evento no barramento. |
+
+**`[Horde]`** — formação e comportamento das hordas (Phase 2):
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `MaxActive` | int | `2` | Número máximo de hordas simultâneas. |
+| `MinMembers` | int | `6` | Abaixo disso, a horda se dissolve. |
+| `MaxMembers` | int | `12` | Teto de membros ao formar uma horda. |
+| `SpawnBatchSize` | int | `4` | Quantos membros a fila materializa por tick (~250ms). |
+| `SpawnRingMin` | float (m) | `80` | Distância mínima do jogador para a horda surgir. |
+| `SpawnRingMax` | float (m) | `160` | Distância máxima do jogador para a horda surgir. |
+| `Radius` | float (m) | `15` | Raio de agrupação/coesão da horda. |
+| `MigrationSpeed` | float | `2` | Velocidade de deslocamento durante migração. |
+| `MigrationRange` | float (m) | `120` | Alcance de cada salto de migração (objetivo móvel). |
+| `DispersalProximity` | float (m) | `12` | Chegou a essa distância do objetivo → dispersa. |
+| `ScatterRadius` | float (m) | `40` | Raio de dispersão dos membros ao dissolver. |
+| `MaxHordePlayerDistance` | float (m) | `500` | Jogador além dessa distância da horda → ela se dissolve. |
+
+> Quando não há engajamento nem ruído, as hordas **marcham em direção ao
+> jogador** (v0.2.1) em vez de vagar indefinidamente pelo mapa, para que os
+> grupos cheguem e lutem.
+
+**`[Director]`** — dificuldade global pelo ciclo dia/noite (Phase 2):
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `SunriseHour` | float (h) | `6` | Hora do amanhecer (define "dia"). |
+| `SunsetHour` | float (h) | `18` | Hora do anoitecer (define "noite"). |
+| `PopulationDay` | int | `20` | População-alvo durante o dia. |
+| `PopulationNight` | int | `40` | População-alvo durante a noite. |
+| `DayHordeChance` | float (0..1) | `0.02` | Chance de formar horda durante o dia (por tentativa). |
+| `NightHordeChance` | float (0..1) | `0.15` | Chance de formar horda à noite. |
+
+**`[Infection]`** — tomada do mundo por conversão de civis (v0.2.2):
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `Enabled` | `true` / `false` | `true` | Liga/desliga a infecção ambiente. |
+| `Radius` | float (m) | `60` | Raio ao redor do jogador onde civis são avaliados para conversão. |
+| `IntervalMs` | ms | `2500` | Intervalo entre varreduras de conversão. |
+| `ChancePerCandidate` | float (0..1) | `0.35` | Chance de cada civil elegível virar zumbi na varredura. |
+| `MaxConvertsPerTick` | int | `3` | Máximo de conversões por varredura. |
+| `MinSpawnDistance` | float (m) | `12` | Raio mínimo do jogador (peds muito próximos não são convertidos). |
+| `MaxConvertFraction` | float (0..1) | `0.5` | Fração máxima dos candidatos convertidos por varredura. |
+| `SeedEnabled` | `true` / `false` | `true` | (v0.2.3) Quando uma varredura não acha civil para converter, "planta" zumbis novos pelo anel de spawn (áreas vazias nunca ficam sem ação). |
+| `SeedIntervalMs` | ms | `10000` | (v0.2.3) Intervalo mínimo entre dois eventos de "plantio". |
+| `SeedBatchSize` | int | `2` | (v0.2.3) Quantos zumbis cada evento de plantio tenta criar. |
+| `PedDensityMultiplier` | float | `1.5` | (v0.2.3) Multiplicador de densidade de civis aplicado todo frame (mais vítimas para converter). `1.0`/abaixo não mexe na densidade. |
+
+> Peds **nunca** convertidos: o próprio jogador, peds mortos/em veículos e peds
+> de missão crítica. Sempre que um civil é convertido, ele passa a contar no
+> `MaxGlobal` — com a infecção ativa esse teto é o limite ambiente efetivo.
 
 ---
 
@@ -378,8 +636,11 @@ Usado principalmente para desenvolvimento/performance.
 | O mod não carrega | Confirme que Script Hook V e ScriptHookVDotNet 3 estão instalados e que o GTA V está no Story Mode. |
 | `Extinction.dll` não aparece nas DLLs carregadas | Verifique se a DLL está em `scripts\` e se os runtimes do SHVDN estão presentes. |
 | Não encontra o arquivo de log | Verifique se `LogToFile=true`. O diretório `scripts\logs\` é criado automaticamente e o log é gravado em `scripts\logs\extinction.log` (o mod resolve a pasta real do script mesmo quando o SHVDN usa shadow copy). |
-| Comando não faz nada | Confirme a sintaxe: deve começar com `/` e usar o prefixo `extinction` (ex.: `/extinction status`). |
+| Comando não faz nada | No Story Mode não existe chat (`T`): use os atalhos F6/F7/F10/F12 (configuráveis em `[Debug]`). Os comandos de chat só funcionam com chat/console habilitado. |
 | Overlay não aparece | Pressione `F9` (ou `/extinction overlay on`) para ligar o overlay. |
+| Zumbis ficam em `0/0` e nada surge | Confira o log (`scripts\logs\extinction.log`). Com a infecção ativa (v0.2.2+), a população ambiente vem da **conversão de civis**; desde a v0.2.3, quando a varredura não acha civil (área vazia) a infecção **planta zumbis novos** pelo anel de spawn a cada `SeedIntervalMs`. Spawns/hotkeys precisam do jogador fora do menu/pausa. |
+| Zumbis ficam **parados** e não atacam | Bug crítico da v0.2.3: o `GameLoop` deixava `ZombieManager`/`HordeManager` sem tickar (corrigido na **v0.2.4**). Atualize para 0.2.4 e confira `Zombie telemetry` no log a cada 20s — deve mostrar `chasing/attacking > 0`. Se ainda zerar, confira `VisionDistance`/`AttackRange` no `.ini`. |
+| `F7` forma horda mas **nenhum zumbi aparece** | A horda surge a 80–160m e **marcha até você**; os membros levam ~1s para materializar (carga de modelo). Se mesmo assim nada surgir, veja o log em `scripts\logs\extinction.log`. |
 | `F9`/`F11` param de funcionar | Algum outro mod pode estar capturando a tecla; troque para outra tecla em `[Debug] OverlayKey`/`DebugKey` no `.ini`. |
 | Quero nível de log mais detalhado | Ajuste `[General] LogLevel` para `Debug` ou `Trace`. |
 
@@ -408,9 +669,73 @@ em tempo de execução.
 - novos comandos e contador de zumbis no overlay;
 - seções `[Zombie]`, `[Spawn]`, `[Population]`, `[Despawn]` no `.ini`.
 
+**Implementado (Phase 2 — Hordes):**
+
+- 4 tipos de zumbi (`Walker`, `Runner`, `Brute`, `Screamer`) com seleção
+  ponderada e seções `[Type.*]`;
+- sistema de ruído (tiros, passos, veículos, gritos) que zumbis ouvem e
+  investigam;
+- hordas (FSM: dormant / roaming / investigating / migrating / attacking /
+  dispersing) que migram, atacam e se dissolvem;
+- director dia/noite (população 20/40 e horde chance) via `IPopulationDirector`;
+- fila de spawn (lotes de `SpawnBatchSize`) e imunidade de membros de horda ao
+  culling;
+- comandos `spawn horde`, `types`, `noise` e overlay com `Spawn Queue`,
+  `Hordes`, `Noise` e `Time (Day/Night)`;
+- atalhos de ação por teclado (F6 zumbis, F7 horda, F10 limpar, F12 ruído) com
+  notificação na tela — o Story Mode não tem chat;
+- seções `[Type.*]`, `[Noise]`, `[Horde]`, `[Director]` no `.ini`.
+
+**Correções da v0.2.1:**
+
+- zumbis passam a perseguir de forma agressiva (`ZombieSight`: adquire ≤~70m
+  mesmo sem visão; ≤~90m com linha de visão) e ociosos **vagam** em vez de
+  ficar congelados;
+- spawn ambiente funciona sozinho (fallback para locais à vista em áreas
+  abertas, raio 25–90m, sanidade de chão `WorldGeometry`);
+- hordas do `F7` aparecem de verdade (raio 80–160m, pipeline de spawn
+  unificado, membros materializam) e **marcham até o jogador**;
+- civis/veículos não bloqueiam mais a visão do zumbi (só geometria sólida).
+
+**Adições da v0.2.2:**
+
+- **infecção do mundo** (`[Infection]`): civis existentes ao redor do jogador
+  são **convertidos em zumbis** — com `max` de conversões por varredura,
+  chance por candidato e teto `MaxGlobal` como densidade ambiente
+  (substitui o gate do diretor);
+- zumbis **não congelam** mais: detecção por proximidade até `VisionDistance`
+  (sem exigir linha de visão) e re-emissão periódica do wander dos ociosos;
+- seção `[Infection]` e chave `[Population] AmbientSpawnEnabled=false` no
+  `.ini`.
+
+**Correções da v0.2.3:**
+
+- **zumbis realmente atacam**: o estado `Attacking` entra em **combate real**
+  (`TASK_COMBAT_PED`) em vez de só ficar parado; o `Chasing` para de reemitir
+  o caminho toda frame (o que congelava o ped) — agora re-caminha conforme o
+  alvo deriva (`ChaseRetaskDistance`) ou a cada `ChaseRetaskIntervalMs`;
+- **áreas vazias nunca ficam sem ação**: varredura sem civil converteu →
+  **plantio** de zumbis novos pelo anel de spawn (`SeedEnabled/SeedIntervalMs/
+  SeedBatchSize`);
+- **densidade de civis** opcional (`PedDensityMultiplier`) para haver mais
+  vítimas para converter;
+- peds do mod são marcados `IsPersistent` (o jogo não os apaga no meio da
+  perseguição);
+- **logs diagnósticos**: cada varredura registra `screened/candidates/budget/
+  converted` e o histograma `Zombie telemetry` (estados + distância média)
+  aparece a cada 20s em `scripts\logs\extinction.log`.
+
+**Correções da v0.2.4 (raiz do "imóvel igual antes / Phase 1 funcionava"):**
+
+- **dispatch do `GameLoop`**: `ZombieManager` (`Slow`) e `HordeManager`
+  (`Regular`) ficavam famintos atrás de `NoiseManager`/`DebugManager` (um
+  timestamp por frequência); agora um timestamp por sistema — convertidos
+  saem do `Idle`, perseguem e entram em `TASK_COMBAT_PED` com dano real;
+- `ChaseRetask` passa a medir deriva do alvo (`nowTarget.DistanceTo(lastTarget)`);
+- `Attacking` não reemite combate a cada 1.5s no meio do golpe.
+
 **Em desenvolvimento (próximas fases):**
 
-- hordas (director, migração, novos tipos de zumbi);
 - sobrevivência (fome, sede, stamina, infecção);
 - loot e inventário;
 - zonas, sobreviventes, abrigo, progressão e salvamento.

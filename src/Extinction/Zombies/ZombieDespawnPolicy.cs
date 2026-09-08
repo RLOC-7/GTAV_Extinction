@@ -21,7 +21,8 @@ namespace Extinction.Zombies
             ZombieStatus zombie,
             WorldPosition playerPosition,
             bool isEngaged,
-            bool isVisible)
+            bool isVisible,
+            bool isImportant = false)
         {
             if (config == null || zombie == null)
             {
@@ -31,6 +32,12 @@ namespace Extinction.Zombies
             if (zombie.State == ZombieState.Dead)
             {
                 return nowMs - zombie.DeathTimeMs >= config.DeadDespawnDelayMs;
+            }
+
+            // Important actors (horde members) stay alive no matter the distance.
+            if (isImportant)
+            {
+                return false;
             }
 
             if (isEngaged || isVisible)

@@ -150,5 +150,18 @@ namespace Extinction.Core
             var value = GetString(section, key, null);
             return Enum.TryParse<TEnum>(value, true, out var result) ? result : defaultValue;
         }
+
+        /// <summary>Returns all section names currently loaded.</summary>
+        public IEnumerable<string> GetSectionNames()
+        {
+            return _values.Keys;
+        }
+
+        /// <summary>Returns all key names in the given section (empty when absent).</summary>
+        public IEnumerable<string> GetKeys(string section)
+        {
+            if (_values.TryGetValue(section, out var sec)) return sec.Keys;
+            return Array.Empty<string>();
+        }
     }
 }

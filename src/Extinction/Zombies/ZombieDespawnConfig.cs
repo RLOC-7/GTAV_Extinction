@@ -16,6 +16,6 @@ namespace Extinction.Zombies
         /// Milliseconds a dead zombie lingers before being cleaned up, even
         /// when still close to the player.
         /// </summary>
-        public long DeadDespawnDelayMs = 10000;
+        public long DeadDespawnDelayMs = 60000;
     }
 }

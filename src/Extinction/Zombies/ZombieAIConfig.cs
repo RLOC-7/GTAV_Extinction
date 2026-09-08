@@ -8,16 +8,16 @@ namespace Extinction.Zombies
     public sealed class ZombieAIConfig
     {
         /// <summary>Range (meters) at which a zombie can spot the player.</summary>
-        public float VisionDistance = 45f;
+        public float VisionDistance = 90f;
 
-        /// <summary>Distance (meters) at which a visible player starts a chase.</summary>
-        public float AcquisitionDistance = 50f;
+        /// <summary>Distance (meters) at which a player starts a chase even without line of sight.</summary>
+        public float AcquisitionDistance = 70f;
 
         /// <summary>Distance (meters) at which a chase escalates to an attack.</summary>
-        public float AttackRange = 1.6f;
+        public float AttackRange = 2.2f;
 
         /// <summary>Distance (meters) beyond which a pursued target is considered lost.</summary>
-        public float LoseTargetDistance = 60f;
+        public float LoseTargetDistance = 110f;
 
         /// <summary>Milliseconds spent heading to a noise before giving up.</summary>
         public long InvestigateTimeoutMs = 6000;
@@ -33,5 +33,43 @@ namespace Extinction.Zombies
 
         /// <summary>Walking speed while chasing.</summary>
         public float ChaseSpeed = 1.8f;
+
+        /// <summary>
+        /// Target drift (meters) that forces a chase navigation task to be
+        /// re-issued. Re-issuing every tick freezes GTA peds, so chasing re-paths
+        /// only when the target moved this far or <see cref="ChaseRetaskIntervalMs"/>
+        /// elapsed.
+        /// </summary>
+        public float ChaseRetaskDistance = 3f;
+
+        /// <summary>Minimum milliseconds between two chase navigation commands.</summary>
+        public long ChaseRetaskIntervalMs = 1500;
+
+        /// <summary>Radius (meters) inside which the zombie scans for hated peds to hunt.</summary>
+        public float SensingRange = 120f;
+
+        /// <summary>Minimum milliseconds between two target scans per zombie.</summary>
+        public long TargetScanIntervalMs = 2000;
+
+        /// <summary>Movement (meters) below which a chasing zombie is considered stuck.</summary>
+        public float StuckDistance = 0.5f;
+
+        /// <summary>Milliseconds without progress before a chasing zombie starts orbiting.</summary>
+        public long StuckTimeMs = 3000;
+
+        /// <summary>Orbit radius (meters) around the stuck point.</summary>
+        public float OrbitRadius = 2.5f;
+
+        /// <summary>Milliseconds before the orbit direction flips.</summary>
+        public long OrbitSwitchMs = 4000;
+
+        /// <summary>Milliseconds orbiting before giving up to searching.</summary>
+        public long OrbitTimeoutMs = 20000;
+
+        /// <summary>Vertical gap (meters) to the target that counts as unreachable height.</summary>
+        public float HeightGiveUpZ = 4f;
+
+        /// <summary>Milliseconds of unreachable height before giving up to searching.</summary>
+        public long HeightGiveUpMs = 6000;
     }
 }

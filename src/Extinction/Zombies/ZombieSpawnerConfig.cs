@@ -13,15 +13,22 @@ namespace Extinction.Zombies
         public int MaxLocal = 8;
 
         /// <summary>Never spawn closer than this (meters).</summary>
-        public float MinSpawnDistance = 45f;
+        public float MinSpawnDistance = 25f;
 
         /// <summary>Never spawn farther than this (meters).</summary>
-        public float MaxSpawnDistance = 120f;
+        public float MaxSpawnDistance = 90f;
 
         /// <summary>Radius used to count "local" zombies (meters).</summary>
         public float LocalCheckRadius = 40f;
 
         /// <summary>Milliseconds between spawn attempts.</summary>
         public long SpawnIntervalMs = 1500;
+
+        /// <summary>
+        /// Whether the ambient spawner creates brand-new zombie peds on its
+        /// own. When the world-infection system is driving the population,
+        /// this should be off so ambience comes from converting civilians.
+        /// </summary>
+        public bool AmbientSpawnEnabled = true;
     }
 }

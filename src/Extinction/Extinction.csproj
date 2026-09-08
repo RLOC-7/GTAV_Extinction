@@ -10,10 +10,10 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>bin\$(Configuration)\</OutputPath>
-    <Version>0.1.0</Version>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <FileVersion>0.1.0.0</FileVersion>
-    <InformationalVersion>0.1.0</InformationalVersion>
+    <Version>0.7.2</Version>
+    <AssemblyVersion>0.7.2.0</AssemblyVersion>
+    <FileVersion>0.7.2.0</FileVersion>
+    <InformationalVersion>0.7.2</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,15 +31,30 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>config\extinction.ini</TargetPath>
     </Content>
+    <Content Include="..\..\assets\hud\*.png">
+      <Link>assets\hud\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>assets\hud\%(Filename)%(Extension)</TargetPath>
+    </Content>
+    <Content Include="..\..\assets\hud\ATTRIBUTION.txt">
+      <Link>assets\hud\ATTRIBUTION.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>assets\hud\ATTRIBUTION.txt</TargetPath>
+    </Content>
   </ItemGroup>
 
   <Target Name="CopyToScripts" AfterTargets="Build">
     <ItemGroup>
       <ExtinctionOutput Include="$(OutputPath)Extinction.dll" />
+      <HudAssets Include="$(OutputPath)assets\hud\*.png" />
+      <HudAttribution Include="$(OutputPath)assets\hud\ATTRIBUTION.txt" />
     </ItemGroup>
     <Copy SourceFiles="$(OutputPath)Extinction.dll" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
     <MakeDir Directories="$(GTAVScriptsDir)\config" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="$(OutputPath)config\extinction.ini" DestinationFolder="$(GTAVScriptsDir)\config" Condition="Exists('$(OutputPath)config\extinction.ini')" />
+    <MakeDir Directories="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
+    <Copy SourceFiles="@(HudAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
+    <Copy SourceFiles="@(HudAttribution)" DestinationFolder="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
   </Target>
 
 </Project>

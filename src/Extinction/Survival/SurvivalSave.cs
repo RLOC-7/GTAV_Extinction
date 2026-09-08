@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace Extinction.Survival
+{
+    public sealed class SurvivalSaveData
+    {
+        public double Hunger = 100.0;
+        public double Thirst = 100.0;
+        public double Fatigue = 0.0;
+        public int BleedStacks;
+        public InfectionStage InfectionStage = InfectionStage.None;
+        public bool IsImmune;
+        public Dictionary<string, int> Items = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static class SurvivalSave
+    {
+        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("SaveVersion=" + Core.SaveFiles.SaveVersion);
+            sb.AppendLine("[Survival]");
+            sb.AppendLine("Hunger=" + Round1(stats.Hunger).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("Thirst=" + Round1(stats.Thirst).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("Fatigue=" + Round1(stats.Fatigue).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("BleedStacks=" + Math.Max(0, stats.BleedStacks));
+            sb.AppendLine("InfectionStage=" + stats.InfectionStage);
+            sb.AppendLine("IsImmune=" + (stats.IsImmune ? "true" : "false"));
+            sb.AppendLine("[Inventory]");
+            if (items != null)
+            {
+                foreach (var kv in items)
+                {
+                    if (string.IsNullOrEmpty(kv.Key) || kv.Value <= 0) continue;
+                    sb.AppendLine(kv.Key + "=" + kv.Value);
+                }
+            }
+            return sb.ToString();
+        }
+
+        public static bool TryParse(string text, SurvivalSaveData data)
+        {
+            if (string.IsNullOrEmpty(text) || data == null) return false;
+            bool recognized = false;
+            string section = string.Empty;
+            foreach (var rawLine in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = rawLine.Trim();
+                if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";")) continue;
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    section = line.Substring(1, line.Length - 2).Trim();
+                    continue;
+                }
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                var key = line.Substring(0, eq).Trim();
+                var value = line.Substring(eq + 1).Trim();
+                if (section.Equals("Survival", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadDouble(key, "Hunger", value, v => data.Hunger = v)) recognized = true;
+                    else if (TryReadDouble(key, "Thirst", value, v => data.Thirst = v)) recognized = true;
+                    else if (TryReadDouble(key, "Fatigue", value, v => data.Fatigue = v)) recognized = true;
+                    else if (TryReadInt(key, "BleedStacks", value, v => data.BleedStacks = v)) recognized = true;
+                    else if (key.Equals("InfectionStage", StringComparison.OrdinalIgnoreCase)
+                        && Enum.TryParse<InfectionStage>(value, true, out var stage))
+                    {
+                        data.InfectionStage = stage;
+                        recognized = true;
+                    }
+                    else if (key.Equals("IsImmune", StringComparison.OrdinalIgnoreCase)
+                        && bool.TryParse(value, out var immune))
+                    {
+                        data.IsImmune = immune;
+                        recognized = true;
+                    }
+                }
+                else if (section.Equals("Inventory", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) && count > 0)
+                    {
+                        data.Items[key] = Math.Min(999, count);
+                        recognized = true;
+                    }
+                }
+            }
+            return recognized;
+        }
+
+        private static double Round1(double v)
+        {
+            return Math.Round(Math.Max(0, Math.Min(100, v)), 1);
+        }
+
+        private static bool TryReadDouble(string key, string expected, string value, Action<double> set)
+        {
+            if (!key.Equals(expected, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) return false;
+            set(Math.Max(0, Math.Min(100, v)));
+            return true;
+        }
+
+        private static bool TryReadInt(string key, string expected, string value, Action<int> set)
+        {
+            if (!key.Equals(expected, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)) return false;
+            set(Math.Max(0, Math.Min(99, v)));
+            return true;
+        }
+    }
+}

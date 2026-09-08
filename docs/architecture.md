@@ -45,8 +45,80 @@ Game-state-free infrastructure, designed to run without GTA V:
 
 ### 3. Debug (`Extinction.Debug`)
 - `DebugManager`: debug flag, overlay, hot-key handling; implements
-  `IFrequencyTickable` so HUD redraws are rate-limited.
+  `IFrequencyTickable` so HUD redraws are rate-limited. In debug mode it also
+  exposes live counters from the zombie/horde/noise systems on the overlay and
+  drives the `/extinction` commands.
 - `DebugCommands`: pure parser for `/extinction ...` chat/console commands.
+
+### 4. Zombies (`Extinction.Zombies`)
+- `ZombieManager`: `IGameSystem` (Slow tick) owning the ambient population. It
+  spawns through a **spawn queue** (`QueueSpawn(type, position, isHordeMember,
+  hordeId)`); ambient and queued work share one `ProcessSpawnWork` pipeline that
+  finishes pending model loads and drains the queue together, runs the
+  per-zombie FSM, builds perception (proximity + noise hearing), applies
+  relationship/visuals and handles death/despawn. It also exposes
+  `ConvertPed(Ped)` — the in-place conversion of an existing civilian into a
+  tracked zombie (relationship group, cleared tasks, zombie FSM) with
+  `IsPedConverted(Ped)` lookup and handle tracking. The target population is the
+  `MaxGlobal` cap while infection is enabled, otherwise the minimum of the
+  global cap and the plugged-in `IPopulationDirector`.
+- `ZombieSight`: pure acquisition rules — acquisition is **proximity-based**: a
+  zombie acquires the player anywhere inside `VisionDistance`, with no line-of
+  -sight requirement, so urban zombies never freeze behind buildings.
+- `ZombieTypeConfig` / `ZombieTypeConfigParser`: per-type stats (`[Type.*]`) and
+  weighted selection. Types inherit unimplemented AI keys from the `[Zombie]`
+  baseline.
+- `ZombieStatus`, `ZombiePerception`, `ZombieAIConfig`: pure per-zombie state
+  and perception; `ZombieDespawnPolicy` gained an `isImportant` flag so horde
+  members bypass far-cull while alive (converted civilians cull like any other).
+- `ZombieEntity`: SHVDN adapter translating AI state into ped tasks; idle peds
+  wander instead of standing still (the one-shot wander is re-issued on a ~6s
+  timer so idle zombies keep milling).
+- `WorldGeometry` (`Extinction` namespace): shared ground sanity used by the
+  ambient and horde spawners so peds are not planted underground or at Z=0.
+
+### 4b. Infection (`Extinction.Zombies.Infection`)
+- `InfectionManager`: `IGameSystem` (Slow tick) that drives the ambient
+  population by **converting existing civilians** instead of spawning new peds.
+  Every `IntervalMs` it screens `World.GetNearbyPeds` within `Radius`, filters
+  out the player, dead/vehicular and mission-critical peds, computes a
+  conversion budget, and rolls `ChancePerCandidate` per shuffled candidate,
+  handing each winner to `ZombieManager.ConvertPed`.
+- `InfectionConfig`: pure per-sweep tuning (`[Infection]` section).
+- `InfectionPolicy`: pure rules — `ConversionBudget` (per-tick cap, fraction of
+  the screened pool, global headroom), eligibility band (`MinSpawnDistance`..
+  `Radius`) and per-ped chance roll. Unit-tested without a game API.
+- While enabled, infection **replaces the population gate**: ambient density is
+  bounded by `MaxGlobal` alone; the day/night director still only governs
+  horde spawn chance and director-horde headroom.
+
+### 5. Noise (`Extinction.Noise`)
+- `NoiseManager`: `IGameSystem` (Slow tick) that samples player state
+  transitions (shooting, sprinting/walking, in a moving vehicle) and the
+  Screamer's scream, emitting cooldown-gated `NoiseEvent`s into a bounded
+  `NoiseEventBus`.
+- `NoiseEventBus`: capacity-bounded ring buffer of events with a lifetime;
+  `TryHearLoudest(listener, maxHearingDistance, ...)` scores events by
+  radius/distance and freshness. `ZombieManager.BuildPerception` uses it so an
+  idle zombie can switch to `Investigating` when it hears a gunshot.
+
+### 6. Horde (`Extinction.Horde`)
+- `HordeManager`: `IGameSystem` (Regular tick) that derives hordes, maintains
+  `Horde` logical entities (id + member id set), spawns members through the
+  zombie pool, pulls members toward a moving `FollowPoint` for cohesion, and
+  dissolves hordes when the player leaves `MaxHordePlayerDistance` or member
+  count/membership constraints are violated.
+- `HordeLogic`: pure FSM (`dormant` → `roaming` → `migrating` ↔ `roaming`,
+  `investigating` → `attacking`, `dispersing`) driven by `HordeInputs` and a
+  `HordeConfig`. Roaming rolls `wander`/`migrate`, and otherwise sets a
+  destination near the player so hordes close in and fight; arriving at the
+  destination disperses; `dormant` fallback dissolves via
+  `DormantDissolveTimeoutMs`.
+- `HordeDirector` + `HordeDirectorConfig`: maps `World.CurrentTimeOfDay` to a
+  desired population (`PopulationDay`/`PopulationNight`) and a horde-spawn
+  chance (`DayHordeChance`/`NightHordeChance`). Implements
+  `IPopulationDirector`; `ZombieManager` only honours it for the ambient ceiling
+  while infection is disabled (with infection on, `MaxGlobal` wins).
 
 ## Design principles applied
 
@@ -71,3 +143,16 @@ Game-state-free infrastructure, designed to run without GTA V:
 
 Intervals map through `GameLoop` and can be overridden from configuration in a
 later phase.
+
+### 7. Survival (`Extinction.Survival`) — 0.3.0 + HUD 0.4.2 + fadiga vanilla 0.5.2
+
+- `SurvivalStats`: vitais 0–100 (Hunger/Thirst/Fatigue) puros, clone/clamp.
+- `SurvivalConfig`: `[Survival]` externo (`FatigueMode` `Native`/`Custom`, `StaminaRegenBoost`, `SprintLockedWhenExhausted` + drenos/thresholds).
+- `SurvivalPolicy`: `ApplyDrains` + `ComputeDamagePerSec` + `ResolveFatigue(mode, nativeStamina, custom)` puros/testáveis.
+- `SurvivalManager`: `IGameSystem` `Regular` (1s) lendo `GamePlayer` + `RemainingSprintStamina`/`GET_PLAYER_SPRINT_STAMINA_REMAINING` (fallback), `RESTORE_PLAYER_STAMINA` boost, `SET_PLAYER_SPRINT` bloqueio/retorno, `APPLY_DAMAGE_TO_PED`; exposto ao overlay (`H/T/F`) e HUD DayZ (fadiga vanilla espelha barra nativa).
+- `SurvivalHud` (`EveryFrame`): 4 barras inferior-centrais rotuladas HP/Food/Water/Fatigue via `ContainerElement`+`TextElement` (sem assets), cores por faixa + blink; `HudPolicy` puro + `SurvivalHudConfig` (`[Hud]` Enabled/Scale/Opacity/ShowValues/OffsetX/Y).
+
+### 8. World Zones (`Extinction.Zones`) — 0.5.0
+
+- `Zone`/`ZoneThreat`/`ZonePolicy`: zonas puras (`Center/Radius/Threat/ZombieDensity/LootMultiplier/HordeChance`) com `Contains`/`ResolveCurrentZone` (prioridade por ameaça, desempate por proximidade) e `TryParseCenter`.
+- `ZoneManager`: `IGameSystem` `Regular` que carrega `[Zone.*]` via `Configuration.GetSectionNames()`, rastreia `CurrentZone`/`CurrentThreat`/`CurrentZombieDensity`, loga transições, fallback `Wilderness`. Exposto ao overlay (`Zone: Name (Threat)`) e comandos `zone`/`zones`.

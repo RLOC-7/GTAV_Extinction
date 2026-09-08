@@ -1,0 +1,256 @@
+using System;
+using System.Collections.Generic;
+using Extinction.Core;
+
+namespace Extinction.Zombies
+{
+    /// <summary>
+    /// Builds per-archetype <see cref="ZombieTypeConfig"/> values from the
+    /// configuration file and provides the weighted random picker used by the
+    /// spawner. All logic is pure and testable.
+    /// </summary>
+    public static class ZombieTypeConfigParser
+    {
+        /// <summary>
+        /// Parses the <c>[Type.&lt;Name&gt;]</c> section for every archetype,
+        /// falling back to <c>[Zombie]</c> and built-in defaults.
+        /// </summary>
+        public static ZombieTypeConfig[] BuildAll(Configuration config)
+        {
+            var types = (ZombieType[])Enum.GetValues(typeof(ZombieType));
+            var result = new ZombieTypeConfig[types.Length];
+
+            for (var i = 0; i < types.Length; i++)
+            {
+                result[i] = Build(config, types[i]);
+            }
+
+            return result;
+        }
+
+        /// <summary>Parses a single archetype configuration.</summary>
+        public static ZombieTypeConfig Build(Configuration config, ZombieType type)
+        {
+            var result = TypeDefaults(type);
+            var section = "Type." + type;
+
+            if (config != null)
+            {
+                result.MaxHealth = config.GetInt(section, "MaxHealth", config.GetInt("Zombie", "MaxHealth", result.MaxHealth));
+                result.AttackDamage = config.GetInt(section, "AttackDamage", config.GetInt("Zombie", "AttackDamage", result.AttackDamage));
+                result.MovementClipSet = config.GetString(section, "MovementClipSet", config.GetString("Zombie", "MovementClipSet", result.MovementClipSet));
+                result.Chance = config.GetDouble(section, "Chance", result.Chance);
+                result.JumpAttackChance = config.GetDouble(section, "JumpAttackChance", result.JumpAttackChance);
+                result.PlayAudio = config.GetBool(section, "PlayAudio", result.PlayAudio);
+                result.ScreamRadius = ReadFloat(config, section, "ScreamRadius", result.ScreamRadius);
+                result.ScreamCooldownMs = config.GetInt(section, "ScreamCooldownMs", (int)result.ScreamCooldownMs);
+
+                var modelList = config.GetString(section, "PedModels", null);
+                if (!string.IsNullOrWhiteSpace(modelList))
+                {
+                    result.PedModels = SplitModels(modelList);
+                }
+
+                result.AI = ApplyAITuning(result.AI, config, "Zombie");
+                result.AI = ApplyAITuning(result.AI, config, section);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Picks an archetype by weighted chance. <paramref name="roll"/> is in
+        /// [0, 1) and is compared against the normalized <see cref="ZombieTypeConfig.Chance"/>.
+        /// </summary>
+        public static ZombieTypeConfig PickForThreat(IReadOnlyList<ZombieTypeConfig> configs, double roll, Zones.ZoneThreat threat)
+        {
+            if (configs == null || configs.Count == 0)
+            {
+                return null;
+            }
+
+            double total = 0;
+            for (var i = 0; i < configs.Count; i++)
+            {
+                total += Math.Max(0, configs[i].Chance * Zones.DensityPolicy.ThreatTypeMultiplier(threat, configs[i].Type.ToString()));
+            }
+
+            if (total <= 0)
+            {
+                return configs[0];
+            }
+
+            var target = (roll < 0 ? 0 : roll >= 1 ? 0.999999 : roll) * total;
+            double cumulative = 0;
+            for (var i = 0; i < configs.Count; i++)
+            {
+                cumulative += Math.Max(0, configs[i].Chance * Zones.DensityPolicy.ThreatTypeMultiplier(threat, configs[i].Type.ToString()));
+                if (target < cumulative)
+                {
+                    return configs[i];
+                }
+            }
+
+            return configs[configs.Count - 1];
+        }
+
+        public static ZombieTypeConfig Pick(IReadOnlyList<ZombieTypeConfig> configs, double roll)
+        {
+            if (configs == null || configs.Count == 0)
+            {
+                return null;
+            }
+
+            double total = 0;
+            for (var i = 0; i < configs.Count; i++)
+            {
+                total += Math.Max(0, configs[i].Chance);
+            }
+
+            if (total <= 0)
+            {
+                return configs[0];
+            }
+
+            var target = (roll < 0 ? 0 : roll >= 1 ? 0.999999 : roll) * total;
+            double cumulative = 0;
+            for (var i = 0; i < configs.Count; i++)
+            {
+                cumulative += Math.Max(0, configs[i].Chance);
+                if (target < cumulative)
+                {
+                    return configs[i];
+                }
+            }
+
+            return configs[configs.Count - 1];
+        }
+
+        private static ZombieAIConfig ApplyAITuning(ZombieAIConfig ai, Configuration config, string section)
+        {
+            ai.VisionDistance = ReadFloat(config, section, "VisionDistance", ai.VisionDistance);
+            ai.AcquisitionDistance = ReadFloat(config, section, "AcquisitionDistance", ai.AcquisitionDistance);
+            ai.AttackRange = ReadFloat(config, section, "AttackRange", ai.AttackRange);
+            ai.LoseTargetDistance = ReadFloat(config, section, "LoseTargetDistance", ai.LoseTargetDistance);
+            ai.InvestigateTimeoutMs = config.GetInt(section, "InvestigateTimeoutMs", (int)ai.InvestigateTimeoutMs);
+            ai.SearchTimeoutMs = config.GetInt(section, "SearchTimeoutMs", (int)ai.SearchTimeoutMs);
+            ai.AttackCooldownMs = config.GetInt(section, "AttackCooldownMs", (int)ai.AttackCooldownMs);
+            ai.WalkSpeed = ReadFloat(config, section, "WalkSpeed", ai.WalkSpeed);
+            ai.ChaseSpeed = ReadFloat(config, section, "ChaseSpeed", ai.ChaseSpeed);
+                ai.ChaseRetaskDistance = ReadFloat(config, section, "ChaseRetaskDistance", ai.ChaseRetaskDistance);
+                ai.ChaseRetaskIntervalMs = config.GetInt(section, "ChaseRetaskIntervalMs", (int)ai.ChaseRetaskIntervalMs);
+                if (section.Equals("Zombie", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    ai.StuckDistance = ReadFloat(config, section, "StuckDistance", ai.StuckDistance);
+                    ai.StuckTimeMs = config.GetInt(section, "StuckTimeMs", (int)ai.StuckTimeMs);
+                    ai.OrbitRadius = ReadFloat(config, section, "OrbitRadius", ai.OrbitRadius);
+                    ai.OrbitSwitchMs = config.GetInt(section, "OrbitSwitchMs", (int)ai.OrbitSwitchMs);
+                    ai.OrbitTimeoutMs = config.GetInt(section, "OrbitTimeoutMs", (int)ai.OrbitTimeoutMs);
+                    ai.HeightGiveUpZ = ReadFloat(config, section, "HeightGiveUpZ", ai.HeightGiveUpZ);
+                    ai.HeightGiveUpMs = config.GetInt(section, "HeightGiveUpMs", (int)ai.HeightGiveUpMs);
+                }
+                ai.SensingRange = ReadFloat(config, section, "SensingRange", ai.SensingRange);
+                ai.TargetScanIntervalMs = config.GetInt(section, "TargetScanIntervalMs", (int)ai.TargetScanIntervalMs);
+                return ai;
+        }
+
+        private static ZombieTypeConfig TypeDefaults(ZombieType type)
+        {
+            switch (type)
+            {
+                case ZombieType.Runner:
+                     var runner = NewConfig(
+                        type,
+                        maxHealth: 60,
+                        attackDamage: 12,
+                        clipSet: "move_m@quick",
+                        models: "a_m_y_hipster_01, a_m_y_hippy_01, a_m_y_roadcyc_01, a_m_y_stbla_01, a_m_y_skater_01",
+                        ai: new ZombieAIConfig { WalkSpeed = 1.5f, ChaseSpeed = 5.0f, AttackCooldownMs = 800 });
+                    runner.JumpAttackChance = 0.3;
+                    runner.PlayAudio = true;
+                    return runner;
+
+                case ZombieType.Brute:
+                    return NewConfig(
+                        type,
+                        maxHealth: 300,
+                        attackDamage: 40,
+                        clipSet: "move_m@drunk@slow",
+                        models: "a_m_m_fatlatin_01, a_m_m_hillbilly_01, a_m_m_hasjew_01",
+                        ai: new ZombieAIConfig { WalkSpeed = 0.5f, ChaseSpeed = 1.3f, AttackCooldownMs = 2000 });
+
+                case ZombieType.Screamer:
+                    return NewConfig(
+                        type,
+                        maxHealth: 50,
+                        attackDamage: 8,
+                        clipSet: "move_injured_generic",
+                        models: "a_f_m_beach_01, a_f_y_beach_01, a_f_m_skid_01, a_m_m_trampbe_01",
+                        ai: new ZombieAIConfig { WalkSpeed = 0.8f, ChaseSpeed = 1.7f },
+                        screamRadius: 60f,
+                        screamCooldownMs: 4000);
+
+                default:
+                    return NewConfig(
+                        type,
+                        maxHealth: 100,
+                        attackDamage: 15,
+                        clipSet: "move_injured_generic",
+                        models: "a_m_m_hillbilly_01, a_m_m_trampbe_01, a_m_m_trampez_01, a_m_m_migrant_01, a_m_y_stwhi_01, a_m_y_skater_01",
+                        ai: new ZombieAIConfig { WalkSpeed = 0.9f, ChaseSpeed = 1.8f });
+            }
+        }
+
+        private static ZombieTypeConfig NewConfig(
+            ZombieType type,
+            int maxHealth,
+            int attackDamage,
+            string clipSet,
+            string models,
+            ZombieAIConfig ai,
+            float screamRadius = 0f,
+            long screamCooldownMs = 4000)
+        {
+            return new ZombieTypeConfig
+            {
+                Type = type,
+                MaxHealth = maxHealth,
+                AttackDamage = attackDamage,
+                MovementClipSet = clipSet,
+                PedModels = SplitModels(models),
+                AI = ai,
+                ScreamRadius = screamRadius,
+                ScreamCooldownMs = screamCooldownMs
+            };
+        }
+
+        private static string[] SplitModels(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return new string[0];
+            }
+
+            // Ini lists are written "a, b, c": without trimming, every entry
+            // after the first keeps a leading space, hashes to an invalid
+            // model and silently collapses all spawns onto models[0].
+            var parts = raw.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+            var result = new List<string>(parts.Length);
+            foreach (var part in parts)
+            {
+                var trimmed = part.Trim();
+                if (trimmed.Length > 0)
+                {
+                    result.Add(trimmed);
+                }
+            }
+
+            return result.ToArray();
+        }
+
+        private static float ReadFloat(Configuration config, string section, string key, float fallback)
+        {
+            return (float)config.GetDouble(section, key, fallback);
+        }
+    }
+}

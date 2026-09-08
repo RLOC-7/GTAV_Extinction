@@ -86,5 +86,23 @@ namespace Extinction.Tests
             Assert.True(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(45, 0), hasLineOfSight: false));
             Assert.True(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(120, 0), hasLineOfSight: false));
         }
+
+        [Fact]
+        public void VisibleCandidateAcceptedOnlyWhenAllowedInView()
+        {
+            var config = Config();
+
+            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(60, 0), hasLineOfSight: true));
+            Assert.True(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(60, 0), hasLineOfSight: true, allowInView: true));
+        }
+
+        [Fact]
+        public void DistanceLimitsStillApplyWhenInViewAllowed()
+        {
+            var config = Config();
+
+            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(44, 0), hasLineOfSight: true, allowInView: true));
+            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(121, 0), hasLineOfSight: true, allowInView: true));
+        }
     }
 }

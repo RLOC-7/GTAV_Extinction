@@ -1,0 +1,41 @@
+using System.Collections.Generic;
+using Extinction.Survival;
+using Xunit;
+
+namespace Extinction.Tests
+{
+    public class SurvivalSaveTests
+    {
+        [Fact]
+        public void RoundTripPreservesVitalsAndItems()
+        {
+            var stats = new SurvivalStats { Hunger = 82.5, Thirst = 64, Fatigue = 12, IsImmune = true, InfectionStage = InfectionStage.Symptomatic };
+            stats.BleedExpiries.AddRange(new[] { 1000L, 2000L });
+            var items = new Dictionary<string, int> { { "Bandage", 3 }, { "AMMO:WEAPON_PISTOL", 120 } };
+            string text = SurvivalSave.Serialize(stats, items);
+
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(text, data));
+            Assert.Equal(82.5, data.Hunger);
+            Assert.Equal(64, data.Thirst);
+            Assert.Equal(12, data.Fatigue);
+            Assert.Equal(2, data.BleedStacks);
+            Assert.Equal(InfectionStage.Symptomatic, data.InfectionStage);
+            Assert.True(data.IsImmune);
+            Assert.Equal(3, data.Items["Bandage"]);
+            Assert.Equal(120, data.Items["AMMO:WEAPON_PISTOL"]);
+        }
+
+        [Fact]
+        public void TolerantParseIgnoresGarbage()
+        {
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse("[Survival]\nHunger=abc\nThirst=50\n???\n[Inventory]\nBandage=2\nBadLine\n", data));
+            Assert.Equal(100, data.Hunger);
+            Assert.Equal(50, data.Thirst);
+            Assert.Equal(2, data.Items["Bandage"]);
+            Assert.False(SurvivalSave.TryParse("", data));
+            Assert.False(SurvivalSave.TryParse(null, data));
+        }
+    }
+}

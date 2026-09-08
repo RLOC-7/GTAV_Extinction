@@ -1,0 +1,51 @@
+using Extinction.Loot;
+using Xunit;
+
+namespace Extinction.Tests
+{
+    public class InventoryViewTests
+    {
+        [Fact]
+        public void PagesSplitBySize()
+        {
+            var view = new InventoryView { PageSize = 6 };
+            Assert.Equal(1, view.PageCount(0));
+            Assert.Equal(1, view.PageCount(6));
+            Assert.Equal(2, view.PageCount(7));
+            view.NextPage(7);
+            Assert.Equal(1, view.Page);
+            view.NextPage(7);
+            Assert.Equal(0, view.Page);
+            view.PrevPage(7);
+            Assert.Equal(1, view.Page);
+        }
+
+        [Fact]
+        public void CursorClampsToVisible()
+        {
+            var view = new InventoryView { PageSize = 6 };
+            view.MoveCursor(10, 3);
+            Assert.Equal(2, view.SelectedIndex(3));
+            view.MoveCursor(-10, 3);
+            Assert.Equal(0, view.SelectedIndex(3));
+            view.MoveCursor(1, 3);
+            view.MoveCursor(1, 3);
+            Assert.Equal(2, view.SelectedIndex(3));
+            view.MoveCursor(1, 3);
+            Assert.Equal(2, view.SelectedIndex(3));
+        }
+
+        [Fact]
+        public void LabelsAreFriendly()
+        {
+            Assert.Equal("Bandagem", InventoryLabels.DisplayName("Bandage"));
+            Assert.Equal("Comida enlatada", InventoryLabels.DisplayName("CannedFood"));
+            Assert.Equal("Balas PISTOL", InventoryLabels.DisplayName("AMMO:WEAPON_PISTOL"));
+            Assert.Equal("Morfina", InventoryLabels.DisplayName("Morphine"));
+            Assert.True(InventoryLabels.IsUsable("Morphine"));
+            Assert.True(InventoryLabels.IsUsable("Bandage"));
+            Assert.False(InventoryLabels.IsUsable("WEAPON_PISTOL"));
+            Assert.False(InventoryLabels.IsUsable("AMMO:WEAPON_PISTOL"));
+        }
+    }
+}

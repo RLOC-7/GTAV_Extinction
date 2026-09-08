@@ -5,7 +5,12 @@ using System.Reflection;
 using System.Windows.Forms;
 using Extinction.Core;
 using Extinction.Debug;
+using Extinction.Horde;
+using Extinction.Noise;
+using Extinction.Survival;
+using Extinction.Zones;
 using Extinction.Zombies;
+using Extinction.Zombies.Infection;
 using GTA;
 
 namespace Extinction
@@ -20,6 +25,8 @@ namespace Extinction
         private GameContext _context;
         private DebugManager _debugManager;
         private ZombieManager _zombieManager;
+        private NoiseManager _noiseManager;
+        private HordeManager _hordeManager;
         private string _scriptsDirectory;
         private bool _initialized;
 
@@ -148,9 +155,55 @@ namespace Extinction
                 _debugManager = new DebugManager(_context);
                 _context.RegisterSystem(_debugManager);
 
+                _noiseManager = new NoiseManager(_context);
+                _context.RegisterSystem(_noiseManager);
+                _context.Services.Register(_noiseManager);
+
                 _zombieManager = new ZombieManager(_context);
                 _context.RegisterSystem(_zombieManager);
                 _context.Services.Register(_zombieManager);
+
+                var survivorManager = new Survivors.SurvivorManager(_context);
+                _context.RegisterSystem(survivorManager);
+                _context.Services.Register(survivorManager);
+
+                var traderHud = new Survivors.TraderHud(_context);
+                _context.RegisterSystem(traderHud);
+                _context.Services.Register(traderHud);
+
+                _hordeManager = new HordeManager(_context);
+                _context.RegisterSystem(_hordeManager);
+                _context.Services.Register(_hordeManager);
+                _context.Services.Register<IPopulationDirector>(_hordeManager);
+
+                var infectionManager = new InfectionManager(_context);
+                _context.RegisterSystem(infectionManager);
+                _context.Services.Register(infectionManager);
+
+                var survivalManager = new SurvivalManager(_context);
+                _context.RegisterSystem(survivalManager);
+                _context.Services.Register(survivalManager);
+                _zombieManager.PlayerBitten += survivalManager.ApplyBite;
+
+                var lootManager = new Loot.LootManager(_context);
+                _context.RegisterSystem(lootManager);
+                _context.Services.Register(lootManager);
+
+                var inventoryHud = new Loot.InventoryHud(_context);
+                _context.RegisterSystem(inventoryHud);
+                _context.Services.Register(inventoryHud);
+
+                var survivalHud = new SurvivalHud(_context);
+                _context.RegisterSystem(survivalHud);
+                _context.Services.Register(survivalHud);
+
+                var zoneManager = new ZoneManager(_context);
+                _context.RegisterSystem(zoneManager);
+                _context.Services.Register(zoneManager);
+
+                var eventManager = new World.EventManager(_context);
+                _context.RegisterSystem(eventManager);
+                _context.Services.Register(eventManager);
 
                 _context.Initialize();
 

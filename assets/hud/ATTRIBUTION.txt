@@ -1,0 +1,14 @@
+HUD icons in this folder come from game-icons.net
+(https://game-icons.net/), by Lorc, Delapouite, Skoll and
+contributors, licensed under Creative Commons CC BY 3.0
+(http://creativecommons.org/licenses/by/3.0/).
+
+Files used (white, transparent PNG, renamed):
+- hp.png      <- skoll/hearts.png
+- food.png    <- lorc/meat.png
+- water.png   <- lorc/drop.png
+- fatigue.png <- lorc/moon.png
+
+Status icons (27px = 5px smaller than main icons):
+- bleed.png      <- user-provided (source pending)
+- infection.png  <- user-provided (source pending)

@@ -31,7 +31,7 @@ Claro. Abaixo está um **documento-base de projeto** pensado para você entregar
 
  O projeto será desenvolvido **do zero**.
 
- O **Simple Zombies** poderá ser utilizado como referência de design e análise de funcionalidades, mas o projeto não deverá copiar código, assets ou implementar componentes proprietários sem autorização.
+ O **Simple Zombies** poderá ser utilizado como referência de design e análise de funcionalidades, assets ou componentes proprietáriosJ.
 
 ---
 

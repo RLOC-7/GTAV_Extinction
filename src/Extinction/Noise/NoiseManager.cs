@@ -1,0 +1,192 @@
+using System;
+using Extinction.Core;
+using GTA;
+
+namespace Extinction.Noise
+{
+    /// <summary>
+    /// Game adapter that turns the player's actions around the world into
+    /// <see cref="NoiseEvent"/>s on the shared <see cref="NoiseEventBus"/>.
+    /// Runs at a modest cadence and throttles each source so continuous fire
+    /// does not spam the bus. Also the service zombies and hordes resolve to
+    /// query what they can hear.
+    /// </summary>
+    public sealed class NoiseManager : IGameSystem, IFrequencyTickable
+    {
+        private readonly GameContext _context;
+        private NoiseConfig _config = new NoiseConfig();
+
+        private bool _wasShooting;
+        private bool _wasGroundMoving;
+        private bool _wasInMovingVehicle;
+        private long _lastGunshotMs;
+        private long _lastFootstepMs;
+        private long _lastVehicleMs;
+
+        /// <summary>Initializes the noise system bound to a game context.</summary>
+        public NoiseManager(GameContext context)
+        {
+            _context = context;
+        }
+
+        /// <inheritdoc />
+        public TickFrequency TickFrequency => TickFrequency.Slow;
+
+        /// <summary>The shared event bus used by every listener.</summary>
+        public NoiseEventBus Bus { get; private set; }
+
+        /// <summary>Master switch; when off no noise is emitted or heard.</summary>
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>Max distance at which a zombie can pick up a noise.</summary>
+        public float HearingDistance => _config.HearingDistance;
+
+        private Logger Logger => _context.Logger;
+
+        /// <inheritdoc />
+        public void Initialize()
+        {
+            var config = _context.Configuration;
+
+            _config = new NoiseConfig
+            {
+                Enabled = config.GetBool("Noise", "Enabled", true),
+                GunshotRadius = ReadFloat(config, "Noise", "GunshotRadius", 90f),
+                GunshotCooldownMs = config.GetInt("Noise", "GunshotCooldownMs", 150),
+                FootstepRadius = ReadFloat(config, "Noise", "FootstepRadius", 25f),
+                FootstepCooldownMs = config.GetInt("Noise", "FootstepCooldownMs", 1000),
+                VehicleRadius = ReadFloat(config, "Noise", "VehicleRadius", 45f),
+                VehicleCooldownMs = config.GetInt("Noise", "VehicleCooldownMs", 1000),
+                HearingDistance = ReadFloat(config, "Noise", "HearingDistance", 80f),
+                EventLifetimeMs = config.GetInt("Noise", "EventLifetimeMs", 4000)
+            };
+
+            Enabled = _config.Enabled;
+            Bus = new NoiseEventBus(128, _config.EventLifetimeMs);
+
+            Logger.Info(
+                "Noise system initialized (enabled={0}, gunshot={1}m, footstep={2}m, vehicle={3}m, hearing={4}m).",
+                Enabled,
+                _config.GunshotRadius,
+                _config.FootstepRadius,
+                _config.VehicleRadius,
+                _config.HearingDistance);
+        }
+
+        /// <inheritdoc />
+        public void Tick()
+        {
+            Bus.Expire((long)Environment.TickCount);
+
+            if (!Enabled)
+            {
+                return;
+            }
+
+            var player = GamePlayer.TryGetPed(_context.Logger);
+            if (player == null || !player.Exists())
+            {
+                return;
+            }
+
+            var nowMs = (long)Environment.TickCount;
+            var position = ToWorld(player.Position);
+
+            var shooting = player.IsShooting;
+            if (shooting && !_wasShooting && nowMs - _lastGunshotMs >= _config.GunshotCooldownMs)
+            {
+                Emit(NoiseType.Gunshot, position, _config.GunshotRadius);
+                _lastGunshotMs = nowMs;
+            }
+
+            _wasShooting = shooting;
+
+            var inVehicle = player.IsInVehicle();
+            var inMovingVehicle = false;
+
+            if (inVehicle)
+            {
+                var vehicle = player.CurrentVehicle;
+                inMovingVehicle = vehicle != null && vehicle.Exists() && vehicle.IsEngineRunning && vehicle.Speed > 1f;
+            }
+
+            if (inMovingVehicle && !_wasInMovingVehicle && nowMs - _lastVehicleMs >= _config.VehicleCooldownMs)
+            {
+                Emit(NoiseType.Vehicle, position, _config.VehicleRadius);
+                _lastVehicleMs = nowMs;
+            }
+
+            _wasInMovingVehicle = inMovingVehicle;
+
+            var groundMoving = !inVehicle && (player.IsSprinting || player.IsRunning);
+            if (groundMoving && !_wasGroundMoving && nowMs - _lastFootstepMs >= _config.FootstepCooldownMs)
+            {
+                Emit(NoiseType.Footstep, position, _config.FootstepRadius);
+                _lastFootstepMs = nowMs;
+            }
+
+            _wasGroundMoving = groundMoving;
+        }
+
+        /// <inheritdoc />
+        public void Shutdown()
+        {
+            Bus?.Clear();
+            Logger.Debug("Noise system shut down.");
+        }
+
+        /// <summary>Registers a noise occurrence on the shared bus.</summary>
+        public void Emit(NoiseType type, WorldPosition position, float radius)
+        {
+            if (!Enabled || Bus == null)
+            {
+                return;
+            }
+
+            Bus.Add(new NoiseEvent(type, position, radius, (long)Environment.TickCount));
+        }
+
+        /// <summary>Debug helper: fires a loud gunshot noise at the player.</summary>
+        public void EmitBurst()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists())
+            {
+                return;
+            }
+
+            Emit(NoiseType.Gunshot, ToWorld(player.Position), _config.GunshotRadius);
+        }
+
+        /// <summary>
+        /// Queries the loudest noise a listener can hear right now. Returns
+        /// false when nothing is hearable.
+        /// </summary>
+        public bool TryHearLoudest(
+            WorldPosition listener,
+            long nowMs,
+            float maxHearingDistance,
+            out NoiseEvent heard,
+            out float distance)
+        {
+            if (!Enabled || Bus == null)
+            {
+                heard = default;
+                distance = float.MaxValue;
+                return false;
+            }
+
+            return Bus.TryHearLoudest(listener, nowMs, maxHearingDistance, out heard, out distance);
+        }
+
+        private static WorldPosition ToWorld(GTA.Math.Vector3 v)
+        {
+            return new WorldPosition(v.X, v.Y, v.Z);
+        }
+
+        private static float ReadFloat(Configuration config, string section, string key, float fallback)
+        {
+            return (float)config.GetDouble(section, key, fallback);
+        }
+    }
+}

@@ -9,6 +9,319 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Morfina.** Item `Morphine` cura 30% do HP (`[Survival] MorphineHealPercent`): saqueável (hospital/militar/corpos), comprável (15 ouro), usável na mochila (`I`) ou comando `morphine`; regen Safe reduzida −30% (`HealPerSec` 2.0 → 1.4).
+- **Phase 6 — Survivors.** NPCs com facções (`Friendly/Neutral/Hostile`, tipos Civilian/Medic/Police/Military/Bandit/Trader via `[Survivor.*]`), grupos `EXT_SURVIVORS`/`EXT_BANDITS`, spawn por `SurvivorChance` da zona, `E` recruta/dispensa (máx 8 seguidores, fogem com HP baixo), `E` no trader abre loja em ouro (`[Trader]`), evento `rescue` com recompensa, ouro saqueável em corpos/veículos, seguidores persistem no reload (277 → 284 testes).
+- **Phase 5 — safe areas, dynamic density, world events.** `Threat=Safe` agora vale: sem conversão/spawn de horda, dissolve hordas (`reason=safe-zone`), regen de HP fora de combate (`[SafeArea] HealPerSec/CombatGraceMs`), banner ao entrar/sair. `DensityPolicy`: população e conversão escalam por `ZombieDensity`, chance de horda = max(diretor, zona), Runner/Brute ×1.5 no Extreme. `EventManager`: supply drop (blip de rota), surto local, comboio militar, helicóptero (ruído atrai hordas), saqueadores (roubam spots); `[Events]` configurável + comando `event <nome>` (259 → 277 testes).
+- **Phase 4 — Loot.** Saque com tecla `E` perto de corpos, veículos vazios (1x cada) e pontos fixos `[LootSpot.*]` (loja/hospital/militar) com cooldown. Tabelas `[Loot.Corpse/Vehicle/Store/Hospital/Military]` por peso, `LootMultiplier` da zona escala rolagens, todas as armas do GTA via hash (`WEAPON_*` dá arma + balas, `AMMO:*` balas soltas). `Inventory` por contadores (migra `Bandage`/`Antibiotic`; `eat/drink` consomem do inventário); comando `inv`, prompt na tela, `[Loot.Ammo]` configurável (250 → 254 testes).
+
+- **Phase 3 (0.3.2) — sangramento e infecção do player.** Mordida de zumbi (`PlayerBitten` hook em `MaybeBiteTurn`) pode conceder sangramento (rate por golpe, stacks multiplicam o dano: `base × stacks`, expiram independente) e infecção em estágios (`Exposed → Incubating → Symptomatic → Critical`) com imunidade rara rolada uma vez na primeira mordida. `Critical` = dano pesado contínuo + sem correr (`CriticalBlocksSprint`). Itens médicos temporários `Bandage` (remove 2 stacks) e `Antibiotic` (regride 1 estágio) com contadores + comandos `bandage`/`antibiotic` (ponte para o loot da Phase 4 via `AddMedical`); `cure` limpa tudo. HUD ganha 2 slots (`bleed.png`/`infection.png` opcionais com fallback em texto: `2x` p/ stacks, cor por gravidade p/ infecção). Tudo configurável em `[Survival]` (249 testes).
+
+## [0.7.2] - 2026-09-07
+
+### Fixed
+
+- **HUD moved to bottom-right, bars removed.** New default layout `IconOnlyRight` places 4 icons (HP/Food/Water/Fatigue) horizontally in the bottom-right corner with percentage text underneath. No bars drawn. Icon size 32px × `IconScale`, gap 6px, margin 20px right / 40px bottom (adjustable via `OffsetX/Y`).
+- **Critical blink:** percentage text flashes red when <25% via `ShouldBlink`.
+- **Config simplified:** single `Layout` key (`IconOnlyRight` | `HorizontalCenter` | `VerticalLeft`), removed `VerticalLayout`/`CompactMode`. `IconMode` (`Percent`/`DayZ`/`None`) still works.
+
+### Added
+
+- `IconTint(fraction)` in `HudPolicy` for DayZ-style green/yellow/red tint by fraction.
+- `HudLayout` now takes `layout` string enum instead of boolean flags.
+
+## [0.7.0] - 2026-09-07
+
+### Added
+
+- **HUD icons (CC0 + native).** Four survival bars (HP, Food, Water, Fatigue) now show an icon to the left. Icons sourced from game-icons.net (Lorc/Delapouite/Skoll, CC BY 3.0) as white transparent PNGs (`assets/hud/hp.png`, `food.png`, `water.png`, `fatigue.png`) with attribution in `ATTRIBUTION.txt`. Config `[Hud] Icons=true/false`, `IconScale` multiplier; fallback to text-only if PNGs missing. Deployed via `CopyToScripts` to `scripts\assets\hud\`. Zero per-frame allocations — sprites built once in `Initialize()`.
+
+## [0.5.2] - 2026-09-07
+
+### Changed
+
+- **Fadiga vanilla + configurável.** `FatigueMode=Native` (padrão, espelha `RemainingSprintStamina` → `Fatigue=100−stamina`, HUD vanilla), `Custom` preserva drenos antigos. `StaminaRegenBoost` (regen extra quando bem) e `SprintLockedWhenExhausted` (`SET_PLAYER_SPRINT`) configuráveis; `Shutdown` restaura sprint. Puro `SurvivalPolicy.ResolveFatigue` testado; adapter SHVDN resiliente com fallback `Game.Player` → native `PLAYER_ID`/`GET_PLAYER_SPRINT_STAMINA_REMAINING` e `Shutdown` seguro.
+
+## [0.5.1] - 2026-09-07
+
+### Fixed
+
+- **Hordes dissolved within ~11s.** Real cause: `MinMembers=6` killed any horde after early losses (vehicle hits / fall damage; `dead` up to 11/29). Changed defaults to `MinMembers=3` + 60s grace (`DispersalGraceMs`) before member-based dissolve — pure `HordeConfig`/`HordeLogic`, config `[Horde]`. Reasoned logs: `dispersed (reason=...)` and distance case.
+
+### Changed
+
+- **Runners can now catch you.** `Runner ChaseSpeed` 3.1 → 5.0 m/s, `[Zombie] AttackRange` 1.6 → 2.2 m. Shamblers still slow.
+- **Hordes intercept vehicles.** `MigrationSpeed` 2 → 3.5 m/s + chase the predicted player position (velocity ×2s) so hordes close on a car.
+- **Cleaner logs.** `Total infection cleared` demoted INFO → Debug.
+
+### Added
+
+- Horde grace/velocity tests (`HordeLogic: grace respected`) (197 → 199).
+
+## [0.5.0] - 2026-09-07
+
+### Added
+
+- **Phase 5 — World Zones.** Los Santos divided into threat zones (`Safe/Low/Medium/High/Extreme`) via `[Zone.<Name>]` (`Center=x,y,z`, `Radius`, `Threat`, `ZombieDensity`, `LootMultiplier`, `HordeChance`, `SurvivorChance`). Pure `Zone`/`ZonePolicy` (`ResolveCurrentZone`, `Contains`, `TryParseCenter`, threat-priority resolver) + `ZoneManager` (`Regular` tick, zone transitions logged, `Wilderness` fallback). Debug overlay shows `Zone: Name (Threat)`, commands `zone`/`zones`, config-driven with 4 example zones. Tests `ZonePolicyTests`.
+- **Multi-target hunting (Simple Zombies-style).** Zombies now scan for the nearest hated ped (`[Zombie] SensingRange=120`, throttled per zombie by `TargetScanIntervalMs` with id jitter) instead of only sensing the player: civilians flee, cops fight back (mutual hate with `CIVMALE`/`CIVFEMALE`/`COP` groups), the dead player is dropped so zombies wander instead of guarding a corpse, and dead civilians are fed on (looping feed anim, `[Zombie] FeedAnimDict/FeedAnimName`).
+- **Bite-to-turn** (`[Infection] BiteTurnEnabled/BiteTurnThreshold=0.25`): a swing that leaves an on-foot civilian at/below the threshold turns it via `ConvertPed`. Never the player, mission peds or drivers; pure `InfectionPolicy.ShouldBiteTurn` with unit tests.
+- **Runner jump attack** (`[Type.Runner] JumpAttackChance=0.3`): tackles the victim with a jump + 2s ragdoll instead of a punch swing.
+- **Runner hunt audio** (`[Type.Runner] PlayAudio=true`): pain groan + facial anim while chasing, throttled ~5s.
+
+### Fixed
+
+- **Zombies stopped attacking the player.** The multi-target scanner required a `Hate` relationship that was bound against group 0 when the player did not exist yet at init, so no prey ever qualified. The player is now unconditional prey while alive (pure `ZombieTargeting` rule, unit-tested), the relationship setup retries until the player exists and logs the bound group hashes, and empty scans log a diagnostic at Debug.
+- Movement clip sets are re-applied on AI state changes (the game drops them across combat tasks), so zombies no longer silently lose their limp mid-fight.
+- `GTA.World` calls qualified explicitly: the new `Extinction.World` (zones) namespace hijacked unqualified `World.*` references and broke the build.
+
+## [0.4.1] - 2026-09-07
+
+### Fixed
+
+- **Spawns collapsed onto a single ped variant.** `SplitModels` never trimmed ini lists, so every model after the first hashed with a leading space, failed `IsInCdImage` and fell through to `PedModels[0]`. Lists are now trimmed (pure, unit-tested with `PedModelListIsTrimmed`).
+
+### Changed
+
+- Type chances flattened for visible variety: Walker 0.35 / Runner 0.3 / Brute 0.2 / Screamer 0.15.
+
+### Added
+
+- **Blood wounds on every zombie.** `ApplyPedSetup` (spawns and conversions) applies `BigHitByVehicle` + `Explosion_Med` damage packs with zero damage (visual only, best-effort), and faces are now randomized per zombie instead of a fixed head blend. Unit tests (169 → 170).
+
+## [0.4.0] - 2026-09-07
+
+### Added
+
+- **Total-infection world mode** (`[Infection] TotalInfection`, default `true`): the Simple Zombies "infection mode" apocalypse — every frame zeroes ped/scenario/vehicle/random/parked densities and caps the wanted level, while a throttled pass (`CleanupRadius`/`CleanupIntervalMs`) clears nearby cops (`CLEAR_AREA_OF_COPS` + no random cop spawns) and deletes civilian-driven traffic (parked cars stay as wrecks, plane pilots are killed, trains are stopped). Mission-critical peds and the player's vehicle are preserved. Leftover on-foot civilians that sweeps do not convert are removed, so the world holds only the infected; seeding keeps the population at `MaxGlobal`. Restores `MaxWantedLevel=5` + random cops on shutdown. Pure rules in `InfectionPolicy` (`EffectivePedDensity`, `ShouldDeleteTrafficVehicle`, `ShouldClearCops`, `ShouldDeleteSurvivor`) with unit tests (161 → 169).
+
+### Fixed
+
+- **Zombies climbed ladders and scaled walls.** `ZombieManager.ApplyPedSetup` (covers spawns and conversions) now disables ladder/climbover pathing (`SET_PED_PATH_CAN_USE_LADDERS` / `SET_PED_PATH_CAN_USE_CLIMBOVERS`), off by default via `[Zombie] AllowClimbing=false`.
+
+## [0.3.0] - 2026-09-07
+
+### Added
+
+- **Phase 3 — Survival (0.3.0 vitais):** fome/sede/fadiga com drenos por segundo, dano ao zerar, fadiga sobe correndo/sprintando e recupera parado. Tudo puro/testável (`SurvivalStats`, `SurvivalPolicy`, `SurvivalConfig`) + `SurvivalManager` (`Regular` 1s, `APPLY_DAMAGE_TO_PED`) com damage cap. Config externa completa em `[Survival]` + overlay `H/T/F` no `F9` e comandos `/extinction survival|eat|drink|heal|cure` (sem loot até Phase 4). Testes `SurvivalPolicyTests`/`SurvivalStatsTests` (149 → 161).
+
+## [0.2.5] - 2026-09-07
+
+### Changed
+
+- Shamblers (Walker/Screamer) now shamble with `move_injured_generic` (mancar arrastado) instead of `move_m@drunk@verydrunk`; baseline `ZombieTypeConfig` also `move_injured_generic`. Runner keeps `move_m@quick`, Brute keeps `move_m@drunk@slow` as requested. Configurable per-type via `[Zombie]`/`[Type.*] MovementClipSet` (ini + `F4 → reloadscripts`).
+- Attack swing is now a single global config in `[Zombie]` (`AttackAnimDict`/`AttackAnimName`, defaults `melee@unarmed@streamed_core`/`heavy_punch_a`, fail-safe keeps damage). `ZombieEntity` stores the pair (set in `ZombieManager.SpawnInstance`/`ConvertPed`); vanilla candidates to try: `melee@unarmed@streamed_variations`, `melee@unarmed@streamed_core:heavy_punch_a|heavy_punch_b|punch_a` — validate in-game (missing dict skips anim but keeps damage).
+
+### Fixed
+
+- `TryApplyClipSet` now logs `Applied movement clip set X to zombie Y.` at `Debug` on success so the active clipset per zombie is visible in `logs/extinction.log`.
+
+## [0.2.4] - 2026-09-07
+
+### Fixed
+
+- **CRITICAL: `GameLoop` starved every timed system after the first per frequency.** The loop kept one timestamp per `TickFrequency` (`Slow`, `Regular`, …) and every system of that frequency shared it; the first system to tick in a frame reset the clock and the rest always saw "0ms elapsed" — so `ZombieManager` (`Slow`, behind `NoiseManager`) and `HordeManager` (`Regular`, behind `DebugManager`) **never ticked**. Fix: `GameLoop` now keeps one timestamp per system instance. Regression tests added: two `Slow` systems both tick, different frequencies stay independent.
+- **Converted zombies stayed frozen.** Fixed above — the zombie FSM and task layer only run inside `ZombieManager.Tick`, which was starved. Phase 1 worked because there was no `NoiseManager` to starve `Slow`.
+- **Chase throttle measured the wrong thing.** `RetaskChase` compared zombie→player distance to the threshold instead of how far the target drifted since the last order, so the throttle almost never fired. Now it stores the last ordered target and compares `nowTarget.DistanceTo(lastTarget)`.
+- **Attacking re-issued combat mid-swing.** `RetaskCombat` sent `ClearTasks + TASK_COMBAT_PED` every 1.5s while attacking, cutting the punch anim/damage window. Removed the periodic retask — combat is now issued on entering `Attacking` and restored after each `CompleteAttack` (`_appliedTaskState = -1`).
+
+### Changed
+
+- Version bumped to `0.2.4` (csproj, `ModInfo`, `[General] Version=/comment`).
+- Unit tests: `GameLoopTests.TwoTimedSystemsWithSameFrequencyBothTick`, `SystemsWithDifferentFrequenciesTickIndependently` (147 → 149 tests).
+
+## [0.2.3] - 2026-09-07
+
+### Fixed
+
+- **Zombies did not attack.** A chasing zombie re-issued
+  `TASK_FOLLOW_NAV_MESH_TO_COORD` on every tick (250ms), which thrashes GTA ped
+  tasks and makes the zombie stall — so it never closed the gap to
+  `AttackRange`. Chasing now re-paths only when the target drifts
+  `[Zombie] ChaseRetaskDistance` meters or `ChaseRetaskIntervalMs` ms elapsed
+  (pure `ChaseRetaskPolicy`, throttled re-issue ~1.5s).
+- **Attacks were cosmetic.** `Attacking` only stood still + played a punch anim
+  + applied damage. Now the zombie enters real melee combat via
+  `TASK_COMBAT_PED` (`FocusCombat`), re-issued every ~1.5s to survive stumbles;
+  the `APPLY_DAMAGE_TO_PED` swing stays as a guaranteed fallback on cooldown.
+- Peds the mod owns (converted civilians and spawns) are now marked
+  `IsPersistent`, so the game's ped management cannot delete them mid-chase;
+  conversion setup is best-effort (a cosmetic failure no longer drops the turn).
+
+### Added
+
+- **Seeding fallback for sparse worlds.** When an infection sweep finds no
+  civilian ped to convert (remote/low-density areas), the infection plants
+  fresh zombies through the spawn ring so the world is never stuck empty
+  (`[Infection] SeedEnabled / SeedIntervalMs / SeedBatchSize`), governed by the
+  pure `InfectionSeedPolicy`.
+- **Ambient density boost** `[Infection] PedDensityMultiplier` (default 1.5):
+  `SET_PED_DENSITY_MULTIPLIER_THIS_FRAME` + scenario multiplier every frame, so
+  conversion sweeps have more victims; 1.0/less leaves density untouched.
+  `InfectionManager` now runs `EveryFrame` (density) with the sweep still
+  cadence-gated by `IntervalMs`.
+- **Diagnosable logs.** Every sweep logs screened/candidates/budget/converted;
+  seed events log at Info; a throttled `Zombie telemetry` histogram
+  (idle/investigating/chasing/attacking/searching/dead + avg distance) prints
+  every 20s so state-machine stalls are visible in `logs/extinction.log`.
+
+### Changed
+
+- Version bumped to `0.2.3` (csproj, `ModInfo`, `[General] Version=/comment`).
+- New `[Zombie]` keys `ChaseRetaskDistance`, `ChaseRetaskIntervalMs`.
+- Unit tests: `InfectionSeedPolicyTests`, `ChaseRetaskPolicyTests`
+  (134 → 147 tests).
+
+## [0.2.2] - 2026-09-07
+
+### Added
+
+- **World infection** (`[Infection]`), the Simple Zombies-style core of Phase 2:
+  instead of always spawning brand-new zombie peds, the mod now **converts
+  existing civilian peds** around the player into zombies in place. Converted
+  peds keep their model but are handed to the zombie relationship group, their
+  scripted tasks are cleared, and the zombie FSM takes over (chase/attack).
+  - `InfectionManager` (`IGameSystem`, Slow): periodically screens peds via
+    `World.GetNearbyPeds`, skips the player, dead/vehicular and mission-critical
+    peds, and converts a rolling budget per sweep.
+  - `InfectionPolicy` (pure/testable): conversion budget = min(per-tick cap,
+    fraction of screened pool, global headroom); eligibility band + per-candidate
+    chance roll.
+  - `ZombieManager.ConvertPed(Ped)` performs the in-place conversion and tracks
+    converted handles (`IsPedConverted`) so nothing double-converts.
+  - Infection **replaces the population gate**: while enabled,
+    `ZombieManager.TargetPopulation` is the hard `MaxGlobal` cap, not the
+    day/night director target, so the converted world decides density.
+  - Legacy ambient spawner is off by default (`[Population] AmbientSpawnEnabled=
+    false`); `F6`/`F7` hotkeys and hordes still spawn peds directly.
+- `global.json` pins the SDK to `9.0.308` (`.NET 10` SDKs currently break the
+  SourceLink import for this repo).
+
+### Fixed
+
+- Zombies could still stand frozen because the one-shot idle wander task was
+  only issued once (on entering `Idle`). `ZombieEntity` now re-issues the
+  wander periodically (~6s) so idle zombies keep milling around.
+- Zombies beyond `AcquisitionDistance` but within `VisionDistance` required an
+  unobstructed line of sight to aggro, so urban zombies behind buildings (~70–90m)
+  never pursued. Acquisition is now proximity-only inside the vision envelope
+  (`ZombieSight` ignores geometry), and the hot per-tick LOS raycast was removed
+  from perception (it remains for spawn placement).
+
+### Changed
+
+- Version bumped to `0.2.2` (csproj, `ModInfo`, `[General] Version=/comment`).
+- New config section `[Infection]` (`Enabled`, `Radius`, `IntervalMs`,
+  `ChancePerCandidate`, `MaxConvertsPerTick`, `MinSpawnDistance`,
+  `MaxConvertFraction`); `[Population]` gains `AmbientSpawnEnabled`.
+
+## [0.2.1] - 2026-09-07
+
+### Fixed
+
+- Zombies spawned by `F6` or ambient spawns could stand completely still and
+  never pursue the player. Perception now uses an aggressive acquisition model
+  (`ZombieSight`): a zombie within `AcquisitionDistance` (70m by default)
+  acquires the player even without line of sight; beyond that a clear sight line
+  is needed up to `VisionDistance` (90m). Idle zombies now wander instead of
+  standing frozen.
+- Ambient spawning effectively only worked via the `F6` hotkey. Spawning no
+  longer rejects **every** candidate when the player has a wide view: it still
+  prefers hidden spots, but falls back to in-view candidates so open areas are
+  populated. The spawn ring is closer (25–90m) so zombies land within reach of
+  the acquisition model, and the ground probe (rejecting `Z=0`/implausible
+  drops, `WorldGeometry`) stops zombies planting underground.
+- `F7` reported "horde queued" but no members appeared. Horde spawn is now
+  unblocked from the ambient pipeline (`ProcessSpawnWork` drains the queue and
+  finishes pending model loads together, `SpawnBatchSize=4`,
+  `PendingSpawnTimeoutMs=15s`), the spawn ring is closer (80–160m), manual hordes
+  check headroom against the hard global cap instead of the day target, and
+  horde centers/members use the ground sanity probe. Roaming hordes now march
+  toward the player instead of drifting through their own ring, so groups
+  actually arrive and fight.
+- Line-of-sight raycasts no longer treat civilians/vehicles as vision blockers
+  (only solid geometry hides the player).
+
+### Changed
+
+- Version bumped to `0.2.1` (csproj, `ModInfo`, `[General] Version=/comment`).
+- Tuning defaults: `VisionDistance` 45→90, `AcquisitionDistance` 50→70,
+  `LoseTargetDistance` 60→110, `MinSpawnDistance` 45→25,
+  `MaxSpawnDistance` 120→90, horde ring 150–300→80–160m, `SpawnBatchSize` 2→4.
+- Added `ZombieSight` (pure acquisition rules) and `WorldGeometry` (shared
+  ground sanity for ambient and horde spawners).
+- Ambient and horde spawning share the single `ProcessSpawnWork` pipeline.
+
+### Added
+
+- Unit tests: `ZombieSightTests`, in-view spawn-fallback cases in
+  `ZombieSpawnerPolicyTests`, horde-chases-player case in `HordeLogicTests`,
+  acquisition/vision default invariants in `ZombieTypeConfigTests`
+  (117 → 124 tests).
+
+## [0.2.0] - Phase 2 — Horde
+
+### Added
+
+- Zombie types: `Runner`, `Brute`, `Screamer` in addition to the original
+  `Walker`. Each type has its own `[Type.*]` config section (`ZombieTypeConfig`,
+  `ZombieTypeConfigParser`) and spawns are picked from a weighted chance table.
+  Brute uses a larger vanilla model (no `Entity.Scale` / `SET_PED_SCALE`
+  available in ScriptHookVDotNet).
+- Noise system (`[Noise]`): `NoiseManager` samples gunfire, footstep, vehicle
+  and scream events and publishes them to a capacity-bounded `NoiseEventBus`
+  with a hearing-radius query (`TryHearLoudest`). Zombies in `[Noise]`-range
+  hear gunfire even while idle, and investigate.
+- Hordes (`[Horde]`): `HordeManager` + pure `HordeLogic` FSM
+  (`dormant` / `roaming` / `investigating` / `migrating` / `attacking` /
+  `dispersing`). Hordes roam the map, migrate between objectives, dissolve
+  when they leave the player's range or fall below the minimum member count,
+  and despawn after being dormant for too long.
+- `HordeDirector` (`[Director]`): day/night population swing (20 by day /
+  40 by night) and a nightly horde-spawn roll, exposed to the spawner through
+  `IPopulationDirector`. `ZombieManager`'s target population now honours a
+  plugged-in director.
+- Spawn queue: ambient spawns go through a throttled `QueueSpawn` pipeline
+  (batch size + pending-slot gate) so bursts never exceed global caps.
+- Horde members are spawned through the shared zombie pool and are exempt from
+  far-cull (`ZombieDespawnPolicy.ShouldDespawn` gained an `isImportant` flag).
+- Screamer emits a scream noise while chasing / attacking (cooldown-gated).
+- Debug: `Zombies: X/Y`, `Spawn Queue: n`, `Hordes: n`, `Noise` and
+  `Time HH:MM (Day/Night)` lines on the overlay; `/extinction` commands
+  `types`, `noise [on|off|burst]`, `spawn horde [n]`.
+- Hotkey actions (Story Mode has no chat): `F6` spawn 5 zombies,
+  `F7` form a horde, `F10` clear zombies, `F12` noise burst — configurable via
+  `[Debug] SpawnZombieKey` / `SpawnHordeKey` / `ClearZombiesKey` /
+  `NoiseBurstKey`, with on-screen notification feedback.
+- Unit tests: `ZombieTypeConfigTests`, `NoiseEventBusTests`,
+  `HordeLogicTests`, `HordeDirectorTests`, `PopulationGateTests` and
+  `isImportant` despawn cases (73 → 117 tests).
+
+### Fixed
+
+- Ambient spawning could stall at `Zombies: 0/0` when the population director
+  had not published its day/night target yet (its `DesiredPopulation` was 0
+  until the first horde tick). The director now computes the target eagerly at
+  initialization; if it ever reports `<= 0` the spawner falls back to the
+  configured global cap (`PopulationGate`) instead of dying silently.
+- Player resolution is now done through the raw `PLAYER_PED_ID` native
+  (`GamePlayer` helper) instead of `Game.Player.Character`, which could go
+  stale in some game states; a throttled log warns when the player ped is
+  unavailable so a paused system is never silent.
+- Git-style chat commands (`/extinction ...`) were never reachable in Story
+  Mode because there is no chat; the most useful actions are now bound to
+  hotkeys with in-game notifications.
+
+### Changed
+
+- Version bumped to `0.2.0` (csproj, `ModInfo`).
+- `ZombieManager` reworked around the spawn queue, noise-aware perception and
+  horde membership.
+- New config sections `[Type.Walker]`, `[Type.Runner]`, `[Type.Brute]`,
+  `[Type.Screamer]`, `[Noise]`, `[Horde]`, `[Director]`.
+
+## [Unreleased]
+
+### Added
+
 - Phase 1 — Zombies:
   - Pure, unit-tested zombie AI state machine (`idle` / `investigate` /
     `chase` / `attack` / `search` / `dead`) with an injected clock for

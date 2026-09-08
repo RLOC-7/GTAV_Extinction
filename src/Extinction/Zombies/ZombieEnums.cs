@@ -26,12 +26,22 @@ namespace Extinction.Zombies
     }
 
     /// <summary>
-    /// Zombie archetype. Phase 1 ships only the base walker; further types are
-    /// added in the horde phase.
+    /// Zombie archetype. Phase 2 adds the runner, brute and screamer on top of
+    /// the base walker. Every type is configurable through the
+    /// <c>[Type.*]</c> configuration sections.
     /// </summary>
     public enum ZombieType
     {
         /// <summary>Standard shambler: moderate health, slow, basic behavior.</summary>
-        Walker = 0
+        Walker = 0,
+
+        /// <summary>Fast and fragile; dangerous when it gets to chase.</summary>
+        Runner = 1,
+
+        /// <summary>Slow and tough; deals heavy damage.</summary>
+        Brute = 2,
+
+        /// <summary>Weak; periodically screams and attracts other zombies.</summary>
+        Screamer = 3
     }
 }

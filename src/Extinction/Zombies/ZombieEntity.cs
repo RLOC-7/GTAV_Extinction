@@ -14,16 +14,24 @@ namespace Extinction.Zombies
     /// </summary>
     public sealed class ZombieEntity
     {
-        private const string AttackAnimDict = "melee@unarmed@streamed_core";
-        private const string AttackAnimName = "heavy_punch_a";
+        private const long IdleWanderReissueMs = 6000;
 
         private readonly Logger _logger;
         private readonly ZombieAIConfig _aiConfig;
         private ZombieState _appliedTaskState = (ZombieState)(-1);
         private float _lastHealth;
+        private long _lastIdleWanderMs;
+        private long _lastChaseTaskMs;
+        private long _lastAudioMs;
+        private bool _feeding;
+        private WorldPosition _lastChaseOrderTarget;
 
         /// <summary>The wrapped game ped, when valid.</summary>
         public Ped Ped { get; private set; }
+
+        /// <summary>Stable handle of the wrapped ped, captured at wrap time so
+        /// caller-side tracking survives the ped being deleted.</summary>
+        public int OriginalPedHandle { get; }
 
         /// <summary>Pure status used by the state machine.</summary>
         public ZombieStatus Status { get; private set; }
@@ -34,6 +42,30 @@ namespace Extinction.Zombies
         /// <summary>Movement clip set applied while alive, so it can be reset on cleanup.</summary>
         public string MovementClipSet { get; set; }
 
+        /// <summary>Anim dict used for the attack swing.</summary>
+        public string AttackAnimDict { get; set; } = "melee@unarmed@streamed_core";
+
+        /// <summary>Anim name used for the attack swing.</summary>
+        public string AttackAnimName { get; set; } = "heavy_punch_a";
+
+        /// <summary>Anim dict looped while feeding on a dead target.</summary>
+        public string FeedAnimDict { get; set; } = "amb@world_human_bum_wash@male@high@idle_a";
+
+        /// <summary>Anim name looped while feeding on a dead target.</summary>
+        public string FeedAnimName { get; set; } = "idle_b";
+
+        /// <summary>Chance (0..1) that an attack swing becomes a jumping tackle.</summary>
+        public double JumpAttackChance { get; set; }
+
+        /// <summary>Whether to groan (pain audio + facial anim) while hunting.</summary>
+        public bool PlayAudio { get; set; }
+
+        /// <summary>Target of the last performed attack swing, if any.</summary>
+        public Ped LastAttackTarget { get; private set; }
+
+        /// <summary>True when an attack swing was performed since the last consume.</summary>
+        public bool AttackPerformed { get; private set; }
+
         /// <summary>Initializes the adapter for the given ped and backing status.</summary>
         public ZombieEntity(Ped ped, ZombieStatus status, ZombieAIConfig aiConfig, Logger logger)
         {
@@ -42,6 +74,7 @@ namespace Extinction.Zombies
             _aiConfig = aiConfig;
             _logger = logger;
             _lastHealth = status.Health;
+            OriginalPedHandle = ped != null && ped.Exists() ? ped.Handle : -1;
         }
 
         /// <summary>Current world position of the wrapped ped.</summary>
@@ -76,41 +109,93 @@ namespace Extinction.Zombies
             Status.LastUpdateMs = nowMs;
         }
 
-        /// <summary>
-        /// Applies the current AI state to the ped. Tasks are only re-issued on
-        /// state changes, except for chasing (which must track the moving target).
-        /// </summary>
-        public void ApplyState(ZombieAI ai, Ped target, long nowMs)
+    /// <summary>
+    /// Applies the current AI state to the ped. Tasks are only re-issued on
+    /// state changes, except for chasing (which must track the moving target).
+    /// </summary>
+    public void ApplyState(ZombieAI ai, Ped target, long nowMs)
+    {
+        ApplyState(ai, target, nowMs, 1.0);
+    }
+
+    /// <summary>
+    /// Applies the current AI state to the ped. <paramref name="roll"/> in
+    /// [0, 1) decides whether an attack swing becomes a jumping tackle when
+    /// the type allows it.
+    /// </summary>
+    public void ApplyState(ZombieAI ai, Ped target, long nowMs, double roll)
+    {
+        if (Status.State == ZombieState.Dead)
         {
-            if (Status.State == ZombieState.Dead)
+            ApplyDeath();
+            return;
+        }
+
+        if (Status.State == ZombieState.Attacking)
+        {
+            if (target != null && target.Exists() && target.IsDead)
             {
-                ApplyDeath();
+                PlayFeedAnim();
                 return;
             }
 
-            if (Status.State == ZombieState.Attacking && Status.AttackRequested)
+            _feeding = false;
+
+            if (Status.AttackRequested)
             {
-                PerformAttack(ai, target, nowMs);
+                PerformAttack(ai, target, nowMs, roll);
                 return;
             }
+        }
 
-            if (_appliedTaskState == Status.State)
+        if (_appliedTaskState == Status.State)
+        {
+            if (Status.State == ZombieState.Chasing)
             {
-                if (Status.State == ZombieState.Chasing)
+                if (Status.IsOrbiting)
                 {
-                    FollowTarget(target, _aiConfig.ChaseSpeed);
+                    OrbitTick(target, nowMs);
                 }
-
-                return;
+                else
+                {
+                    UpdateStuckTracking(nowMs);
+                    if (Status.IsOrbiting)
+                    {
+                        OrbitTick(target, nowMs);
+                    }
+                    else
+                    {
+                        RetaskChase(target, nowMs);
+                    }
+                }
+                MaybePlayHuntAudio(nowMs);
             }
+            else if (Status.State == ZombieState.Idle)
+            {
+                var nowMs2 = (long)Environment.TickCount;
+                if (nowMs2 - _lastIdleWanderMs >= IdleWanderReissueMs)
+                {
+                    _lastIdleWanderMs = nowMs2;
+                    Wander();
+                }
+            }
+
+            return;
+        }
 
             _appliedTaskState = Status.State;
+            _lastIdleWanderMs = 0;
+            if (Status.State != ZombieState.Chasing)
+            {
+                Status.IsOrbiting = false;
+                Status.HeightStuckSinceMs = 0;
+            }
             ClearTasks();
 
             switch (Status.State)
             {
                 case ZombieState.Idle:
-                    StandStill();
+                    Wander();
                     break;
 
                 case ZombieState.Investigating:
@@ -119,11 +204,22 @@ namespace Extinction.Zombies
                     break;
 
                 case ZombieState.Chasing:
-                    FollowTarget(target, _aiConfig.ChaseSpeed);
-                    break;
+                    {
+                        var chasePos = target != null && target.Exists()
+                            ? ToWorld(target.Position)
+                            : Status.LastKnownTargetPosition;
+                        _lastChaseTaskMs = nowMs;
+                        _lastChaseOrderTarget = chasePos;
+                        Status.LastProgressPosition = Status.Position;
+                        Status.LastProgressMs = nowMs;
+                        Status.IsOrbiting = false;
+                        Status.HeightStuckSinceMs = 0;
+                        FollowTarget(target, _aiConfig.ChaseSpeed);
+                        break;
+                    }
 
                 case ZombieState.Attacking:
-                    StandStill();
+                    FocusCombat(target);
                     break;
             }
         }
@@ -148,23 +244,44 @@ namespace Extinction.Zombies
             }
         }
 
-        private void PerformAttack(ZombieAI ai, Ped target, long nowMs)
+        /// <summary>
+        /// Takes the last attack victim so the manager can react (bite-to-turn)
+        /// exactly once per swing. Returns null when no swing landed.
+        /// </summary>
+        public Ped ConsumeAttackTarget()
+        {
+            var victim = AttackPerformed ? LastAttackTarget : null;
+            AttackPerformed = false;
+            LastAttackTarget = null;
+            return victim;
+        }
+
+        private void PerformAttack(ZombieAI ai, Ped target, long nowMs, double roll)
         {
             try
             {
                 ClearTasks();
+
+                if (TryJumpAttack(target, roll))
+                {
+                    ai.CompleteAttack(Status, nowMs);
+                    _appliedTaskState = (ZombieState)(-1);
+                    return;
+                }
 
                 PlayAttackAnimation();
 
                 if (target != null && target.Exists())
                 {
                     Function.Call(Hash.APPLY_DAMAGE_TO_PED, target, AttackDamage, true, true);
+                    LastAttackTarget = target;
+                    AttackPerformed = true;
                 }
 
                 // Never attack again until the FSM allows it.
                 ai.CompleteAttack(Status, nowMs);
 
-                // Force the next tick to re-apply the standing task.
+                // Force the next tick to re-apply the combat task.
                 _appliedTaskState = (ZombieState)(-1);
             }
             catch (Exception ex)
@@ -174,10 +291,220 @@ namespace Extinction.Zombies
             }
         }
 
+        private bool TryJumpAttack(Ped target, double roll)
+        {
+            if (JumpAttackChance <= 0 || roll >= JumpAttackChance)
+            {
+                return false;
+            }
+
+            if (target == null || !target.Exists() || target.IsDead)
+            {
+                return false;
+            }
+
+            try
+            {
+                Ped.Task.Jump();
+                target.Ragdoll(2000, RagdollType.Relax);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Jump attack failed for zombie {0}: {1}", Status.Id, ex.Message);
+                return false;
+            }
+        }
+
+        private void PlayFeedAnim()
+        {
+            if (_feeding)
+            {
+                return;
+            }
+
+            _feeding = true;
+
+            try
+            {
+                ClearTasks();
+
+                Function.Call(Hash.REQUEST_ANIM_DICT, FeedAnimDict);
+                if (!Function.Call<bool>(Hash.HAS_ANIM_DICT_LOADED, FeedAnimDict))
+                {
+                    _feeding = false;
+                    return;
+                }
+
+                Function.Call(
+                    Hash.TASK_PLAY_ANIM,
+                    Ped,
+                    FeedAnimDict,
+                    FeedAnimName,
+                    2.0f,
+                    -2.0f,
+                    -1,
+                    1,
+                    0f,
+                    false,
+                    false,
+                    false);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Feed anim failed for zombie {0}: {1}", Status.Id, ex.Message);
+                _feeding = false;
+            }
+        }
+
+        private void MaybePlayHuntAudio(long nowMs)
+        {
+            if (!PlayAudio || nowMs - _lastAudioMs < 5000)
+            {
+                return;
+            }
+
+            _lastAudioMs = nowMs;
+
+            try
+            {
+                Function.Call(Hash.PLAY_PAIN, Ped, 8, 0, 0);
+                Function.Call(Hash.PLAY_FACIAL_ANIM, Ped, "burning_1", "facials@gen_male@base");
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Hunt audio failed for zombie {0}: {1}", Status.Id, ex.Message);
+            }
+        }
+
+        private void UpdateStuckTracking(long nowMs)
+        {
+            if (StuckOrbitPolicy.ShouldMarkStuck(
+                    Status.LastProgressPosition,
+                    Status.Position,
+                    Status.LastProgressMs,
+                    nowMs,
+                    _aiConfig.StuckDistance,
+                    _aiConfig.StuckTimeMs))
+            {
+                StartOrbit(nowMs);
+                return;
+            }
+
+            if (Status.LastProgressPosition.DistanceTo(Status.Position) >= _aiConfig.StuckDistance)
+            {
+                Status.LastProgressPosition = Status.Position;
+                Status.LastProgressMs = nowMs;
+            }
+        }
+
+        private void StartOrbit(long nowMs)
+        {
+            Status.IsOrbiting = true;
+            Status.OrbitAnchor = Status.Position;
+            Status.OrbitStartedMs = nowMs;
+            Status.OrbitDirection = Status.Id % 2 == 0 ? 1 : -1;
+            Status.OrbitNextSwitchMs = nowMs;
+            Status.LastProgressPosition = Status.Position;
+            Status.LastProgressMs = nowMs;
+            try { ClearTasks(); } catch { }
+        }
+
+        private void OrbitTick(Ped target, long nowMs)
+        {
+            if (Status.LastProgressPosition.DistanceTo(Status.Position) >= _aiConfig.StuckDistance * 2f)
+            {
+                Status.IsOrbiting = false;
+                Status.LastProgressPosition = Status.Position;
+                Status.LastProgressMs = nowMs;
+                _lastChaseTaskMs = 0;
+                RetaskChase(target, nowMs);
+                return;
+            }
+
+            Status.LastProgressPosition = Status.Position;
+            Status.LastProgressMs = nowMs;
+
+            if (nowMs >= Status.OrbitNextSwitchMs)
+            {
+                Status.OrbitDirection = -Status.OrbitDirection;
+                Status.OrbitNextSwitchMs = nowMs + _aiConfig.OrbitSwitchMs;
+                OrbitMove(target);
+            }
+        }
+
+        private void OrbitMove(Ped target)
+        {
+            var targetPos = target != null && target.Exists()
+                ? ToWorld(target.Position)
+                : Status.LastKnownTargetPosition;
+            var point = StuckOrbitPolicy.OrbitPoint(Status.OrbitAnchor, targetPos, Status.OrbitDirection, _aiConfig.OrbitRadius);
+            try
+            {
+                Function.Call(
+                    Hash.TASK_GO_STRAIGHT_TO_COORD,
+                    Ped,
+                    point.X,
+                    point.Y,
+                    point.Z,
+                    _aiConfig.WalkSpeed,
+                    _aiConfig.OrbitSwitchMs,
+                    0f,
+                    0.5f);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Orbit move failed for zombie {0}: {1}", Status.Id, ex.Message);
+            }
+        }
+
+        private void RetaskChase(Ped target, long nowMs)
+        {
+            var targetPos = target != null && target.Exists()
+                ? ToWorld(target.Position)
+                : Status.LastKnownTargetPosition;
+
+            var moved = targetPos.DistanceTo(_lastChaseOrderTarget);
+            if (ChaseRetaskPolicy.ShouldRetask(
+                    nowMs,
+                    _lastChaseTaskMs,
+                    moved,
+                    _aiConfig.ChaseRetaskDistance,
+                    _aiConfig.ChaseRetaskIntervalMs))
+            {
+                _lastChaseTaskMs = nowMs;
+                _lastChaseOrderTarget = targetPos;
+                FollowTarget(target, _aiConfig.ChaseSpeed);
+            }
+        }
+
+        private void FocusCombat(Ped target)
+        {
+            if (target == null || !target.Exists())
+            {
+                StandStill();
+                return;
+            }
+
+            try
+            {
+                ClearTasks();
+                Function.Call(Hash.TASK_COMBAT_PED, Ped, target, 0, 16);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Combat task failed for zombie {0}: {1}", Status.Id, ex.Message);
+                StandStill();
+            }
+        }
+
         private void PlayAttackAnimation()
         {
-            Function.Call(Hash.REQUEST_ANIM_DICT, AttackAnimDict);
-            if (!Function.Call<bool>(Hash.HAS_ANIM_DICT_LOADED, AttackAnimDict))
+            var dict = string.IsNullOrWhiteSpace(AttackAnimDict) ? "melee@unarmed@streamed_core" : AttackAnimDict;
+            var anim = string.IsNullOrWhiteSpace(AttackAnimName) ? "heavy_punch_a" : AttackAnimName;
+
+            Function.Call(Hash.REQUEST_ANIM_DICT, dict);
+            if (!Function.Call<bool>(Hash.HAS_ANIM_DICT_LOADED, dict))
             {
                 return;
             }
@@ -185,8 +512,8 @@ namespace Extinction.Zombies
             Function.Call(
                 Hash.TASK_PLAY_ANIM,
                 Ped,
-                AttackAnimDict,
-                AttackAnimName,
+                dict,
+                anim,
                 2.0f,
                 -2.0f,
                 -1,
@@ -200,6 +527,11 @@ namespace Extinction.Zombies
         private void StandStill()
         {
             Function.Call(Hash.TASK_STAND_STILL, Ped, -1);
+        }
+
+        private void Wander()
+        {
+            Ped.Task.WanderAround();
         }
 
         private void FollowPosition(WorldPosition to, float speed)
@@ -241,6 +573,11 @@ namespace Extinction.Zombies
         private void ClearTasks()
         {
             Function.Call(Hash.CLEAR_PED_TASKS_IMMEDIATELY, Ped);
+        }
+
+        private static WorldPosition ToWorld(Vector3 v)
+        {
+            return new WorldPosition(v.X, v.Y, v.Z);
         }
 
         /// <summary>Removes the ped from the world and resets its clip set.</summary>

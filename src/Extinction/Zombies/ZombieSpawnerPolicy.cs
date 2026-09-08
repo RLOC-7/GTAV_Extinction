@@ -20,7 +20,8 @@ namespace Extinction.Zombies
             int localCount,
             WorldPosition playerPosition,
             WorldPosition candidate,
-            bool hasLineOfSight)
+            bool hasLineOfSight,
+            bool allowInView = false)
         {
             if (config == null)
             {
@@ -48,7 +49,7 @@ namespace Extinction.Zombies
                 return false;
             }
 
-            if (hasLineOfSight)
+            if (hasLineOfSight && !allowInView)
             {
                 return false;
             }
