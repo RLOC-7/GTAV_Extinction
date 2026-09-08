@@ -91,13 +91,68 @@ namespace Extinction.Shelter
             }
         }
 
+        private long _lastGhostMs;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
+        private static bool IsDown(System.Windows.Forms.Keys key)
+        {
+            try { return (GetAsyncKeyState((int)key) & 0x8000) != 0; }
+            catch { return false; }
+        }
+
         public void Tick()
         {
+            var shelter = Shelter();
+            if (shelter != null && shelter.IsPlacing)
+            {
+                PollPlacement(shelter);
+                DrawPlacementHint();
+                return;
+            }
             if (!IsOpen) return;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
             try { if (player.IsInVehicle()) { Close(); return; } } catch { }
             Draw();
+        }
+
+        private void PollPlacement(ShelterManager shelter)
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists()) return;
+            long nowMs = Environment.TickCount;
+            float dt = _lastGhostMs <= 0 ? 0.016f : Math.Min(0.1f, (nowMs - _lastGhostMs) / 1000f);
+            _lastGhostMs = nowMs;
+
+            bool fine = IsDown(System.Windows.Forms.Keys.ShiftKey);
+            float moveSpeed = fine ? 0.2f : 1.0f;
+            float rotSpeed = fine ? 10f : 45f;
+
+            float dx = 0f;
+            float dy = 0f;
+            float rot = 0f;
+            try
+            {
+                var fwd = player.ForwardVector;
+                var right = player.RightVector;
+                float step = moveSpeed * dt;
+                if (IsDown(System.Windows.Forms.Keys.Up)) { dx += fwd.X * step; dy += fwd.Y * step; }
+                if (IsDown(System.Windows.Forms.Keys.Down)) { dx -= fwd.X * step; dy -= fwd.Y * step; }
+                if (IsDown(System.Windows.Forms.Keys.Left)) { dx -= right.X * step; dy -= right.Y * step; }
+                if (IsDown(System.Windows.Forms.Keys.Right)) { dx += right.X * step; dy += right.Y * step; }
+                if (IsDown(System.Windows.Forms.Keys.Z)) rot -= rotSpeed * dt;
+                if (IsDown(System.Windows.Forms.Keys.X)) rot += rotSpeed * dt;
+            }
+            catch { }
+            if (dx != 0f || dy != 0f || rot != 0f) shelter.UpdateGhost(dx, dy, rot);
+        }
+
+        private static void DrawPlacementHint()
+        {
+            DrawLine("Setas movem | Z/X gira | Shift fino | Enter confirma | E recolhe | Backspace cancela",
+                640f, 600f, 0.3f, Color.FromArgb(255, 240, 240, 240));
         }
 
         private int RowCount()

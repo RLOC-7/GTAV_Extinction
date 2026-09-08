@@ -23,6 +23,19 @@ namespace Extinction.Shelter
         private Prop _tentProp;
         private Blip _shelterBlip;
 
+        private readonly List<PlacedPiece> _pieces = new List<PlacedPiece>();
+        private string _placingBuildId;
+        private int _editingIndex = -2;
+        private WorldPosition _ghostPos;
+        private float _ghostRot;
+        private Prop _ghostProp;
+
+        public bool IsPlacing => !string.IsNullOrEmpty(_placingBuildId);
+
+        public int PlacedCount => _pieces.Count;
+
+        public int MaxPieces => 5 * Math.Max(1, Level);
+
         public bool HasShelter { get; private set; }
 
         public WorldPosition Position { get; private set; }
@@ -63,20 +76,54 @@ namespace Extinction.Shelter
             return Position.DistanceTo(pos) < ProtectionRadius;
         }
 
-        public bool TryShelterInteract()
+        public bool TryShelterInteract(bool shift)
         {
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return false;
             try { if (player.IsInVehicle()) return false; } catch { }
             var playerPos = ToWorld(player.Position);
 
-            if (HasShelter && playerPos.DistanceTo(Position) < 5f)
+            if (IsPlacing)
             {
-                ShelterHud panel = null;
-                try { panel = _context.Services.Resolve<ShelterHud>(); } catch { }
-                if (panel == null) return false;
-                panel.Open();
+                PickupPlacing();
                 return true;
+            }
+
+            if (HasShelter)
+            {
+                int pieceIndex = NearestPiece(playerPos, 3f);
+                if (pieceIndex >= 0)
+                {
+                    var piece = _pieces[pieceIndex];
+                    var def = Buildables.ById(piece.BuildId);
+                    if (def != null && def.IsDoor && !shift)
+                    {
+                        piece.Locked = !piece.Locked;
+                        ApplyCollision(piece);
+                        SaveShelter();
+                        Notification.Show(piece.Locked ? "Trancada!" : "Destrancada!");
+                        return true;
+                    }
+                    StartEditing(pieceIndex);
+                    return true;
+                }
+
+                if (playerPos.DistanceTo(Position) < 5f)
+                {
+                    ShelterHud panel = null;
+                    try { panel = _context.Services.Resolve<ShelterHud>(); } catch { }
+                    if (panel == null) return false;
+                    panel.Open();
+                    return true;
+                }
+
+                var survival = Survival();
+                if (survival != null)
+                {
+                    string buildId = FirstBuildItem(survival);
+                    if (buildId != null) return StartPlacing(buildId, player, playerPos);
+                }
+                return false;
             }
 
             if (!HasShelter)
@@ -86,6 +133,41 @@ namespace Extinction.Shelter
                 {
                     return PlaceTent(player, playerPos);
                 }
+            }
+            return false;
+        }
+
+        public bool TryShelterInteract()
+        {
+            return TryShelterInteract(false);
+        }
+
+        private static string FirstBuildItem(SurvivalManager survival)
+        {
+            foreach (var kv in survival.Inventory.Counts)
+            {
+                if (kv.Value > 0 && Buildables.ById(kv.Key) != null) return kv.Key;
+            }
+            return null;
+        }
+
+        private int NearestPiece(WorldPosition pos, float maxDist)
+        {
+            int best = -1;
+            float bestDist = maxDist;
+            for (int i = 0; i < _pieces.Count; i++)
+            {
+                float d = pos.DistanceTo(_pieces[i].Pos);
+                if (d < bestDist) { bestDist = d; best = i; }
+            }
+            return best;
+        }
+
+        public bool IsNearBuildable(WorldPosition pos, float radius)
+        {
+            foreach (var piece in _pieces)
+            {
+                if (pos.DistanceTo(piece.Pos) < radius) return true;
             }
             return false;
         }
@@ -285,10 +367,8 @@ namespace Extinction.Shelter
             _recipes.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         }
 
-        private void SpawnTentProp()
+        private Prop TryCreateProp(string[] candidates, WorldPosition pos, float heading, bool missionFlag)
         {
-            ClearTentProp();
-            string[] candidates = { "prop_tent_01", "prop_skid_tent_01", "prop_skid_tent_02" };
             foreach (var name in candidates)
             {
                 try
@@ -297,13 +377,243 @@ namespace Extinction.Shelter
                     if (!model.IsValid) continue;
                     model.Request(2000);
                     if (!model.IsLoaded) continue;
-                    _tentProp = GTA.World.CreateProp(model, new Vector3(Position.X, Position.Y, Position.Z), false, false);
+                    var prop = GTA.World.CreateProp(model, new Vector3(pos.X, pos.Y, pos.Z), false, false);
                     model.MarkAsNoLongerNeeded();
-                    if (_tentProp != null && _tentProp.Exists()) return;
+                    if (prop == null || !prop.Exists()) continue;
+                    try
+                    {
+                        prop.Heading = heading;
+                        if (missionFlag) Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, prop, true, true);
+                    }
+                    catch { }
+                    return prop;
                 }
                 catch { }
             }
-            Logger.Debug("No tent prop model available; shelter is blip-only.");
+            return null;
+        }
+
+        private static bool ModelAvailable(string[] candidates)
+        {
+            foreach (var name in candidates)
+            {
+                try
+                {
+                    var model = new Model(name);
+                    if (!model.IsValid) continue;
+                    model.Request(2000);
+                    bool loaded = model.IsLoaded;
+                    model.MarkAsNoLongerNeeded();
+                    if (loaded) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private void SpawnTentProp()
+        {
+            ClearTentProp();
+            _tentProp = TryCreateProp(new[] { "prop_tent_01", "prop_skid_tent_01", "prop_skid_tent_02" }, Position, 0f, true);
+            if (_tentProp == null) Logger.Debug("No tent prop model available; shelter is blip-only.");
+        }
+
+        public bool StartPlacing(string buildId, Ped player, WorldPosition playerPos)
+        {
+            var def = Buildables.ById(buildId);
+            if (def == null) return false;
+            if (_pieces.Count >= MaxPieces)
+            {
+                Notification.Show("Limite de pecas!");
+                return true;
+            }
+            if (!ModelAvailable(def.PropCandidates))
+            {
+                Notification.Show("Modelo indisponivel!");
+                return true;
+            }
+            _placingBuildId = def.Id;
+            _editingIndex = -1;
+            var forward = player.ForwardVector;
+            _ghostPos = Extinction.WorldGeometry.GroundClamp(
+                playerPos.X + forward.X * 3f, playerPos.Y + forward.Y * 3f, playerPos.Z);
+            _ghostRot = player.Heading;
+            SpawnGhost();
+            Notification.Show($"{def.Label}: setas movem, Z/X gira, Enter confirma");
+            return true;
+        }
+
+        public void StartEditing(int index)
+        {
+            if (index < 0 || index >= _pieces.Count) return;
+            var piece = _pieces[index];
+            var def = Buildables.ById(piece.BuildId);
+            _placingBuildId = piece.BuildId;
+            _editingIndex = index;
+            _ghostPos = piece.Pos;
+            _ghostRot = piece.Heading;
+            piece.OrigPos = piece.Pos;
+            piece.OrigRot = piece.Heading;
+            SpawnGhost();
+            Notification.Show($"{(def != null ? def.Label : piece.BuildId)}: E recolhe (50%), Enter confirma");
+        }
+
+        private void SpawnGhost()
+        {
+            ClearGhost();
+            var def = Buildables.ById(_placingBuildId);
+            if (def == null) return;
+            _ghostProp = TryCreateProp(def.PropCandidates, _ghostPos, _ghostRot, false);
+            if (_ghostProp == null) { CancelPlacing(); return; }
+            try
+            {
+                Function.Call(Hash.SET_ENTITY_ALPHA, _ghostProp, 150, false);
+                Function.Call(Hash.SET_ENTITY_COLLISION, _ghostProp, false, false);
+            }
+            catch { }
+        }
+
+        public void UpdateGhost(float dx, float dy, float rotDelta)
+        {
+            if (!IsPlacing) return;
+            if (dx != 0f || dy != 0f)
+            {
+                _ghostPos = PlacementPolicy.Nudge(_ghostPos, dx, dy);
+                _ghostPos = Extinction.WorldGeometry.GroundClamp(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
+            }
+            if (rotDelta != 0f) _ghostRot = PlacementPolicy.Rotate(_ghostRot, rotDelta);
+            if (_ghostProp != null && _ghostProp.Exists())
+            {
+                try
+                {
+                    _ghostProp.Position = new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
+                    _ghostProp.Heading = _ghostRot;
+                }
+                catch { }
+            }
+        }
+
+        public void ConfirmPlacing()
+        {
+            if (!IsPlacing) return;
+            var def = Buildables.ById(_placingBuildId);
+            if (def == null) { CancelPlacing(); return; }
+
+            if (_editingIndex >= 0)
+            {
+                var piece = _pieces[_editingIndex];
+                piece.Pos = _ghostPos;
+                piece.Heading = _ghostRot;
+                if (piece.Prop != null && piece.Prop.Exists())
+                {
+                    try
+                    {
+                        piece.Prop.Position = new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
+                        piece.Prop.Heading = _ghostRot;
+                        Function.Call(Hash.SET_ENTITY_ALPHA, piece.Prop, 255, false);
+                        ApplyCollision(piece);
+                    }
+                    catch { }
+                }
+                ClearGhost();
+                _placingBuildId = null;
+                _editingIndex = -2;
+                SaveShelter();
+                Notification.Show("Posicao ajustada!");
+                return;
+            }
+
+            if (!PlacementPolicy.IsValidSpot(_ghostPos, Position, 150f, _pieces.Count, MaxPieces))
+            {
+                Notification.Show("Local invalido!");
+                return;
+            }
+            var survival = Survival();
+            if (survival == null || !survival.Inventory.Consume(_placingBuildId))
+            {
+                Notification.Show("Sem material!");
+                CancelPlacing();
+                return;
+            }
+            var prop = TryCreateProp(def.PropCandidates, _ghostPos, _ghostRot, true);
+            if (prop == null)
+            {
+                survival.Inventory.Add(_placingBuildId, 1);
+                Notification.Show("Falha ao criar!");
+                CancelPlacing();
+                return;
+            }
+            var placed = new PlacedPiece { BuildId = def.Id, Prop = prop, Pos = _ghostPos, Heading = _ghostRot, Locked = def.IsDoor };
+            _pieces.Add(placed);
+            ApplyCollision(placed);
+            ClearGhost();
+            _placingBuildId = null;
+            SaveShelter();
+            Logger.Info("Placed {0} at {1}.", def.Id, _ghostPos);
+            Notification.Show($"{def.Label} colocada!");
+        }
+
+        public void CancelPlacing()
+        {
+            if (!IsPlacing) return;
+            if (_editingIndex >= 0 && _editingIndex < _pieces.Count)
+            {
+                var piece = _pieces[_editingIndex];
+                piece.Pos = piece.OrigPos;
+                piece.Heading = piece.OrigRot;
+            }
+            ClearGhost();
+            _placingBuildId = null;
+            _editingIndex = -2;
+            Notification.Show("Cancelado");
+        }
+
+        public void PickupPlacing()
+        {
+            if (!IsPlacing) return;
+            if (_editingIndex >= 0 && _editingIndex < _pieces.Count)
+            {
+                var piece = _pieces[_editingIndex];
+                var refund = PickupRefundFor(piece.BuildId);
+                var survival = Survival();
+                if (survival != null)
+                {
+                    foreach (var kv in refund) survival.Inventory.Add(kv.Key, kv.Value);
+                }
+                try { if (piece.Prop != null && piece.Prop.Exists()) piece.Prop.Delete(); } catch { }
+                _pieces.RemoveAt(_editingIndex);
+                SaveShelter();
+                Notification.Show("Recolhido (50%)!");
+            }
+            ClearGhost();
+            _placingBuildId = null;
+            _editingIndex = -2;
+        }
+
+        private Dictionary<string, int> PickupRefundFor(string buildId)
+        {
+            foreach (var recipe in _recipes)
+            {
+                if (recipe.Result.Equals(buildId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return PlacementPolicy.PickupRefund(new Dictionary<string, int>(recipe.Ingredients, StringComparer.OrdinalIgnoreCase));
+                }
+            }
+            return new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { "Scrap", 1 } };
+        }
+
+        private void ApplyCollision(PlacedPiece piece)
+        {
+            if (piece.Prop == null || !piece.Prop.Exists()) return;
+            var def = Buildables.ById(piece.BuildId);
+            bool locked = def != null && def.IsDoor ? piece.Locked : true;
+            try { Function.Call(Hash.SET_ENTITY_COLLISION, piece.Prop, locked, false); } catch { }
+        }
+
+        private void ClearGhost()
+        {
+            try { if (_ghostProp != null && _ghostProp.Exists()) _ghostProp.Delete(); } catch { }
+            _ghostProp = null;
         }
 
         private void SpawnBlip()
@@ -328,6 +638,12 @@ namespace Extinction.Shelter
         private void ClearWorldObjects()
         {
             ClearTentProp();
+            ClearGhost();
+            foreach (var piece in _pieces)
+            {
+                try { if (piece.Prop != null && piece.Prop.Exists()) piece.Prop.Delete(); } catch { }
+                piece.Prop = null;
+            }
             try { if (_shelterBlip != null) { _shelterBlip.Delete(); _shelterBlip = null; } } catch { }
         }
 
@@ -346,6 +662,15 @@ namespace Extinction.Shelter
                 foreach (var kv in _storage)
                 {
                     if (kv.Value > 0) sb.AppendLine(kv.Key + "=" + kv.Value);
+                }
+                for (int i = 0; i < _pieces.Count; i++)
+                {
+                    var piece = _pieces[i];
+                    sb.AppendLine("[Buildable." + i + "]");
+                    sb.AppendLine("Id=" + piece.BuildId);
+                    sb.AppendLine("Heading=" + piece.Heading.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    sb.AppendLine("Locked=" + (piece.Locked ? "true" : "false"));
+                    sb.AppendLine("Pos=" + piece.Pos.X.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + piece.Pos.Y.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + piece.Pos.Z.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
                 Core.SaveFiles.WriteAtomic(_savePath, sb.ToString());
             }
@@ -394,6 +719,23 @@ namespace Extinction.Shelter
                 {
                     if (int.TryParse(kv.Value, out var count) && count > 0) _storage[kv.Key] = Math.Min(999, count);
                 }
+            }
+            foreach (var entry in values)
+            {
+                if (!entry.Key.StartsWith("Buildable.", StringComparison.OrdinalIgnoreCase)) continue;
+                var sec = entry.Value;
+                if (!sec.TryGetValue("Id", out var id) || Buildables.ById(id) == null) continue;
+                if (!sec.TryGetValue("Pos", out var posRaw) || !Zones.ZonePolicy.TryParseCenter(posRaw, out var pos)) continue;
+                float heading = 0f;
+                if (sec.TryGetValue("Heading", out var hRaw)) float.TryParse(hRaw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out heading);
+                bool locked = true;
+                if (sec.TryGetValue("Locked", out var lRaw)) bool.TryParse(lRaw, out locked);
+                var def = Buildables.ById(id);
+                var prop = TryCreateProp(def.PropCandidates, pos, heading, true);
+                if (prop == null) continue;
+                var piece = new PlacedPiece { BuildId = def.Id, Prop = prop, Pos = pos, Heading = heading, Locked = locked };
+                _pieces.Add(piece);
+                ApplyCollision(piece);
             }
             if (HasShelter) Logger.Info("Shelter restored (level {0}, {1} stored).", Level, _storage.Count);
         }

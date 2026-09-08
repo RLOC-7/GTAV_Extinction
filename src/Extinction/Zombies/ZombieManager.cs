@@ -51,6 +51,17 @@ namespace Extinction.Zombies
         private RelationshipGroup _zombieRelationshipGroup;
         private bool _relationshipEstablished;
         private Survivors.SurvivorManager _survivorManager;
+        private Shelter.ShelterManager _shelterManager;
+
+        private bool IsNearBuildable(WorldPosition position)
+        {
+            try
+            {
+                if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                return _shelterManager != null && _shelterManager.IsNearBuildable(position, 30f);
+            }
+            catch { return false; }
+        }
 
         public int ZombieGroupHash => _zombieRelationshipGroup != null ? _zombieRelationshipGroup.Hash : 0;
         private int _nextId;
@@ -248,6 +259,11 @@ namespace Extinction.Zombies
                     break;
                 }
 
+                if (IsNearBuildable(position))
+                {
+                    continue;
+                }
+
                 var typeConfig = PickType();
                 if (typeConfig == null || !StartPending(typeConfig, position, false, -1, nowMs))
                 {
@@ -293,6 +309,11 @@ namespace Extinction.Zombies
                 if (!TryPickSpawn(player, playerPos, out var position))
                 {
                     break;
+                }
+
+                if (IsNearBuildable(position))
+                {
+                    continue;
                 }
 
                 var typeConfig = PickType();
@@ -973,6 +994,11 @@ namespace Extinction.Zombies
             }
 
             if (!TryPickSpawn(player, playerPos, out var position))
+            {
+                return;
+            }
+
+            if (IsNearBuildable(position))
             {
                 return;
             }

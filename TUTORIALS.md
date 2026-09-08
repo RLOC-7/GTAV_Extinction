@@ -212,10 +212,14 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `F7` | Forma uma horda perto do jogador. | `SpawnHordeKey` |
 | `F10` | Remove todos os zumbis do mundo. | `ClearZombiesKey` |
 | `F12` | Emite um barulho forte (tiro) no jogador — atrai zumbis. | `NoiseBurstKey` |
-| `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda: abre o painel do abrigo. Com tenda na mochila e sem abrigo: monta o abrigo. Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
+| `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda: abre o painel do abrigo. Com item de construção na mochila: inicia o posicionamento. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Com tenda na mochila e sem abrigo: monta o abrigo. Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
 | `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |
+| `↑/↓/←/→` seguradas | No modo construção: movem a peça (0.5m normal). | — |
+| `Z` / `X` segurados | No modo construção: giram a peça (45°/s normal). | — |
+| `Shift` segurado | No modo construção: ajuste fino (0.1m / 5°). | — |
+| `Enter` / `E` / `Backspace` | No modo construção: confirma / recolhe (50%) / cancela. | — |
 
 > Os atalhos de ação (F6/F7/F10/F12) mostram o resultado como **notificação na
 > tela** (funciona no Story Mode) e também gravam no log.

@@ -17,6 +17,15 @@ namespace Extinction.Loot
                 case "SCRAP": return "Sucata";
                 case "METAL": return "Metal";
                 case "TENT": return "Tenda";
+                case "BUILD_WALL": return "Parede";
+                case "BUILD_BARRICADE": return "Barricada";
+                case "BUILD_STAIRS": return "Escada";
+                case "BUILD_DOOR": return "Porta";
+                case "BUILD_IRONGATE": return "Portao de ferro";
+                case "BUILD_FENCE": return "Cerca";
+                case "BUILD_IRONGRILLE": return "Grade de ferro";
+                case "BUILD_WEAPONCRATE": return "Caixa de armas";
+                case "BUILD_CAMPFIRE": return "Fogueira";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));

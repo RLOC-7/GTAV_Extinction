@@ -193,7 +193,7 @@ namespace Extinction.Debug
 
             if (e.KeyCode == LootKey)
             {
-                TryLootNearby();
+                TryLootNearby(e.Shift);
                 return;
             }
 
@@ -205,6 +205,16 @@ namespace Extinction.Debug
 
         private bool HandleInventoryKey(Keys key)
         {
+            Shelter.ShelterManager shelterManager = null;
+            try { shelterManager = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
+            if (shelterManager != null && shelterManager.IsPlacing)
+            {
+                if (key == Keys.Enter) { shelterManager.ConfirmPlacing(); return true; }
+                if (key == Keys.Back) { shelterManager.CancelPlacing(); return true; }
+                if (key == LootKey) { shelterManager.PickupPlacing(); return true; }
+                return false;
+            }
+
             Shelter.ShelterHud shelter = null;
             try { shelter = _context.Services.Resolve<Shelter.ShelterHud>(); } catch { }
             if (shelter != null && shelter.IsOpen)
@@ -249,7 +259,7 @@ namespace Extinction.Debug
             return false;
         }
 
-        private void TryLootNearby()
+        private void TryLootNearby(bool shift)
         {
             try
             {
@@ -257,7 +267,7 @@ namespace Extinction.Debug
                 if (survivorManager != null && survivorManager.TryRecruit()) return;
                 if (survivorManager != null && survivorManager.TryShop()) return;
                 var shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
-                if (shelterManager != null && shelterManager.TryShelterInteract()) return;
+                if (shelterManager != null && shelterManager.TryShelterInteract(shift)) return;
             }
             catch (Exception ex)
             {
