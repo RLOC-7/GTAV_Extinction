@@ -131,6 +131,12 @@ namespace Extinction.World
             if (zombies == null) return;
             var pos = RingPoint(playerPos, 60f, 120f);
             if (pos == null) return;
+            try
+            {
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                if (shelter != null && shelter.IsProtected(pos.Value)) return;
+            }
+            catch { }
             int headroom = zombies.MaxGlobal - zombies.ZombieCount - zombies.QueuedSpawnCount;
             if (headroom <= 0) return;
             int count = Math.Min(6 + _rng.Next(5), headroom);

@@ -205,6 +205,17 @@ namespace Extinction.Debug
 
         private bool HandleInventoryKey(Keys key)
         {
+            Shelter.ShelterHud shelter = null;
+            try { shelter = _context.Services.Resolve<Shelter.ShelterHud>(); } catch { }
+            if (shelter != null && shelter.IsOpen)
+            {
+                if (key == InventoryCloseKey || key == InventoryKey) { shelter.Close(); return true; }
+                if (key == Keys.Up) { shelter.MoveCursor(-1); return true; }
+                if (key == Keys.Down) { shelter.MoveCursor(1); return true; }
+                if (key == Keys.Enter) { shelter.Select(); return true; }
+                return false;
+            }
+
             Loot.InventoryHud hud = null;
             try { hud = _context.Services.Resolve<Loot.InventoryHud>(); } catch { }
             if (hud == null) return false;
@@ -245,6 +256,8 @@ namespace Extinction.Debug
                 var survivorManager = _context.Services.Resolve<Survivors.SurvivorManager>();
                 if (survivorManager != null && survivorManager.TryRecruit()) return;
                 if (survivorManager != null && survivorManager.TryShop()) return;
+                var shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                if (shelterManager != null && shelterManager.TryShelterInteract()) return;
             }
             catch (Exception ex)
             {
@@ -405,6 +418,12 @@ namespace Extinction.Debug
 
                 case "morphine":
                     SurviveMorphine();
+                    return true;
+
+                case "medkit":
+                    if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return true; }
+                    if (_survivalManager.UseMedkit()) Notify("Kit medico (HP full)");
+                    else { _context.Logger.Info("Medkit: none available."); Notify("Sem kit medico"); }
                     return true;
 
                 case "inv":

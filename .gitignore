@@ -22,6 +22,7 @@ config/*.ini.copy
 # Local survival save (per-player progress, never commit)
 config/extinction_save.ini
 config/extinction_followers.ini
+config/extinction_shelter.ini
 
 # IDE
 .idea/

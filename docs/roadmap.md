@@ -192,8 +192,12 @@ Zones, safe areas, dangerous areas, dynamic density, world events.
 - [x] Follow/guard/combate + `E` recruta/dispensa (até 8), fogem com HP baixo, trader abre loja.
 - [x] Ouro nas tabelas corpo/veículo; loja `[Trader]` em ouro (consumíveis + balas); evento `rescue` (recompensa ouro); seguidores persistem em `extinction_followers.ini`.
 
-## Phase 7 — Shelter
-Shelter, storage, upgrades, crafting, defenses.
+## Phase 7 — Shelter (done)
+
+- [x] Materials: `Cloth/Scrap/Metal` em loot + trader; `Medkit` (full HP + limpa bleed) via `I`/`medkit`, loot hospital, trader.
+- [x] Recipes: `Recipe`/`CraftingPolicy` puros + `[Recipe.*]` (Bandage/Antibiotic/CannedFood/WaterBottle/Medkit/Ammo9mm/Tent; Morphine e ouro sem receita) + `CraftingPolicyTests`.
+- [x] Tent shelter: item `Tent` (militar raro + craft), `E` posiciona (consome, blip, `extinction_shelter.ini` versionado/atômico); painel (dormir cura total sem relógio, baú com caps por nível, bancada, upgrade 1-4 Fortified, recolher); surtos respeitam proteção (`25m × nível`).
+- [x] Save fixes: `saveVersion` + escrita atômica nos 3 saves; Phase 6 gaps (model case, facção no load, cap-antes-débito, saque-só-se-deu-item).
 
 ## Phase 8 — Progression
 XP, skills, progression, difficulty, achievements.

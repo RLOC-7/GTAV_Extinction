@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using Extinction.Core;
+using Extinction.Loot;
+using Extinction.Survival;
+using GTA;
+using GTA.UI;
+
+namespace Extinction.Shelter
+{
+    public sealed class ShelterHud : IGameSystem, IFrequencyTickable
+    {
+        private enum PanelMode
+        {
+            Main = 0,
+            Chest = 1,
+            Workbench = 2
+        }
+
+        private readonly GameContext _context;
+        private ShelterManager _shelterManager;
+        private SurvivalManager _survivalManager;
+        private PanelMode _mode = PanelMode.Main;
+        private int _cursor;
+        private readonly List<ChestRow> _chestRows = new List<ChestRow>();
+
+        public ShelterHud(GameContext context) { _context = context; }
+
+        public TickFrequency TickFrequency => TickFrequency.EveryFrame;
+
+        public bool IsOpen { get; private set; }
+
+        private Logger Logger => _context.Logger;
+
+        public void Initialize()
+        {
+            Logger.Info("Shelter HUD initialized.");
+        }
+
+        public void Open()
+        {
+            IsOpen = true;
+            _mode = PanelMode.Main;
+            _cursor = 0;
+        }
+
+        public void Close()
+        {
+            IsOpen = false;
+        }
+
+        public void MoveCursor(int delta)
+        {
+            if (!IsOpen) return;
+            int count = RowCount();
+            if (count <= 0) return;
+            _cursor = Math.Max(0, Math.Min(count - 1, _cursor + delta));
+        }
+
+        public void Select()
+        {
+            if (!IsOpen) return;
+            var shelter = Shelter();
+            if (shelter == null || !shelter.HasShelter) { Close(); return; }
+            if (_mode == PanelMode.Main)
+            {
+                switch (_cursor)
+                {
+                    case 0: shelter.Sleep(); break;
+                    case 1: _mode = PanelMode.Chest; _cursor = 0; break;
+                    case 2: _mode = PanelMode.Workbench; _cursor = 0; break;
+                    case 3: shelter.Upgrade(); break;
+                    case 4: if (shelter.PickupTent()) Close(); break;
+                }
+                return;
+            }
+            if (_mode == PanelMode.Chest)
+            {
+                RefreshChest();
+                if (_cursor < 0 || _cursor >= _chestRows.Count) return;
+                var row = _chestRows[_cursor];
+                if (row.FromStorage) shelter.Withdraw(row.Id);
+                else shelter.Deposit(row.Id);
+                return;
+            }
+            if (_mode == PanelMode.Workbench)
+            {
+                if (_cursor < 0 || _cursor >= shelter.Recipes.Count) return;
+                shelter.Craft(shelter.Recipes[_cursor].Name);
+            }
+        }
+
+        public void Tick()
+        {
+            if (!IsOpen) return;
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
+            try { if (player.IsInVehicle()) { Close(); return; } } catch { }
+            Draw();
+        }
+
+        private int RowCount()
+        {
+            var shelter = Shelter();
+            if (shelter == null) return 0;
+            if (_mode == PanelMode.Main) return 5;
+            if (_mode == PanelMode.Chest) { RefreshChest(); return Math.Max(1, _chestRows.Count); }
+            return Math.Max(1, shelter.Recipes.Count);
+        }
+
+        private void RefreshChest()
+        {
+            _chestRows.Clear();
+            var shelter = Shelter();
+            var survival = Survival();
+            if (shelter == null || survival == null) return;
+            var inv = new List<KeyValuePair<string, int>>(survival.Inventory.Counts);
+            inv.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
+            foreach (var kv in inv) _chestRows.Add(new ChestRow { Id = kv.Key, Count = kv.Value, FromStorage = false });
+            var stored = new List<KeyValuePair<string, int>>(shelter.Storage);
+            stored.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
+            foreach (var kv in stored) _chestRows.Add(new ChestRow { Id = kv.Key, Count = kv.Value, FromStorage = true });
+            if (_cursor >= _chestRows.Count) _cursor = Math.Max(0, _chestRows.Count - 1);
+        }
+
+        private void Draw()
+        {
+            var shelter = Shelter();
+            if (shelter == null || !shelter.HasShelter) { Close(); return; }
+            float x = 1000f;
+            float y = 180f;
+            float w = 260f;
+            float lineH = 24f;
+            int rows = RowCount();
+            float h = lineH * (rows + 3) + 12f;
+
+            try
+            {
+                var bg = new ContainerElement(new PointF(x, y), new SizeF(w, h), Color.FromArgb(150, 0, 0, 0));
+                bg.Draw();
+            }
+            catch { }
+
+            string title = _mode == PanelMode.Main ? $"ABRIGO nv.{shelter.Level} (I fecha)"
+                : _mode == PanelMode.Chest ? "BAU (Enter transfere)" : "BANCADA (Enter fabrica)";
+            DrawLine(title, x + w / 2f, y + 8f, 0.28f, Color.FromArgb(255, 240, 240, 240));
+            DrawLine("Voltar: Backspace", x + w / 2f, y + 8f + lineH, 0.2f, Color.FromArgb(255, 180, 180, 180));
+
+            if (_mode == PanelMode.Main)
+            {
+                string[] options = { "Dormir (cura total)", "Bau", "Bancada", shelter.Level >= shelter.MaxLevel ? "Nivel maximo" : "Melhorar abrigo", "Recolher tenda" };
+                for (int i = 0; i < options.Length; i++)
+                {
+                    bool selected = i == _cursor;
+                    DrawLine((selected ? "> " : "  ") + options[i], x + 12f, y + 8f + lineH * (i + 2), 0.26f,
+                        selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240), Alignment.Left);
+                }
+                return;
+            }
+
+            if (_mode == PanelMode.Chest)
+            {
+                if (_chestRows.Count == 0)
+                {
+                    DrawLine("Vazio", x + w / 2f, y + 8f + lineH * 2, 0.24f, Color.FromArgb(255, 180, 180, 180));
+                    return;
+                }
+                for (int i = 0; i < _chestRows.Count; i++)
+                {
+                    var row = _chestRows[i];
+                    bool selected = i == _cursor;
+                    string line = (selected ? "> " : "  ") + (row.FromStorage ? "[bau] " : "[tu] ")
+                        + InventoryLabels.DisplayName(row.Id) + " x" + row.Count;
+                    DrawLine(line, x + 12f, y + 8f + lineH * (i + 2), 0.24f,
+                        selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240), Alignment.Left);
+                }
+                return;
+            }
+
+            var survival = Survival();
+            for (int i = 0; i < shelter.Recipes.Count; i++)
+            {
+                var recipe = shelter.Recipes[i];
+                bool selected = i == _cursor;
+                bool can = survival != null && CraftingPolicy.CanCraft(survival.Inventory.Counts, recipe);
+                string line = (selected ? "> " : "  ") + recipe.Name + " (" + CostLabel(recipe) + ")";
+                var color = selected ? Color.FromArgb(255, 255, 220, 100)
+                    : can ? Color.FromArgb(255, 240, 240, 240) : Color.FromArgb(255, 140, 140, 140);
+                DrawLine(line, x + 12f, y + 8f + lineH * (i + 2), 0.24f, color, Alignment.Left);
+            }
+        }
+
+        private static string CostLabel(Recipe recipe)
+        {
+            var parts = new List<string>();
+            foreach (var kv in recipe.Ingredients) parts.Add(kv.Value + " " + InventoryLabels.DisplayName(kv.Key));
+            return string.Join(" + ", parts);
+        }
+
+        private static void DrawLine(string text, float x, float topY, float textScale, Color color, Alignment align = Alignment.Center)
+        {
+            try
+            {
+                var txt = new TextElement(text, new PointF(x, topY), textScale, color, GTA.UI.Font.ChaletLondon, align, false, true);
+                txt.Draw();
+            }
+            catch { }
+        }
+
+        private ShelterManager Shelter()
+        {
+            try
+            {
+                if (_shelterManager == null) _shelterManager = _context.Services.Resolve<ShelterManager>();
+                return _shelterManager;
+            }
+            catch { return null; }
+        }
+
+        private SurvivalManager Survival()
+        {
+            try
+            {
+                if (_survivalManager == null) _survivalManager = _context.Services.Resolve<SurvivalManager>();
+                return _survivalManager;
+            }
+            catch { return null; }
+        }
+
+        private sealed class ChestRow
+        {
+            public string Id;
+            public int Count;
+            public bool FromStorage;
+        }
+
+        public void Shutdown() { }
+    }
+}

@@ -164,6 +164,7 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 | `/extinction bandage` | Usa 1 bandagem: remove até 2 stacks de sangramento. |
 | `/extinction antibiotic` | Usa 1 antibiótico: regride 1 estágio da infecção. |
 | `/extinction morphine` | Usa 1 morfina: recupera 30% do HP (só se ferido). |
+| `/extinction medkit` | Usa 1 kit médico: HP cheio + limpa sangramento. |
 | `/extinction inv` | Mostra o inventário (comida, água, remédios, balas). |
 | `/extinction event [supplydrop\|outbreak\|convoy\|helicopter\|looters\|rescue]` | Força um evento de mundo (também ocorrem sozinhos por chance/cooldown em `[Events]`). |
 | `/extinction survivors` | Mostra sobreviventes ativos e seguidores. |
@@ -211,7 +212,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `F7` | Forma uma horda perto do jogador. | `SpawnHordeKey` |
 | `F10` | Remove todos os zumbis do mundo. | `ClearZombiesKey` |
 | `F12` | Emite um barulho forte (tiro) no jogador — atrai zumbis. | `NoiseBurstKey` |
-| `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
+| `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda: abre o painel do abrigo. Com tenda na mochila e sem abrigo: monta o abrigo. Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
 | `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |

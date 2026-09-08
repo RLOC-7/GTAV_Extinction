@@ -205,6 +205,14 @@ namespace Extinction
                 _context.RegisterSystem(eventManager);
                 _context.Services.Register(eventManager);
 
+                var shelterManager = new Shelter.ShelterManager(_context);
+                _context.RegisterSystem(shelterManager);
+                _context.Services.Register(shelterManager);
+
+                var shelterHud = new Shelter.ShelterHud(_context);
+                _context.RegisterSystem(shelterHud);
+                _context.Services.Register(shelterHud);
+
                 _context.Initialize();
 
                 _initialized = true;
