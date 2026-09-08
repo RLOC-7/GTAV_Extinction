@@ -76,6 +76,35 @@ namespace Extinction.Survival
             public float IconY;
         }
 
+        public static float IconOnlyRightStartX(float scale, float offsetX)
+        {
+            float iconSize = 32f * scale;
+            float gap = 6f * scale;
+            float totalW = 5 * iconSize + 4 * gap;
+            return 1280f - totalW - 20f * scale + offsetX;
+        }
+
+        public static BarGeometry BadgeLayout(int slot, float scale, float offsetX, float offsetY, string layout)
+        {
+            float iconSize = 32f * scale;
+            float gap = 6f * scale;
+            float badgeSize = 20f * scale;
+            float y = 720f - 48f * scale - iconSize - gap + offsetY;
+            float x = IconOnlyRightStartX(scale, offsetX) + slot * (badgeSize + 4f * scale);
+
+            return new BarGeometry
+            {
+                X = x,
+                Y = y,
+                Width = badgeSize,
+                Height = badgeSize,
+                IconX = x + badgeSize / 2f,
+                IconY = y + badgeSize / 2f,
+                LabelX = x + badgeSize / 2f,
+                LabelY = y + badgeSize - 2f * scale
+            };
+        }
+
         public static BarGeometry HudLayout(int index, float scale, float offsetX, float offsetY, string layout)
         {
             if (layout == "IconOnlyRight")
@@ -83,7 +112,7 @@ namespace Extinction.Survival
                 // Horizontal row in bottom-right corner, icons only
                 float iconSize = 32f * scale;
                 float gap = 6f * scale;
-                float totalW = 7 * iconSize + 6 * gap;
+                float totalW = 5 * iconSize + 4 * gap;
                 float startX = 1280f - totalW - 20f * scale + offsetX;
                 float y = 720f - 48f * scale + offsetY; // Moved up 8px for text margin
                 float x = startX + index * (iconSize + gap);
@@ -129,7 +158,7 @@ namespace Extinction.Survival
                 float barH = 12f * scale;
                 float gap = 8f * scale;
                 float y = 672f + offsetY;
-                float totalW = 7 * barW + 6 * gap;
+                float totalW = 5 * barW + 4 * gap;
                 float startX = (1280f - totalW) / 2f + offsetX;
                 float x = startX + index * (barW + gap);
 

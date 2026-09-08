@@ -89,7 +89,7 @@ namespace Extinction.Tests
         {
             var g0 = HudPolicy.HudLayout(0, 1f, 0, 0, "HorizontalCenter");
             var g3 = HudPolicy.HudLayout(3, 1f, 0, 0, "HorizontalCenter");
-            float totalW = 7 * 120f + 6 * 8f;
+            float totalW = 5 * 120f + 4 * 8f;
             float startX = (1280f - totalW) / 2f;
             Assert.Equal(startX, g0.X, 3);
             Assert.Equal(startX + 3 * (120f + 8f), g3.X, 3);
@@ -141,6 +141,18 @@ namespace Extinction.Tests
             float expected = 3 * (32f + 6f);
             float actual = g3.X - g0.X;
             Assert.Equal(expected, actual, 1); // Use 1 decimal precision for float comparison
+        }
+
+        [Fact]
+        public void BadgeLayoutStacksAboveHpColumn()
+        {
+            var b0 = HudPolicy.BadgeLayout(0, 1f, 0, 0, "IconOnlyRight");
+            var b1 = HudPolicy.BadgeLayout(1, 1f, 0, 0, "IconOnlyRight");
+            var hp = HudPolicy.HudLayout(0, 1f, 0, 0, "IconOnlyRight");
+            Assert.Equal(20f, b0.Width, 3);
+            Assert.Equal(hp.X, b0.X, 3);
+            Assert.True(b1.X > b0.X);
+            Assert.True(b0.Y + b0.Height <= hp.Y);
         }
 
         [Fact]

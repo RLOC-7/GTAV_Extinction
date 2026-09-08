@@ -162,7 +162,7 @@ public void Tick()
             InfectionStage infectionStage = stats != null ? stats.InfectionStage : InfectionStage.None;
 
             long nowMs = Environment.TickCount;
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < 5; i++)
             {
                 var g = HudPolicy.HudLayout(i, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
                 switch (i)
@@ -181,29 +181,31 @@ public void Tick()
                             thirst <= 0, "DEHYDRATED", HudPolicy.BarColor(thirst / 100.0));
                         break;
                     case 3:
-                        DrawBar("FATIGUE", HudPolicy.StaminaFraction(fatigue), 100 - fatigue, g, nowMs,
-                            HudPolicy.IsStaminaCritical(fatigue), "EXHAUSTED", HudPolicy.BarColor(HudPolicy.StaminaFraction(fatigue)));
-                        break;
-                    case 4:
-                        if (bleedStacks > 0)
-                        {
-                            DrawStatusBadge(_bleedIconPath, _bleedIconLoaded, 0.1, bleedStacks + "x", g, nowMs,
-                                bleedStacks >= 3, Color.FromArgb(255, 220, 50, 50));
-                        }
-                        break;
-                    case 5:
-                        if (infectionStage != InfectionStage.None)
-                        {
-                            double stageFraction = PlayerInfectionPolicy.StageFraction(infectionStage);
-                            DrawStatusBadge(_infectionIconPath, _infectionIconLoaded, stageFraction,
-                                infectionStage.ToString().ToUpperInvariant(), g, nowMs,
-                                infectionStage == InfectionStage.Critical, Color.FromArgb(255, HudPolicy.IconTint(stageFraction)));
-                        }
-                        break;
-                    case 6:
                         DrawBar("BLOOD", blood / 100.0, blood, g, nowMs,
                             bleedStacks > 0, "BLEEDING", HudPolicy.BarColor(blood / 100.0));
                         break;
+                    case 4:
+                        DrawBar("FATIGUE", HudPolicy.StaminaFraction(fatigue), 100 - fatigue, g, nowMs,
+                            HudPolicy.IsStaminaCritical(fatigue), "EXHAUSTED", HudPolicy.BarColor(HudPolicy.StaminaFraction(fatigue)));
+                        break;
+                }
+            }
+
+            if (_config.Layout == "IconOnlyRight")
+            {
+                if (bleedStacks > 0)
+                {
+                    var gb = HudPolicy.BadgeLayout(0, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
+                    DrawStatusBadge(_bleedIconPath, _bleedIconLoaded, 0.1, bleedStacks + "x", gb, nowMs,
+                        bleedStacks >= 3, Color.FromArgb(255, 220, 50, 50));
+                }
+                if (infectionStage != InfectionStage.None)
+                {
+                    double stageFraction = PlayerInfectionPolicy.StageFraction(infectionStage);
+                    var gi = HudPolicy.BadgeLayout(1, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
+                    DrawStatusBadge(_infectionIconPath, _infectionIconLoaded, stageFraction,
+                        infectionStage.ToString().ToUpperInvariant(), gi, nowMs,
+                        infectionStage == InfectionStage.Critical, Color.FromArgb(255, HudPolicy.IconTint(stageFraction)));
                 }
             }
         }
