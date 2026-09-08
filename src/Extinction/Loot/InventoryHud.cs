@@ -74,6 +74,7 @@ namespace Extinction.Loot
                 case "BANDAGE": survival.UseBandage(nowMs); break;
                 case "ANTIBIOTIC": survival.UseAntibiotic(nowMs); break;
                 case "MORPHINE": survival.UseMorphine(); break;
+                case "MEDKIT": survival.UseMedkit(); break;
             }
             Refresh();
             _view.Clamp(_items.Count);

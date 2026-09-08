@@ -331,6 +331,22 @@ namespace Extinction.Survival
             return true;
         }
 
+        public bool UseMedkit()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            if (!_inventory.Consume("Medkit")) return false;
+            try
+            {
+                player.Health = player.MaxHealth;
+                BleedPolicy.ExpireStacks(_stats.BleedExpiries, (long)System.Environment.TickCount);
+                _stats.BleedExpiries.Clear();
+            }
+            catch { }
+            Logger.Info("Medkit used (full heal, bleeding cleared).");
+            return true;
+        }
+
         public void CureAll()
         {
             _stats.ClearAfflictions();

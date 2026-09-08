@@ -12,6 +12,11 @@ namespace Extinction.Loot
                 case "CANNEDFOOD": return "Comida enlatada";
                 case "WATERBOTTLE": return "Agua";
                 case "MORPHINE": return "Morfina";
+                case "MEDKIT": return "Kit medico";
+                case "CLOTH": return "Tecido";
+                case "SCRAP": return "Sucata";
+                case "METAL": return "Metal";
+                case "TENT": return "Tenda";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));
@@ -30,6 +35,7 @@ namespace Extinction.Loot
                 case "CANNEDFOOD":
                 case "WATERBOTTLE":
                 case "MORPHINE":
+                case "MEDKIT":
                     return true;
                 default:
                     return false;
