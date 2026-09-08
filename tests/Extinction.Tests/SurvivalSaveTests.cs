@@ -12,7 +12,7 @@ namespace Extinction.Tests
             var stats = new SurvivalStats { Hunger = 82.5, Thirst = 64, Fatigue = 12, IsImmune = true, InfectionStage = InfectionStage.Symptomatic };
             stats.BleedExpiries.AddRange(new[] { 1000L, 2000L });
             var items = new Dictionary<string, int> { { "Bandage", 3 }, { "AMMO:WEAPON_PISTOL", 120 } };
-            string text = SurvivalSave.Serialize(stats, items);
+            string text = SurvivalSave.Serialize(stats, items, 50);
 
             var data = new SurvivalSaveData();
             Assert.True(SurvivalSave.TryParse(text, data));
@@ -24,6 +24,7 @@ namespace Extinction.Tests
             Assert.True(data.IsImmune);
             Assert.Equal(3, data.Items["Bandage"]);
             Assert.Equal(120, data.Items["AMMO:WEAPON_PISTOL"]);
+            Assert.Equal(50, data.BackpackBonus);
         }
 
         [Fact]

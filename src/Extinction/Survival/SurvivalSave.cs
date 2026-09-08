@@ -13,12 +13,13 @@ namespace Extinction.Survival
         public int BleedStacks;
         public InfectionStage InfectionStage = InfectionStage.None;
         public bool IsImmune;
+        public int BackpackBonus;
         public Dictionary<string, int> Items = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     }
 
     public static class SurvivalSave
     {
-        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items)
+        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items, int backpackBonus = 0)
         {
             var sb = new StringBuilder();
             sb.AppendLine("SaveVersion=" + Core.SaveFiles.SaveVersion);
@@ -29,6 +30,7 @@ namespace Extinction.Survival
             sb.AppendLine("BleedStacks=" + Math.Max(0, stats.BleedStacks));
             sb.AppendLine("InfectionStage=" + stats.InfectionStage);
             sb.AppendLine("IsImmune=" + (stats.IsImmune ? "true" : "false"));
+            sb.AppendLine("BackpackBonus=" + Math.Max(0, Math.Min(200, backpackBonus)));
             sb.AppendLine("[Inventory]");
             if (items != null)
             {
@@ -75,6 +77,12 @@ namespace Extinction.Survival
                         && bool.TryParse(value, out var immune))
                     {
                         data.IsImmune = immune;
+                        recognized = true;
+                    }
+                    else if (key.Equals("BackpackBonus", StringComparison.OrdinalIgnoreCase)
+                        && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var bonus))
+                    {
+                        data.BackpackBonus = Math.Max(0, Math.Min(200, bonus));
                         recognized = true;
                     }
                 }

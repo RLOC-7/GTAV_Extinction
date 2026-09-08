@@ -246,6 +246,7 @@ namespace Extinction.Debug
                 if (key == Keys.Enter) { shop.BuySelected(); return true; }
                 return false;
             }
+            if (key == Keys.C) { hud.ToggleCraft(); return true; }
             if (key == InventoryCloseKey)
             {
                 hud.Close();

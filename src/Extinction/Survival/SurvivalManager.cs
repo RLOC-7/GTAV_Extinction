@@ -75,7 +75,8 @@ namespace Extinction.Survival
                 InitialAntibiotics = cfg.GetInt("Survival", "InitialAntibiotics", 0)
             };
 
-            _inventory.MaxPerItem = cfg.GetInt("Loot", "MaxPerItem", 99);
+            _baseMaxPerItem = cfg.GetInt("Loot", "MaxPerItem", 99);
+            _inventory.MaxPerItem = _baseMaxPerItem + _backpackBonus;
             _inventory.Add("Bandage", _config.InitialBandages);
             _inventory.Add("Antibiotic", _config.InitialAntibiotics);
 
@@ -331,6 +332,30 @@ namespace Extinction.Survival
             return true;
         }
 
+        private int _baseMaxPerItem = 99;
+        private int _backpackBonus;
+
+        public int BackpackBonus => _backpackBonus;
+
+        public bool UseBackpack()
+        {
+            if (_backpackBonus >= 200) return false;
+            if (!_inventory.Consume("Backpack")) return false;
+            _backpackBonus += 50;
+            _inventory.MaxPerItem = _baseMaxPerItem + _backpackBonus;
+            Logger.Info("Backpack used (cap={0}).", _inventory.MaxPerItem);
+            return true;
+        }
+
+        public bool TryDrinkDirty()
+        {
+            if (!_inventory.Consume("DirtyWater")) return false;
+            RestoreThirst(30);
+            ApplyBiteWithRolls(1.0, _rng.NextDouble() < 0.15 ? 0.0 : 1.0, 1.0, (long)System.Environment.TickCount);
+            Logger.Info("Drank dirty water.");
+            return true;
+        }
+
         public bool UseMedkit()
         {
             var player = GamePlayer.TryGetPed();
@@ -347,6 +372,27 @@ namespace Extinction.Survival
             return true;
         }
 
+        public bool ApplySuppressor()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            if (_inventory.Get("Suppressor") <= 0) return false;
+            try
+            {
+                var arg = new OutputArgument();
+                Function.Call(Hash.GET_CURRENT_PED_WEAPON, player, arg, true);
+                uint current = arg.GetResult<uint>();
+                string weaponName = Enum.GetName(typeof(WeaponHash), current);
+                if (!WeaponSuppressorPolicy.TryGetComponent(weaponName, out var component)) return false;
+                Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, player, current, component);
+                if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON_COMPONENT, player, current, component)) return false;
+                _inventory.Consume("Suppressor");
+            }
+            catch { return false; }
+            Logger.Info("Suppressor attached.");
+            return true;
+        }
+
         public void CureAll()
         {
             _stats.ClearAfflictions();
@@ -356,7 +402,7 @@ namespace Extinction.Survival
         private string VitalsSnapshot()
         {
             return Math.Round(_stats.Hunger, 1) + "|" + Math.Round(_stats.Thirst, 1) + "|" + Math.Round(_stats.Fatigue, 1)
-                + "|" + _stats.BleedStacks + "|" + _stats.InfectionStage + "|" + _stats.IsImmune;
+                + "|" + _stats.BleedStacks + "|" + _stats.InfectionStage + "|" + _stats.IsImmune + "|" + _backpackBonus;
         }
 
         private void MarkSaved(long nowMs)
@@ -379,7 +425,7 @@ namespace Extinction.Survival
             if (string.IsNullOrEmpty(_savePath)) return;
             try
             {
-                Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(_stats, _inventory.Counts));
+                Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(_stats, _inventory.Counts, _backpackBonus));
                 MarkSaved(nowMs);
             }
             catch (Exception ex) { Logger.Debug("Save failed: {0}", ex.Message); }
@@ -402,6 +448,8 @@ namespace Extinction.Survival
             _stats.Thirst = SurvivalStats.Clamp01(data.Thirst);
             _stats.Fatigue = SurvivalStats.Clamp01(data.Fatigue);
             _stats.IsImmune = data.IsImmune;
+            _backpackBonus = Math.Max(0, Math.Min(200, data.BackpackBonus));
+            _inventory.MaxPerItem = _baseMaxPerItem + _backpackBonus;
             _stats.BleedExpiries.Clear();
             for (int i = 0; i < Math.Min(99, data.BleedStacks); i++)
                 _stats.BleedExpiries.Add(nowMs + _config.BleedDurationMs);

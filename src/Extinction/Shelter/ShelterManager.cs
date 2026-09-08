@@ -356,9 +356,10 @@ namespace Extinction.Shelter
                 if (string.IsNullOrEmpty(result)) continue;
                 int count = Math.Max(1, cfg.GetInt(section, "Count", 1));
                 var recipe = new Recipe(name, result, count);
+                recipe.Basic = cfg.GetBool(section, "Basic", false);
                 foreach (var key in cfg.GetKeys(section))
                 {
-                    if (key.Equals("Result", StringComparison.OrdinalIgnoreCase) || key.Equals("Count", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (key.Equals("Result", StringComparison.OrdinalIgnoreCase) || key.Equals("Count", StringComparison.OrdinalIgnoreCase) || key.Equals("Basic", StringComparison.OrdinalIgnoreCase)) continue;
                     int qty = cfg.GetInt(section, key, 0);
                     if (qty > 0) recipe.Ingredients[key] = qty;
                 }

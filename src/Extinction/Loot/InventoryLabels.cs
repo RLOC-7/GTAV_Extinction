@@ -13,6 +13,11 @@ namespace Extinction.Loot
                 case "WATERBOTTLE": return "Agua";
                 case "MORPHINE": return "Morfina";
                 case "MEDKIT": return "Kit medico";
+                case "SUPPRESSOR": return "Silenciador";
+                case "BACKPACK": return "Mochila";
+                case "DIRTYWATER": return "Agua suja";
+                case "CHLORINE": return "Cloro";
+                case "GOLD": return "Ouro";
                 case "CLOTH": return "Tecido";
                 case "SCRAP": return "Sucata";
                 case "METAL": return "Metal";
@@ -26,6 +31,8 @@ namespace Extinction.Loot
                 case "BUILD_IRONGRILLE": return "Grade de ferro";
                 case "BUILD_WEAPONCRATE": return "Caixa de armas";
                 case "BUILD_CAMPFIRE": return "Fogueira";
+                case "BUILD_WOODENBARRICADE": return "Barricada de madeira";
+                case "BUILD_WOODENDOOR": return "Porta de madeira";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));
@@ -45,6 +52,9 @@ namespace Extinction.Loot
                 case "WATERBOTTLE":
                 case "MORPHINE":
                 case "MEDKIT":
+                case "SUPPRESSOR":
+                case "BACKPACK":
+                case "DIRTYWATER":
                     return true;
                 default:
                     return false;

@@ -13,9 +13,9 @@ namespace Extinction.Tests
         }
 
         [Fact]
-        public void CatalogHasNinePieces()
+        public void CatalogHasElevenPieces()
         {
-            Assert.Equal(9, Buildables.All.Length);
+            Assert.Equal(11, Buildables.All.Length);
             Assert.NotNull(Buildables.ById("BUILD_WALL"));
             Assert.NotNull(Buildables.ById("build_door"));
             Assert.Null(Buildables.ById("BUILD_NOPE"));

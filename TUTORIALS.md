@@ -216,6 +216,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
 | `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |
+| `C` (mochila aberta) | Alterna para a aba Fabricar (receitas básicas: Bandage, comida, água, purificar). | — |
 | `↑/↓/←/→` seguradas | No modo construção: movem a peça (0.5m normal). | — |
 | `Z` / `X` segurados | No modo construção: giram a peça (45°/s normal). | — |
 | `Shift` segurado | No modo construção: ajuste fino (0.1m / 5°). | — |

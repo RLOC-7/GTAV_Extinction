@@ -11,6 +11,8 @@ namespace Extinction.Loot
 
         public int Count { get; }
 
+        public bool Basic { get; set; }
+
         public Dictionary<string, int> Ingredients { get; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         public Recipe(string name, string result, int count)

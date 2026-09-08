@@ -13,7 +13,18 @@ namespace Extinction.Loot
         private readonly GameContext _context;
         private SurvivalManager _survivalManager;
         private readonly InventoryView _view = new InventoryView();
+        private readonly InventoryView _craftView = new InventoryView();
         private List<KeyValuePair<string, int>> _items = new List<KeyValuePair<string, int>>();
+        private List<Recipe> _basicRecipes = new List<Recipe>();
+
+        public bool CraftMode { get; private set; }
+
+        public void ToggleCraft()
+        {
+            if (!IsOpen) return;
+            CraftMode = !CraftMode;
+            _craftView.Reset();
+        }
 
         public InventoryHud(GameContext context) { _context = context; }
 
@@ -27,30 +38,33 @@ namespace Extinction.Loot
         {
             var cfg = _context.Configuration;
             _view.PageSize = Math.Max(2, Math.Min(12, cfg.GetInt("Loot", "InventoryPageSize", 6)));
+            _craftView.PageSize = _view.PageSize;
             Logger.Info("Inventory HUD initialized (pageSize={0}).", _view.PageSize);
         }
 
         public void Toggle()
         {
             IsOpen = !IsOpen;
-            if (IsOpen) { _view.Reset(); Refresh(); }
+            if (IsOpen) { _view.Reset(); CraftMode = false; Refresh(); }
         }
 
         public void Close()
         {
             IsOpen = false;
+            CraftMode = false;
         }
 
         public void MoveCursor(int delta)
         {
             if (!IsOpen) return;
             Refresh();
-            _view.MoveCursor(delta, _items.Count);
+            if (CraftMode) _craftView.MoveCursor(delta, _basicRecipes.Count);
+            else _view.MoveCursor(delta, _items.Count);
         }
 
         public void ChangePage(int delta)
         {
-            if (!IsOpen) return;
+            if (!IsOpen || CraftMode) return;
             Refresh();
             if (delta > 0) _view.NextPage(_items.Count);
             else _view.PrevPage(_items.Count);
@@ -60,6 +74,15 @@ namespace Extinction.Loot
         {
             if (!IsOpen) return;
             Refresh();
+            if (CraftMode)
+            {
+                int craftIndex = _craftView.SelectedIndex(_basicRecipes.Count);
+                if (craftIndex < 0) return;
+                Shelter.ShelterManager shelter = null;
+                try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
+                if (shelter != null && shelter.Craft(_basicRecipes[craftIndex].Name)) Refresh();
+                return;
+            }
             int index = _view.SelectedIndex(_items.Count);
             if (index < 0) return;
             string id = _items[index].Key;
@@ -75,6 +98,9 @@ namespace Extinction.Loot
                 case "ANTIBIOTIC": survival.UseAntibiotic(nowMs); break;
                 case "MORPHINE": survival.UseMorphine(); break;
                 case "MEDKIT": survival.UseMedkit(); break;
+                case "SUPPRESSOR": survival.ApplySuppressor(); break;
+                case "BACKPACK": survival.UseBackpack(); break;
+                case "DIRTYWATER": survival.TryDrinkDirty(); break;
             }
             Refresh();
             _view.Clamp(_items.Count);
@@ -102,6 +128,17 @@ namespace Extinction.Loot
                 _items.AddRange(sorted);
             }
             _view.Clamp(_items.Count);
+            _basicRecipes.Clear();
+            Shelter.ShelterManager shelter = null;
+            try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
+            if (shelter != null)
+            {
+                foreach (var recipe in shelter.Recipes)
+                {
+                    if (recipe.Basic) _basicRecipes.Add(recipe);
+                }
+            }
+            _craftView.Clamp(_basicRecipes.Count);
         }
 
         private void Draw()
@@ -111,6 +148,11 @@ namespace Extinction.Loot
             float y = 180f;
             float w = 250f;
             float lineH = 24f;
+            if (CraftMode)
+            {
+                DrawCraft(x, y, w, lineH, scale);
+                return;
+            }
             int visible = Math.Min(_view.PageSize, _items.Count - _view.Page * _view.PageSize);
             if (visible < 0) visible = 0;
             float h = lineH * (visible + 3) + 12f;
@@ -122,7 +164,7 @@ namespace Extinction.Loot
             }
             catch { }
 
-            DrawLine("MOCHILA (I fecha)", x + w / 2f, y + 8f, 0.3f, Color.FromArgb(255, 240, 240, 240));
+            DrawLine("MOCHILA (I fecha, C fabrica)", x + w / 2f, y + 8f, 0.3f, Color.FromArgb(255, 240, 240, 240));
             if (_items.Count == 0)
             {
                 DrawLine("Vazia - saqueie com E", x + w / 2f, y + 8f + lineH, 0.25f, Color.FromArgb(255, 180, 180, 180));
@@ -147,6 +189,53 @@ namespace Extinction.Loot
                 }
                 catch { }
             }
+        }
+
+        private void DrawCraft(float x, float y, float w, float lineH, float scale)
+        {
+            var survival = Survival();
+            int visible = Math.Min(_craftView.PageSize, _basicRecipes.Count - _craftView.Page * _craftView.PageSize);
+            if (visible < 0) visible = 0;
+            float h = lineH * (visible + 3) + 12f;
+
+            try
+            {
+                var bg = new ContainerElement(new PointF(x, y), new SizeF(w, h), Color.FromArgb(150, 0, 0, 0));
+                bg.Draw();
+            }
+            catch { }
+
+            DrawLine("FABRICAR (C volta)", x + w / 2f, y + 8f, 0.3f, Color.FromArgb(255, 240, 240, 240));
+            if (_basicRecipes.Count == 0)
+            {
+                DrawLine("Sem receitas basicas", x + w / 2f, y + 8f + lineH, 0.25f, Color.FromArgb(255, 180, 180, 180));
+                return;
+            }
+            DrawLine("Enter fabrica", x + w / 2f, y + 8f + lineH, 0.22f, Color.FromArgb(255, 180, 180, 180));
+
+            for (int i = 0; i < visible; i++)
+            {
+                int index = _craftView.Page * _craftView.PageSize + i;
+                var recipe = _basicRecipes[index];
+                bool selected = i == _craftView.Cursor;
+                bool can = survival != null && CraftingPolicy.CanCraft(survival.Inventory.Counts, recipe);
+                string line = (selected ? "> " : "  ") + recipe.Name + " (" + CraftCost(recipe) + ")";
+                var color = selected ? Color.FromArgb(255, 255, 220, 100)
+                    : can ? Color.FromArgb(255, 240, 240, 240) : Color.FromArgb(255, 140, 140, 140);
+                try
+                {
+                    var txt = new TextElement(line, new PointF(x + 12f, y + 8f + lineH * (i + 2)), 0.26f * scale, color, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                    txt.Draw();
+                }
+                catch { }
+            }
+        }
+
+        private static string CraftCost(Recipe recipe)
+        {
+            var parts = new List<string>();
+            foreach (var kv in recipe.Ingredients) parts.Add(kv.Value + " " + InventoryLabels.DisplayName(kv.Key));
+            return string.Join(" + ", parts);
         }
 
         private static void DrawLine(string text, float cx, float topY, float textScale, Color color)
