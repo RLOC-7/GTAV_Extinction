@@ -42,6 +42,7 @@ namespace Extinction.Loot
                 case "CARBONFIBER": return "Fibra de carbono";
                 case "DUCTTAPE": return "Fita adesiva";
                 case "EMPTYBOTTLE": return "Garrafa vazia";
+                case "PLANK": return "Tabua";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));

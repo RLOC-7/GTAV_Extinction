@@ -404,6 +404,9 @@ namespace Extinction.Shelter
                 if (recipe.Ingredients.Count > 0) _recipes.Add(recipe);
             }
             _recipes.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+            int basic = 0;
+            foreach (var r in _recipes) if (r.Basic) basic++;
+            Logger.Info("Recipes loaded ({0} total, {1} basic).", _recipes.Count, basic);
         }
 
         private Prop TryCreateProp(string[] candidates, WorldPosition pos, float heading, bool missionFlag)

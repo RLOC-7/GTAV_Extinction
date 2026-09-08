@@ -395,6 +395,10 @@ namespace Extinction.Debug
                     ShowSurvivors();
                     return true;
 
+                case "recipes":
+                    ShowRecipes();
+                    return true;
+
                 case "noise":
                     HandleNoiseCommand(args);
                     return true;
@@ -672,6 +676,17 @@ namespace Extinction.Debug
             try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
             if (survivors == null) { _context.Logger.Warning("Survivor system is not available."); return; }
             _context.Logger.Info("Survivors: {0} active, {1} followers.", survivors.SurvivorCount, survivors.FollowerCount);
+        }
+
+        private void ShowRecipes()
+        {
+            Shelter.ShelterManager shelter = null;
+            try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
+            if (shelter == null) { _context.Logger.Warning("Shelter system is not available."); return; }
+            foreach (var recipe in shelter.Recipes)
+            {
+                _context.Logger.Info("Recipe {0} -> {1} x{2}{3}.", recipe.Name, recipe.Result, recipe.Count, recipe.Basic ? " [Basic]" : string.Empty);
+            }
         }
 
         private void ShowTypes()

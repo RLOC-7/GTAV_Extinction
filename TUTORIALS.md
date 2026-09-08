@@ -219,6 +219,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
 | `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |
 | `C` (mochila aberta) | Alterna para a aba Fabricar (receitas básicas: Bandage, comida, água, purificar, madeira, barricada de ferro, fogueira, tenda, supressor). | — |
+| `recipes` | Lista as receitas carregadas (`[Basic]` = aba `C`). Diagnóstico se algo não aparece. | — |
 | `↑/↓/←/→` seguradas | No modo construção: movem a peça (0.5m normal). | — |
 | `Z` / `X` segurados | No modo construção: giram a peça (45°/s normal). | — |
 | `Shift` segurado | No modo construção: ajuste fino (0.1m / 5°). | — |
