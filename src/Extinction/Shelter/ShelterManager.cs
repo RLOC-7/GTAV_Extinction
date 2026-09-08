@@ -330,6 +330,16 @@ namespace Extinction.Shelter
                 Notification.Show($"Fabricado: {recipe.Result}!");
                 return true;
             }
+            foreach (var kv in recipe.Ingredients)
+            {
+                if (kv.Value <= 0) continue;
+                int have = survival.Inventory.Get(kv.Key);
+                if (have < kv.Value)
+                {
+                    Notification.Show($"Falta {kv.Key} ({have}/{kv.Value})!");
+                    break;
+                }
+            }
             return false;
         }
 

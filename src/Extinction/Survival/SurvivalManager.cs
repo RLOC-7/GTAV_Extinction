@@ -3,6 +3,7 @@ using Extinction.Core;
 using Extinction.Loot;
 using GTA;
 using GTA.Native;
+using GTA.UI;
 
 namespace Extinction.Survival
 {
@@ -428,13 +429,22 @@ namespace Extinction.Survival
                 Function.Call(Hash.GET_CURRENT_PED_WEAPON, player, arg, true);
                 uint current = arg.GetResult<uint>();
                 string weaponName = Enum.GetName(typeof(WeaponHash), current);
-                if (!WeaponSuppressorPolicy.TryGetComponent(weaponName, out var component)) return false;
+                if (!WeaponSuppressorPolicy.TryGetComponent(weaponName, out var component))
+                {
+                    Notification.Show("Arma incompativel ou sem arma!");
+                    return false;
+                }
                 Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, player, current, component);
-                if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON_COMPONENT, player, current, component)) return false;
+                if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON_COMPONENT, player, current, component))
+                {
+                    Notification.Show("Arma incompativel ou sem arma!");
+                    return false;
+                }
                 _inventory.Consume("Suppressor");
             }
             catch { return false; }
             Logger.Info("Suppressor attached.");
+            Notification.Show("Silenciador instalado!");
             return true;
         }
 

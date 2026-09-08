@@ -38,11 +38,14 @@ namespace Extinction.Survival
 
         public static bool TryGetComponent(string weaponName, out uint component)
         {
-            if (!string.IsNullOrEmpty(weaponName) && Components.TryGetValue(weaponName.Trim(), out component))
-            {
-                return true;
-            }
             component = 0;
+            if (string.IsNullOrEmpty(weaponName)) return false;
+            string key = weaponName.Trim();
+            if (Components.TryGetValue(key, out component)) return true;
+            if (!key.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase))
+            {
+                return Components.TryGetValue("WEAPON_" + key, out component);
+            }
             return false;
         }
     }

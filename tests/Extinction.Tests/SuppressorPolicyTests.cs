@@ -6,6 +6,7 @@ namespace Extinction.Tests
     public class SuppressorPolicyTests
     {
         [Theory]
+        [InlineData("Pistol", 0x65EA7EBB)]
         [InlineData("WEAPON_PISTOL", 0x65EA7EBB)]
         [InlineData("WEAPON_CARBINERIFLE", 0x837445AA)]
         [InlineData("WEAPON_ASSAULTRIFLE", 0xA73D4664)]
