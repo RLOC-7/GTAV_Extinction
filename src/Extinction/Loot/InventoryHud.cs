@@ -64,8 +64,14 @@ namespace Extinction.Loot
 
         public void ChangePage(int delta)
         {
-            if (!IsOpen || CraftMode) return;
+            if (!IsOpen) return;
             Refresh();
+            if (CraftMode)
+            {
+                if (delta > 0) _craftView.NextPage(_basicRecipes.Count);
+                else _craftView.PrevPage(_basicRecipes.Count);
+                return;
+            }
             if (delta > 0) _view.NextPage(_items.Count);
             else _view.PrevPage(_items.Count);
         }
@@ -214,7 +220,8 @@ namespace Extinction.Loot
                 DrawLine("Sem receitas basicas", x + w / 2f, y + 8f + lineH, 0.25f, Color.FromArgb(255, 180, 180, 180));
                 return;
             }
-            DrawLine("Enter fabrica", x + w / 2f, y + 8f + lineH, 0.22f, Color.FromArgb(255, 180, 180, 180));
+            int craftPages = _craftView.PageCount(_basicRecipes.Count);
+            DrawLine($"Pag {_craftView.Page + 1}/{craftPages} (setas + Enter)", x + w / 2f, y + 8f + lineH, 0.22f, Color.FromArgb(255, 180, 180, 180));
 
             for (int i = 0; i < visible; i++)
             {

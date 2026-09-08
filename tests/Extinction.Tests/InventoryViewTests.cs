@@ -36,6 +36,15 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void CraftListPagesRevealLateItems()
+        {
+            var view = new InventoryView { PageSize = 6 };
+            Assert.Equal(2, view.PageCount(10));
+            view.NextPage(10);
+            Assert.Equal(6, view.SelectedIndex(10));
+        }
+
+        [Fact]
         public void LabelsAreFriendly()
         {
             Assert.Equal("Bandagem", InventoryLabels.DisplayName("Bandage"));

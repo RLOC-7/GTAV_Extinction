@@ -24,6 +24,7 @@ namespace Extinction.Shelter
         private PanelMode _mode = PanelMode.Main;
         private int _cursor;
         private readonly List<ChestRow> _chestRows = new List<ChestRow>();
+        private readonly InventoryView _wbView = new InventoryView { PageSize = 6 };
 
         public ShelterHud(GameContext context) { _context = context; }
 
@@ -50,6 +51,7 @@ namespace Extinction.Shelter
             IsOpen = true;
             _mode = PanelMode.Workbench;
             _cursor = 0;
+            _wbView.Reset();
         }
 
         public void Close()
@@ -60,9 +62,24 @@ namespace Extinction.Shelter
         public void MoveCursor(int delta)
         {
             if (!IsOpen) return;
+            var shelter = Shelter();
+            if (_mode == PanelMode.Workbench && shelter != null)
+            {
+                _wbView.MoveCursor(delta, shelter.Recipes.Count);
+                return;
+            }
             int count = RowCount();
             if (count <= 0) return;
             _cursor = Math.Max(0, Math.Min(count - 1, _cursor + delta));
+        }
+
+        public void ChangePage(int delta)
+        {
+            if (!IsOpen || _mode != PanelMode.Workbench) return;
+            var shelter = Shelter();
+            if (shelter == null) return;
+            if (delta > 0) _wbView.NextPage(shelter.Recipes.Count);
+            else _wbView.PrevPage(shelter.Recipes.Count);
         }
 
         public void Select()
@@ -76,7 +93,7 @@ namespace Extinction.Shelter
                 {
                     case 0: shelter.Sleep(); break;
                     case 1: _mode = PanelMode.Chest; _cursor = 0; break;
-                    case 2: _mode = PanelMode.Workbench; _cursor = 0; break;
+                    case 2: _mode = PanelMode.Workbench; _cursor = 0; _wbView.Reset(); break;
                     case 3: shelter.Upgrade(); break;
                     case 4: if (shelter.PickupTent()) Close(); break;
                 }
@@ -93,8 +110,9 @@ namespace Extinction.Shelter
             }
             if (_mode == PanelMode.Workbench)
             {
-                if (_cursor < 0 || _cursor >= shelter.Recipes.Count) return;
-                shelter.Craft(shelter.Recipes[_cursor].Name);
+                int index = _wbView.SelectedIndex(shelter.Recipes.Count);
+                if (index < 0) return;
+                shelter.Craft(shelter.Recipes[index].Name);
             }
         }
 
@@ -168,7 +186,8 @@ namespace Extinction.Shelter
             if (shelter == null) return 0;
             if (_mode == PanelMode.Main) return 5;
             if (_mode == PanelMode.Chest) { RefreshChest(); return Math.Max(1, _chestRows.Count); }
-            return Math.Max(1, shelter.Recipes.Count);
+            _wbView.Clamp(shelter.Recipes.Count);
+            return Math.Max(1, Math.Min(6, shelter.Recipes.Count - _wbView.Page * 6)) + 1;
         }
 
         private void RefreshChest()
@@ -241,10 +260,16 @@ namespace Extinction.Shelter
             }
 
             var survival = Survival();
-            for (int i = 0; i < shelter.Recipes.Count; i++)
+            _wbView.Clamp(shelter.Recipes.Count);
+            int pages = _wbView.PageCount(shelter.Recipes.Count);
+            DrawLine($"Pag {_wbView.Page + 1}/{pages} (setas + Enter)", x + w / 2f, y + 8f + lineH, 0.2f, Color.FromArgb(255, 180, 180, 180));
+            int visible = Math.Min(6, shelter.Recipes.Count - _wbView.Page * 6);
+            if (visible < 0) visible = 0;
+            for (int i = 0; i < visible; i++)
             {
-                var recipe = shelter.Recipes[i];
-                bool selected = i == _cursor;
+                int index = _wbView.Page * 6 + i;
+                var recipe = shelter.Recipes[index];
+                bool selected = i == _wbView.Cursor;
                 bool can = survival != null && CraftingPolicy.CanCraft(survival.Inventory.Counts, recipe);
                 string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(recipe.Result) + " (" + CostLabel(recipe) + ")";
                 var color = selected ? Color.FromArgb(255, 255, 220, 100)

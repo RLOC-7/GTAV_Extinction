@@ -222,6 +222,8 @@ namespace Extinction.Debug
                 if (key == InventoryCloseKey || key == InventoryKey) { shelter.Close(); return true; }
                 if (key == Keys.Up) { shelter.MoveCursor(-1); return true; }
                 if (key == Keys.Down) { shelter.MoveCursor(1); return true; }
+                if (key == Keys.Left) { shelter.ChangePage(-1); return true; }
+                if (key == Keys.Right) { shelter.ChangePage(1); return true; }
                 if (key == Keys.Enter) { shelter.Select(); return true; }
                 return false;
             }
