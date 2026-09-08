@@ -46,6 +46,11 @@ namespace Extinction.Tests
             Assert.Equal("Colete", InventoryLabels.DisplayName("Vest"));
             Assert.Equal("Soro fisiologico", InventoryLabels.DisplayName("SalineBag"));
             Assert.Equal("Sulfato ferroso", InventoryLabels.DisplayName("IronTablets"));
+            Assert.Equal("Corda", InventoryLabels.DisplayName("Rope"));
+            Assert.Equal("Lona", InventoryLabels.DisplayName("Canvas"));
+            Assert.Equal("Fibra de carbono", InventoryLabels.DisplayName("CarbonFiber"));
+            Assert.Equal("Fita adesiva", InventoryLabels.DisplayName("DuctTape"));
+            Assert.Equal("Garrafa vazia", InventoryLabels.DisplayName("EmptyBottle"));
             Assert.True(InventoryLabels.IsUsable("SalineBag"));
             Assert.True(InventoryLabels.IsUsable("IronTablets"));
             Assert.True(InventoryLabels.IsUsable("Vest"));

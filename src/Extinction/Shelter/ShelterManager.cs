@@ -151,9 +151,15 @@ namespace Extinction.Shelter
             if (!HasShelter)
             {
                 var survival = Survival();
-                if (survival != null && survival.Inventory.Get("Tent") > 0)
+                if (survival == null) return false;
+                if (survival.Inventory.Get("Tent") > 0)
                 {
                     return PlaceTent(player, playerPos);
+                }
+                if (FirstBuildItem(survival) != null)
+                {
+                    Notification.Show("Monte a tenda primeiro!");
+                    return true;
                 }
             }
             return false;

@@ -18,25 +18,19 @@ namespace Extinction.Loot
                 case "DIRTYWATER": return "Agua suja";
                 case "CHLORINE": return "Cloro";
                 case "GOLD": return "Ouro";
+                case "VEST": return "Colete";
+                case "SALINEBAG": return "Soro fisiologico";
+                case "IRONTABLETS": return "Sulfato ferroso";
                 case "CLOTH": return "Tecido";
                 case "SCRAP": return "Sucata";
                 case "METAL": return "Metal";
                 case "TENT": return "Tenda";
-                case "BUILD_WALL": return "Parede";
-                case "BUILD_BARRICADE": return "Barricada";
-                case "BUILD_STAIRS": return "Escada";
-                case "BUILD_DOOR": return "Porta";
-                case "BUILD_IRONGATE": return "Portao de ferro";
-                case "BUILD_FENCE": return "Cerca";
-                case "BUILD_IRONGRILLE": return "Grade de ferro";
-                case "BUILD_WEAPONCRATE": return "Caixa de armas";
-                case "BUILD_CAMPFIRE": return "Fogueira";
-                case "BUILD_WOODENBARRICADE": return "Barricada de madeira";
-                case "BUILD_WOODENDOOR": return "Porta de madeira";
                 case "WORKBENCH": return "Bancada portatil";
-                case "VEST": return "Colete";
-                case "SALINEBAG": return "Soro fisiologico";
-                case "IRONTABLETS": return "Sulfato ferroso";
+                case "ROPE": return "Corda";
+                case "CANVAS": return "Lona";
+                case "CARBONFIBER": return "Fibra de carbono";
+                case "DUCTTAPE": return "Fita adesiva";
+                case "EMPTYBOTTLE": return "Garrafa vazia";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));
