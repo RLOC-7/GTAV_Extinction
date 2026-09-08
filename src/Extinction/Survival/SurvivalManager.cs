@@ -62,6 +62,12 @@ namespace Extinction.Survival
                 BleedDamagePerSec = cfg.GetDouble("Survival", "BleedDamagePerSec", 1.5),
                 BleedDurationMs = cfg.GetInt("Survival", "BleedDurationMs", 30000),
                 BleedMaxStacks = cfg.GetInt("Survival", "BleedMaxStacks", 5),
+                LowBloodHealthThreshold = cfg.GetDouble("Survival", "LowBloodHealthThreshold", 20.0),
+                LowBloodDamagePerSec = cfg.GetDouble("Survival", "LowBloodDamagePerSec", 2.0),
+                LowBloodSprintThreshold = cfg.GetDouble("Survival", "LowBloodSprintThreshold", 50.0),
+                IronTickPercent = cfg.GetDouble("Survival", "IronTickPercent", 10.0),
+                IronTickMs = cfg.GetInt("Survival", "IronTickMs", 10000),
+                IronDurationMs = cfg.GetInt("Survival", "IronDurationMs", 60000),
                 InfectionChance = cfg.GetDouble("Survival", "InfectionChance", 0.25),
                 ImmunityChance = cfg.GetDouble("Survival", "ImmunityChance", 0.05),
                 ExposedMs = cfg.GetInt("Survival", "ExposedMs", 30000),
@@ -174,17 +180,32 @@ namespace Extinction.Survival
             BleedPolicy.ExpireStacks(_stats.BleedExpiries, nowMs);
             UpdateInfection(nowMs);
 
+            double bleedDrain = BleedPolicy.DamagePerSec(_stats.BleedStacks, _config.BleedDamagePerSec);
+            if (bleedDrain > 0)
+            {
+                _stats.Blood = SurvivalStats.Clamp01(_stats.Blood - bleedDrain * deltaSec);
+            }
+            if (nowMs < _ironUntilMs && _config.IronTickPercent > 0 && nowMs >= _ironNextTickMs)
+            {
+                _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + _config.IronTickPercent);
+                _ironNextTickMs = nowMs + _config.IronTickMs;
+            }
+
             if (_config.FatigueMode != FatigueMode.Native
                 && (_config.SprintLockedWhenExhausted || _config.CriticalBlocksSprint))
             {
                 bool exhausted = _config.SprintLockedWhenExhausted && _stats.Fatigue >= _config.ExhaustionThreshold;
                 bool criticalStun = _config.CriticalBlocksSprint && _stats.InfectionStage == InfectionStage.Critical;
-                TrySetSprintEnabled(!exhausted && !criticalStun);
+                bool lowBlood = BloodPolicy.ShouldLockSprint(_stats.Blood, _config.LowBloodSprintThreshold);
+                TrySetSprintEnabled(!exhausted && !criticalStun && !lowBlood);
             }
 
             double dmgPerSec = SurvivalPolicy.ComputeDamagePerSec(_stats, _config, _config.FatigueMode)
-                + BleedPolicy.DamagePerSec(_stats.BleedStacks, _config.BleedDamagePerSec)
                 + PlayerInfectionPolicy.StageDamagePerSec(_stats.InfectionStage, _config.SymptomaticDamagePerSec, _config.CriticalDamagePerSec);
+            if (BloodPolicy.ShouldDrainHealth(_stats.Blood, _config.LowBloodHealthThreshold))
+            {
+                dmgPerSec += _config.LowBloodDamagePerSec;
+            }
             if (dmgPerSec > 0)
             {
                 int dmg = Math.Max(1, (int)Math.Round(dmgPerSec * deltaSec));
@@ -334,6 +355,8 @@ namespace Extinction.Survival
 
         private int _baseMaxPerItem = 99;
         private int _backpackBonus;
+        private long _ironUntilMs;
+        private long _ironNextTickMs;
 
         public int BackpackBonus => _backpackBonus;
 
@@ -364,13 +387,35 @@ namespace Extinction.Survival
             try
             {
                 player.Health = player.MaxHealth;
+                _stats.Blood = 100;
                 BleedPolicy.ExpireStacks(_stats.BleedExpiries, (long)System.Environment.TickCount);
                 _stats.BleedExpiries.Clear();
             }
             catch { }
-            Logger.Info("Medkit used (full heal, bleeding cleared).");
+            Logger.Info("Medkit used (full heal, blood restored, bleeding cleared).");
             return true;
         }
+
+        public bool UseSalineBag()
+        {
+            if (_stats.Blood >= 100) return false;
+            if (!_inventory.Consume("SalineBag")) return false;
+            _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 50);
+            Logger.Info("Saline bag used (blood={0:F0}).", _stats.Blood);
+            return true;
+        }
+
+        public bool UseIron()
+        {
+            if (!_inventory.Consume("IronTablets")) return false;
+            long nowMs = System.Environment.TickCount;
+            _ironUntilMs = nowMs + _config.IronDurationMs;
+            _ironNextTickMs = nowMs + _config.IronTickMs;
+            Logger.Info("Iron tablets taken (60s regen).");
+            return true;
+        }
+
+        public bool IronActive => System.Environment.TickCount < _ironUntilMs;
 
         public bool ApplySuppressor()
         {
@@ -417,7 +462,7 @@ namespace Extinction.Survival
         private string VitalsSnapshot()
         {
             return Math.Round(_stats.Hunger, 1) + "|" + Math.Round(_stats.Thirst, 1) + "|" + Math.Round(_stats.Fatigue, 1)
-                + "|" + _stats.BleedStacks + "|" + _stats.InfectionStage + "|" + _stats.IsImmune + "|" + _backpackBonus;
+                + "|" + Math.Round(_stats.Blood, 1) + "|" + _stats.BleedStacks + "|" + _stats.InfectionStage + "|" + _stats.IsImmune + "|" + _backpackBonus;
         }
 
         private void MarkSaved(long nowMs)
@@ -462,6 +507,7 @@ namespace Extinction.Survival
             _stats.Hunger = SurvivalStats.Clamp01(data.Hunger);
             _stats.Thirst = SurvivalStats.Clamp01(data.Thirst);
             _stats.Fatigue = SurvivalStats.Clamp01(data.Fatigue);
+            _stats.Blood = SurvivalStats.Clamp01(data.Blood);
             _stats.IsImmune = data.IsImmune;
             _backpackBonus = Math.Max(0, Math.Min(200, data.BackpackBonus));
             _inventory.MaxPerItem = _baseMaxPerItem + _backpackBonus;
@@ -487,7 +533,7 @@ namespace Extinction.Survival
         public void RestoreHunger(double amount = 100) { _stats.Hunger = SurvivalStats.Clamp01(_stats.Hunger + amount); }
         public void RestoreThirst(double amount = 100) { _stats.Thirst = SurvivalStats.Clamp01(_stats.Thirst + amount); }
         public void RestoreFatigue(double amount = 100) { _stats.Fatigue = SurvivalStats.Clamp01(_stats.Fatigue - amount); }
-        public void HealAll() { _stats.Hunger = 100; _stats.Thirst = 100; _stats.Fatigue = 0; }
+        public void HealAll() { _stats.Hunger = 100; _stats.Thirst = 100; _stats.Fatigue = 0; _stats.Blood = 100; }
 
         private static double Clamp01(double v) => v < 0 ? 0 : v > 100 ? 100 : v;
 

@@ -9,7 +9,7 @@ namespace Extinction.Tests
         [Fact]
         public void RoundTripPreservesVitalsAndItems()
         {
-            var stats = new SurvivalStats { Hunger = 82.5, Thirst = 64, Fatigue = 12, IsImmune = true, InfectionStage = InfectionStage.Symptomatic };
+            var stats = new SurvivalStats { Hunger = 82.5, Thirst = 64, Fatigue = 12, Blood = 45.5, IsImmune = true, InfectionStage = InfectionStage.Symptomatic };
             stats.BleedExpiries.AddRange(new[] { 1000L, 2000L });
             var items = new Dictionary<string, int> { { "Bandage", 3 }, { "AMMO:WEAPON_PISTOL", 120 } };
             string text = SurvivalSave.Serialize(stats, items, 50);
@@ -19,6 +19,7 @@ namespace Extinction.Tests
             Assert.Equal(82.5, data.Hunger);
             Assert.Equal(64, data.Thirst);
             Assert.Equal(12, data.Fatigue);
+            Assert.Equal(45.5, data.Blood);
             Assert.Equal(2, data.BleedStacks);
             Assert.Equal(InfectionStage.Symptomatic, data.InfectionStage);
             Assert.True(data.IsImmune);

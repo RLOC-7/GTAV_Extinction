@@ -10,6 +10,7 @@ namespace Extinction.Survival
         public double Hunger = 100.0;
         public double Thirst = 100.0;
         public double Fatigue = 0.0;
+        public double Blood = 100.0;
         public int BleedStacks;
         public InfectionStage InfectionStage = InfectionStage.None;
         public bool IsImmune;
@@ -27,6 +28,7 @@ namespace Extinction.Survival
             sb.AppendLine("Hunger=" + Round1(stats.Hunger).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("Thirst=" + Round1(stats.Thirst).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("Fatigue=" + Round1(stats.Fatigue).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("Blood=" + Round1(stats.Blood).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("BleedStacks=" + Math.Max(0, stats.BleedStacks));
             sb.AppendLine("InfectionStage=" + stats.InfectionStage);
             sb.AppendLine("IsImmune=" + (stats.IsImmune ? "true" : "false"));
@@ -66,6 +68,7 @@ namespace Extinction.Survival
                     if (TryReadDouble(key, "Hunger", value, v => data.Hunger = v)) recognized = true;
                     else if (TryReadDouble(key, "Thirst", value, v => data.Thirst = v)) recognized = true;
                     else if (TryReadDouble(key, "Fatigue", value, v => data.Fatigue = v)) recognized = true;
+                    else if (TryReadDouble(key, "Blood", value, v => data.Blood = v)) recognized = true;
                     else if (TryReadInt(key, "BleedStacks", value, v => data.BleedStacks = v)) recognized = true;
                     else if (key.Equals("InfectionStage", StringComparison.OrdinalIgnoreCase)
                         && Enum.TryParse<InfectionStage>(value, true, out var stage))

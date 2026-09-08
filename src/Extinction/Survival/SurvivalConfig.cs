@@ -28,6 +28,12 @@ namespace Extinction.Survival
         public double BleedDamagePerSec = 1.5;
         public long BleedDurationMs = 30000;
         public int BleedMaxStacks = 5;
+        public double LowBloodHealthThreshold = 20.0;
+        public double LowBloodDamagePerSec = 2.0;
+        public double LowBloodSprintThreshold = 50.0;
+        public double IronTickPercent = 10.0;
+        public long IronTickMs = 10000;
+        public long IronDurationMs = 60000;
 
         public double InfectionChance = 0.25;
         public double ImmunityChance = 0.05;

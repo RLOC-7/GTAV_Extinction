@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sistema de sangue.** Vital `Blood` 100: stacks drenam sangue (`BleedDamage × stacks`), abaixo de 20% drena vida (`2/s`), abaixo de 50% trava sprint (padrão exausto); `SalineBag` (+50%) e `IronTablets` (+10%/10s por 60s, hospital/loja, trader 10/6); 7º slot no HUD com `blood.png` (304 → 310 testes).
 - **Bancada portátil + colete + bônus soldier.** Item `Workbench` (craft: bancada em qualquer lugar, recolhe 100%); `Vest` (armor 100, trader 18); corpos Soldier rolam bônus na tabela militar (`Tent`/`Vest`); madeiras e fogueira viram básicas.
 - **Tipo Soldier + very drunk geral.** Novo `ZombieType.Soldier` (200HP/25dmg, 10 peds militares vanilla, `Chance=0.12`, bônus ×1.5 no Extreme); pools civis expandidos (Walker 18, Runner 10, Brute 6, Screamer 8); `move_m@drunk@verydrunk` nos 5 tipos; rebalance de chances (303 → 304 testes).
 - **Itens novos.** `Suppressor` (craft/trader 25 ouro: silencia a arma atual, verificado por hash), `Backpack` (craft/trader 20 ouro: +50 mochila até +200, persiste), `DirtyWater` (loot: +30 sede com 15% infecção) + `Chlorine` (purifica na receita `PurifyWater`), barricada/porta de **madeira**; aba Fabricar (`C` na mochila) com receitas básicas; trader vende materiais (294 → 303 testes).

@@ -89,7 +89,7 @@ namespace Extinction.Tests
         {
             var g0 = HudPolicy.HudLayout(0, 1f, 0, 0, "HorizontalCenter");
             var g3 = HudPolicy.HudLayout(3, 1f, 0, 0, "HorizontalCenter");
-            float totalW = 4 * 120f + 3 * 8f;
+            float totalW = 7 * 120f + 6 * 8f;
             float startX = (1280f - totalW) / 2f;
             Assert.Equal(startX, g0.X, 3);
             Assert.Equal(startX + 3 * (120f + 8f), g3.X, 3);

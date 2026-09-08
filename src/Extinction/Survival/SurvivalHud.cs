@@ -19,9 +19,11 @@ namespace Extinction.Survival
         private string _fatigueIconPath;
         private string _bleedIconPath;
         private string _infectionIconPath;
+        private string _bloodIconPath;
         private bool _iconsLoaded;
         private bool _bleedIconLoaded;
         private bool _infectionIconLoaded;
+        private bool _bloodIconLoaded;
 
         public SurvivalHud(GameContext context) { _context = context; }
 
@@ -78,6 +80,7 @@ namespace Extinction.Survival
                 _fatigueIconPath = System.IO.Path.Combine(basePath, "fatigue.png");
                 _bleedIconPath = System.IO.Path.Combine(basePath, "bleed.png");
                 _infectionIconPath = System.IO.Path.Combine(basePath, "infection.png");
+                _bloodIconPath = System.IO.Path.Combine(basePath, "blood.png");
 
                 if (!System.IO.File.Exists(_hpIconPath) || !System.IO.File.Exists(_foodIconPath) ||
                     !System.IO.File.Exists(_waterIconPath) || !System.IO.File.Exists(_fatigueIconPath))
@@ -89,9 +92,10 @@ namespace Extinction.Survival
 
                 _bleedIconLoaded = System.IO.File.Exists(_bleedIconPath);
                 _infectionIconLoaded = System.IO.File.Exists(_infectionIconPath);
-                if (!_bleedIconLoaded || !_infectionIconLoaded)
+                _bloodIconLoaded = System.IO.File.Exists(_bloodIconPath);
+                if (!_bleedIconLoaded || !_infectionIconLoaded || !_bloodIconLoaded)
                 {
-                    Logger.Info("HUD status icons missing (bleed/infection): using text badges until bleed.png/infection.png are added to {0}.", basePath);
+                    Logger.Info("HUD status icons missing (bleed/infection/blood): using text badges until PNGs are added to {0}.", basePath);
                 }
 
                 _iconsLoaded = true;
@@ -153,11 +157,12 @@ public void Tick()
             double hunger = stats != null ? stats.Hunger : 100.0;
             double thirst = stats != null ? stats.Thirst : 100.0;
             double fatigue = stats != null ? stats.Fatigue : 0.0;
+            double blood = stats != null ? stats.Blood : 100.0;
             int bleedStacks = stats != null ? stats.BleedStacks : 0;
             InfectionStage infectionStage = stats != null ? stats.InfectionStage : InfectionStage.None;
 
             long nowMs = Environment.TickCount;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
             {
                 var g = HudPolicy.HudLayout(i, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
                 switch (i)
@@ -194,6 +199,10 @@ public void Tick()
                                 infectionStage.ToString().ToUpperInvariant(), g, nowMs,
                                 infectionStage == InfectionStage.Critical, Color.FromArgb(255, HudPolicy.IconTint(stageFraction)));
                         }
+                        break;
+                    case 6:
+                        DrawBar("BLOOD", blood / 100.0, blood, g, nowMs,
+                            bleedStacks > 0, "BLEEDING", HudPolicy.BarColor(blood / 100.0));
                         break;
                 }
             }
@@ -343,6 +352,7 @@ public void Tick()
 
         private string GetIconPathForBar(string name)
         {
+            if (_bloodIconLoaded && name == "BLOOD") return _bloodIconPath;
             return name switch
             {
                 "HP" => _hpIconPath,

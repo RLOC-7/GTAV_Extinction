@@ -165,6 +165,8 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 | `/extinction antibiotic` | Usa 1 antibiótico: regride 1 estágio da infecção. |
 | `/extinction morphine` | Usa 1 morfina: recupera 30% do HP (só se ferido). |
 | `/extinction medkit` | Usa 1 kit médico: HP cheio + limpa sangramento. |
+| `/extinction saline` | Usa 1 soro: +50% sangue (só se faltando). |
+| `/extinction iron` | Toma sulfato ferroso: +10% sangue/10s por 60s. |
 | `/extinction inv` | Mostra o inventário (comida, água, remédios, balas). |
 | `/extinction event [supplydrop\|outbreak\|convoy\|helicopter\|looters\|rescue]` | Força um evento de mundo (também ocorrem sozinhos por chance/cooldown em `[Events]`). |
 | `/extinction survivors` | Mostra sobreviventes ativos e seguidores. |

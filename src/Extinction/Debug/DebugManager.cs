@@ -363,7 +363,7 @@ namespace Extinction.Debug
         {
             if (args == null || args.Count == 0)
             {
-                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine, inv, event [supplydrop|outbreak|convoy|helicopter|looters|rescue], zone, zones, survivors");
+                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine|saline|iron, inv, event [supplydrop|outbreak|convoy|helicopter|looters|rescue], zone, zones, survivors");
                 return true;
             }
 
@@ -429,6 +429,18 @@ namespace Extinction.Debug
 
                 case "morphine":
                     SurviveMorphine();
+                    return true;
+
+                case "saline":
+                    if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return true; }
+                    if (_survivalManager.UseSalineBag()) Notify("Soro (+50% sangue)");
+                    else { _context.Logger.Info("Saline: none available or full blood."); Notify("Sem soro"); }
+                    return true;
+
+                case "iron":
+                    if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return true; }
+                    if (_survivalManager.UseIron()) Notify("Sulfato ferroso (60s)");
+                    else { _context.Logger.Info("Iron: none available."); Notify("Sem sulfato"); }
                     return true;
 
                 case "medkit":
@@ -578,8 +590,8 @@ namespace Extinction.Debug
         {
             if (_survivalManager == null) { _context.Logger.Warning("Survival system is not available."); return; }
             var s = _survivalManager.Stats;
-            _context.Logger.Info("Survival: H={0:F0} T={1:F0} F={2:F0} bleed={3}x infection={4}{5} bandages={6} antibiotics={7}.",
-                s.Hunger, s.Thirst, s.Fatigue, s.BleedStacks, s.InfectionStage,
+            _context.Logger.Info("Survival: H={0:F0} T={1:F0} F={2:F0} B={3:F0} bleed={4}x infection={5}{6} bandages={7} antibiotics={8}.",
+                s.Hunger, s.Thirst, s.Fatigue, s.Blood, s.BleedStacks, s.InfectionStage,
                 s.IsImmune ? " (immune)" : string.Empty, _survivalManager.Bandages, _survivalManager.Antibiotics);
         }
 

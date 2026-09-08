@@ -44,6 +44,10 @@ namespace Extinction.Tests
             Assert.Equal("Morfina", InventoryLabels.DisplayName("Morphine"));
             Assert.Equal("Bancada portatil", InventoryLabels.DisplayName("Workbench"));
             Assert.Equal("Colete", InventoryLabels.DisplayName("Vest"));
+            Assert.Equal("Soro fisiologico", InventoryLabels.DisplayName("SalineBag"));
+            Assert.Equal("Sulfato ferroso", InventoryLabels.DisplayName("IronTablets"));
+            Assert.True(InventoryLabels.IsUsable("SalineBag"));
+            Assert.True(InventoryLabels.IsUsable("IronTablets"));
             Assert.True(InventoryLabels.IsUsable("Vest"));
             Assert.True(InventoryLabels.IsUsable("Morphine"));
             Assert.True(InventoryLabels.IsUsable("Bandage"));

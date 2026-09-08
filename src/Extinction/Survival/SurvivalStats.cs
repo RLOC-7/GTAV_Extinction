@@ -8,6 +8,7 @@ namespace Extinction.Survival
         public double Hunger { get; set; } = 100.0;
         public double Thirst { get; set; } = 100.0;
         public double Fatigue { get; set; } = 0.0;
+        public double Blood { get; set; } = 100.0;
 
         public List<long> BleedExpiries { get; } = new List<long>();
 
@@ -31,6 +32,7 @@ namespace Extinction.Survival
             Hunger = Clamp01(Hunger);
             Thirst = Clamp01(Thirst);
             Fatigue = Clamp01(Fatigue);
+            Blood = Clamp01(Blood);
         }
 
         public void ClearAfflictions()
@@ -47,6 +49,7 @@ namespace Extinction.Survival
                 Hunger = Hunger,
                 Thirst = Thirst,
                 Fatigue = Fatigue,
+                Blood = Blood,
                 InfectionStage = InfectionStage,
                 InfectionStageUntilMs = InfectionStageUntilMs,
                 IsImmune = IsImmune
