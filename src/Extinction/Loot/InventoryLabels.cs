@@ -32,6 +32,23 @@ namespace Extinction.Loot
                 case "DUCTTAPE": return "Fita adesiva";
                 case "EMPTYBOTTLE": return "Garrafa vazia";
                 case "PLANK": return "Tabua";
+                case "REPAIRKIT": return "Kit reparo";
+                case "ALCOHOL": return "Alcool";
+                case "BATTERY": return "Bateria";
+                case "MATCHES": return "Fosforos";
+                case "PLASTIC": return "Plastico";
+                case "RAWMEAT": return "Carne crua";
+                case "COOKEDMEAT": return "Carne cozida";
+                case "VEHICLEPARTS": return "Pecas de veiculo";
+                case "WEAPONSPARTS": return "Pecas de arma";
+                case "WOOD": return "Madeira";
+                case "MULTIVITAMIN": return "Multivitaminico";
+                case "IVSTARTKIT": return "Kit de acesso venoso";
+                case "IVSALINEBAG": return "Bolsa de soro IV";
+                case "RAGS": return "Trapos";
+                case "PLASTICEXPLOSIVE": return "Explosivo plastico";
+                case "REMOTEDET": return "Detonador remoto";
+                case "PIPEBOMB": return "Bomba caseira";
                 case "TENT": return "Tenda";
                 case "WORKBENCH": return "Bancada portatil";
                 case "BUILD_WALL": return "Parede";
@@ -61,6 +78,14 @@ namespace Extinction.Loot
             return id;
         }
 
+        /// <summary>Truncates a display name to fit a grid cell.</summary>
+        public static string Short(string name, int max = 14)
+        {
+            if (string.IsNullOrEmpty(name)) return "?";
+            if (max < 4) max = 4;
+            return name.Length > max ? name.Substring(0, max - 1) + "..." : name;
+        }
+
         public static bool IsUsable(string id)
         {
             if (string.IsNullOrEmpty(id)) return false;
@@ -79,8 +104,11 @@ namespace Extinction.Loot
                 case "VEST":
                 case "SALINEBAG":
                 case "IRONTABLETS":
-                case "TENT":
-                case "WORKBENCH":
+                case "IVSALINEBAG":
+                case "COOKEDMEAT":
+                case "RAWMEAT":
+                case "PIPEBOMB":
+                case "MULTIVITAMIN":
                     return true;
                 default:
                     return false;

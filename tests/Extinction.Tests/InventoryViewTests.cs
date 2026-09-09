@@ -61,6 +61,14 @@ namespace Extinction.Tests
             Assert.Equal("Fita adesiva", InventoryLabels.DisplayName("DuctTape"));
             Assert.Equal("Garrafa vazia", InventoryLabels.DisplayName("EmptyBottle"));
             Assert.Equal("Tabua", InventoryLabels.DisplayName("Plank"));
+            Assert.Equal("Alcool", InventoryLabels.DisplayName("Alcohol"));
+            Assert.Equal("Carne crua", InventoryLabels.DisplayName("RawMeat"));
+            Assert.Equal("Carne cozida", InventoryLabels.DisplayName("CookedMeat"));
+            Assert.Equal("Bomba caseira", InventoryLabels.DisplayName("PipeBomb"));
+            Assert.Equal("Bolsa de soro IV", InventoryLabels.DisplayName("IVSalineBag"));
+            Assert.True(InventoryLabels.IsUsable("CookedMeat"));
+            Assert.True(InventoryLabels.IsUsable("PipeBomb"));
+            Assert.False(InventoryLabels.IsUsable("Wood"));
             Assert.Equal("Areia", InventoryLabels.DisplayName("Sand"));
             Assert.Equal("Cimento", InventoryLabels.DisplayName("Cement"));
             Assert.Equal("Pedra", InventoryLabels.DisplayName("Stone"));
@@ -74,6 +82,15 @@ namespace Extinction.Tests
             Assert.True(InventoryLabels.IsUsable("Bandage"));
             Assert.False(InventoryLabels.IsUsable("WEAPON_PISTOL"));
             Assert.False(InventoryLabels.IsUsable("AMMO:WEAPON_PISTOL"));
+        }
+
+        [Fact]
+        public void ShortTruncatesForGridCells()
+        {
+            Assert.Equal("Agua", InventoryLabels.Short("Agua"));
+            Assert.Equal("Sulfato ferro...", InventoryLabels.Short("Sulfato ferroso"));
+            Assert.Equal("?", InventoryLabels.Short(null));
+            Assert.Equal("?", InventoryLabels.Short(""));
         }
     }
 }

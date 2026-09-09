@@ -200,6 +200,11 @@ namespace Extinction.Survival
                 _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + _config.IronTickPercent);
                 _ironNextTickMs = nowMs + _config.IronTickMs;
             }
+            if (_ivTargetBlood >= 0)
+            {
+                if (_stats.Blood >= _ivTargetBlood) _ivTargetBlood = -1;
+                else _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 3.0 * deltaSec);
+            }
 
             bool grabbedNow = nowMs < _grabLockUntilMs;
             if (_config.FatigueMode == FatigueMode.Native)
@@ -285,6 +290,10 @@ namespace Extinction.Survival
             {
                 _stats.IsImmune = true;
                 Logger.Info("Bitten: immune (infection resisted).");
+            }
+            else if (nowMs < _vitUntilMs)
+            {
+                Logger.Debug("Infection blocked by multivitamin.");
             }
             else if (PlayerInfectionPolicy.ShouldInfect(infectRoll, _config.InfectionChance, _stats.IsImmune, _stats.InfectionStage))
             {
@@ -397,6 +406,8 @@ namespace Extinction.Survival
         private int _backpackBonus;
         private long _ironUntilMs;
         private long _ironNextTickMs;
+        private double _ivTargetBlood = -1;
+        private long _vitUntilMs;
 
         public int BackpackBonus => _backpackBonus;
 
@@ -453,6 +464,64 @@ namespace Extinction.Survival
             _ironNextTickMs = nowMs + _config.IronTickMs;
             Logger.Info("Iron tablets taken (60s regen).");
             return true;
+        }
+
+        public bool UseIVSalineBag()
+        {
+            if (!_inventory.Consume("IVSalineBag")) return false;
+            _ivTargetBlood = Math.Min(100, _stats.Blood + 50);
+            Logger.Info("IV saline started (target={0:F0}).", _ivTargetBlood);
+            return true;
+        }
+
+        public bool UseMultivitamin()
+        {
+            if (!_inventory.Consume("Multivitamin")) return false;
+            _vitUntilMs = System.Environment.TickCount + 60000;
+            Logger.Info("Multivitamin taken (60s immunity).");
+            return true;
+        }
+
+        public bool TryEatRaw()
+        {
+            if (!_inventory.Consume("RawMeat")) return false;
+            RestoreHunger(30);
+            ApplyBiteWithRolls(1.0, _rng.NextDouble() < 0.15 ? 0.0 : 1.0, 1.0, (long)System.Environment.TickCount);
+            Logger.Info("Ate raw meat (risky).");
+            return true;
+        }
+
+        public bool TryEatCooked()
+        {
+            if (!_inventory.Consume("CookedMeat")) return false;
+            RestoreHunger(100);
+            Logger.Info("Ate cooked meat.");
+            return true;
+        }
+
+        public bool UsePipeBomb()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            if (!_inventory.Consume("PipeBomb")) return false;
+            try
+            {
+                if (!TryParseWeapon("WEAPON_PIPEBOMB", out var hash)) return false;
+                bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
+                if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, 1, false, true);
+                else Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, 1);
+            }
+            catch { return false; }
+            Logger.Info("Pipe bomb equipped.");
+            return true;
+        }
+
+        private static bool TryParseWeapon(string name, out WeaponHash hash)
+        {
+            if (Enum.TryParse<WeaponHash>(name, true, out hash)) return true;
+            if (uint.TryParse(name, out var raw)) { hash = (WeaponHash)raw; return true; }
+            hash = default;
+            return false;
         }
 
         public bool IronActive => System.Environment.TickCount < _ironUntilMs;

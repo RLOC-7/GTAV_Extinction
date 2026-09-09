@@ -171,6 +171,24 @@ namespace Extinction.Shelter
             return best;
         }
 
+        private bool IsCampfireNearPlayer(float radius)
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists()) return false;
+            var p = player.Position;
+            return IsCampfireNear(new WorldPosition(p.X, p.Y, p.Z), radius);
+        }
+
+        public bool IsCampfireNear(WorldPosition pos, float radius)
+        {
+            foreach (var piece in _pieces)
+            {
+                if (piece.BuildId.Equals("BUILD_CAMPFIRE", StringComparison.OrdinalIgnoreCase)
+                    && pos.DistanceTo(piece.Pos) < radius) return true;
+            }
+            return false;
+        }
+
         public bool IsNearBuildable(WorldPosition pos, float radius)
         {
             foreach (var piece in _pieces)
@@ -270,6 +288,11 @@ namespace Extinction.Shelter
                 if (r.Name.Equals(recipeName, StringComparison.OrdinalIgnoreCase)) { recipe = r; break; }
             }
             if (recipe == null) return false;
+            if (recipe.Station.Equals("Campfire", StringComparison.OrdinalIgnoreCase) && !IsCampfireNearPlayer(5f))
+            {
+                Notification.Show("Precisa de fogueira!");
+                return false;
+            }
 
             if (recipe.Result.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
             {
@@ -370,6 +393,7 @@ namespace Extinction.Shelter
                 int count = Math.Max(1, cfg.GetInt(section, "Count", 1));
                 var recipe = new Recipe(name, result, count);
                 recipe.Basic = cfg.GetBool(section, "Basic", false);
+                recipe.Station = cfg.GetString(section, "Station", string.Empty) ?? string.Empty;
                 foreach (var key in cfg.GetKeys(section))
                 {
                     if (key.Equals("Result", StringComparison.OrdinalIgnoreCase) || key.Equals("Count", StringComparison.OrdinalIgnoreCase) || key.Equals("Basic", StringComparison.OrdinalIgnoreCase)) continue;
