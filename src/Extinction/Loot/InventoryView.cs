@@ -56,6 +56,20 @@ namespace Extinction.Loot
             Cursor = 0;
         }
 
+        /// <summary>Sets the cursor, clamped to the visible page.</summary>
+        public void SetCursor(int value, int total)
+        {
+            Clamp(total);
+            int visible = Math.Min(PageSize, total - Page * PageSize);
+            if (visible <= 0)
+            {
+                Cursor = 0;
+                return;
+            }
+
+            Cursor = Math.Max(0, Math.Min(visible - 1, value));
+        }
+
         public int SelectedIndex(int total)
         {
             Clamp(total);

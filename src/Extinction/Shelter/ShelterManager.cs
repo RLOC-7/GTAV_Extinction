@@ -37,6 +37,7 @@ namespace Extinction.Shelter
         private float _ghostOffX;
         private float _ghostOffY;
         private float _ghostOffZ;
+        private bool _touchedHeight;
         private bool _placingTent;
         private uint _placedWeapon;
         private bool _hasPlacedWeapon;
@@ -447,6 +448,7 @@ namespace Extinction.Shelter
             _placingTent = false;
             _placingWorkbench = false;
             _placeAnchor = playerPos;
+            _touchedHeight = false;
             AimFollow = true;
             _ghostOffX = 0f;
             _ghostOffY = 0f;
@@ -466,6 +468,7 @@ namespace Extinction.Shelter
             _placingTent = true;
             _placingWorkbench = false;
             _placeAnchor = playerPos;
+            _touchedHeight = false;
             AimFollow = true;
             _ghostOffX = 0f;
             _ghostOffY = 0f;
@@ -572,6 +575,7 @@ namespace Extinction.Shelter
             _placingTent = false;
             _placingWorkbench = true;
             _placeAnchor = playerPos;
+            _touchedHeight = false;
             AimFollow = true;
             _ghostOffX = 0f;
             _ghostOffY = 0f;
@@ -616,7 +620,24 @@ namespace Extinction.Shelter
         {
             if (!IsPlacing) return;
             _ghostOffZ += dz;
-            if (dz != 0f) AimFollow = false;
+            if (dz != 0f) { AimFollow = false; _touchedHeight = true; }
+        }
+
+        public bool NudgePlacing(System.Windows.Forms.Keys key, bool fine)
+        {
+            if (!IsPlacing) return false;
+            float step = fine ? 0.1f : 0.5f;
+            float rot = fine ? 5f : 15f;
+            float hstep = fine ? 0.1f : 0.5f;
+            if (key == System.Windows.Forms.Keys.Up) { UpdateGhost(0f, step, 0f); return true; }
+            if (key == System.Windows.Forms.Keys.Down) { UpdateGhost(0f, -step, 0f); return true; }
+            if (key == System.Windows.Forms.Keys.Left) { UpdateGhost(-step, 0f, 0f); return true; }
+            if (key == System.Windows.Forms.Keys.Right) { UpdateGhost(step, 0f, 0f); return true; }
+            if (key == System.Windows.Forms.Keys.Z) { UpdateGhost(0f, 0f, -rot); return true; }
+            if (key == System.Windows.Forms.Keys.X) { UpdateGhost(0f, 0f, rot); return true; }
+            if (key == System.Windows.Forms.Keys.PageUp) { UpdateGhostHeight(hstep); return true; }
+            if (key == System.Windows.Forms.Keys.PageDown) { UpdateGhostHeight(-hstep); return true; }
+            return false;
         }
 
         public void ConfirmPlacing()
@@ -665,6 +686,7 @@ namespace Extinction.Shelter
                 Notification.Show("Local invalido!");
                 return;
             }
+            SnapGhostToGround();
             var survival = Survival();
             if (survival == null || !survival.Inventory.Consume(_placingBuildId))
             {
@@ -700,8 +722,21 @@ namespace Extinction.Shelter
             Notification.Show($"{def.Label} colocada!");
         }
 
+        private void SnapGhostToGround()
+        {
+            if (_touchedHeight) return;
+            var ground = Extinction.WorldGeometry.TryGetGround(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
+            if (ground == null) return;
+            _ghostPos = ground.Value;
+            if (_ghostProp != null && _ghostProp.Exists())
+            {
+                try { _ghostProp.Position = new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z); } catch { }
+            }
+        }
+
         private void ConfirmTent()
         {
+            SnapGhostToGround();
             var survival = Survival();
             if (survival == null || !survival.Inventory.Consume("Tent"))
             {
@@ -734,6 +769,7 @@ namespace Extinction.Shelter
 
         private void ConfirmWorkbench()
         {
+            SnapGhostToGround();
             var survival = Survival();
             if (survival == null || !survival.Inventory.Consume("Workbench"))
             {

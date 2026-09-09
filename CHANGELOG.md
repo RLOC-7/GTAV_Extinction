@@ -5,6 +5,24 @@ All notable changes to GTA V: Extinction will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-09-08
+
+### Fixed
+
+- **Setas `←/→` na grade movem o cursor entre colunas** (antes paginavam e impediam alcançar as outras colunas), com trava na borda da linha via `GridNav` puro; paginação da grade foi para `PgUp/PgDn` (lista/craft continuam com `←/→`). (329 → 333 testes).
+
+## [0.8.0] - 2026-09-08
+
+### Added
+
+- **Mochila em grade (aba principal).** `InventoryHud` abre na grade 5x3 com a identidade `Extinction.UI` (painel + filete neon + `PESO: x/y kg` + mini-barra, vermelha no overload); setas movem por linha, `←/→` pagina, `Enter` usa, `C` cicla Grade→Lista→Fabricar. Peso informativo via `InventoryWeight` puro (30kg + bônus da mochila; nada bloqueia loot). `[Loot]` ganha GridCols/GridRows (324 → 329 testes).
+
+## [0.7.3] - 2026-09-08
+
+### Added
+
+- **Fundação `Extinction.UI` (identidade mochila).** `MenuTheme` puro (fundo quase-preto, accent neon `#00FF66`, slots; `[Menu]` com AccentR/G/B, BgOpacity, SlotOpacity, Scale) + `MenuGeometry` pura (painel centralizado 1280x720, grade row-major) + adapters `MenuChrome` (fundo + filete + título + subtítulo + rodapé) e `SlotGrid` (slots + destaque de seleção), tudo best-effort. Base para unificar mochila/trader/abrigo; sem mudança de comportamento (316 → 324 testes).
+
 ## [Unreleased]
 
 ### Added
@@ -16,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Construção por mira.** Fantasma segue a mira (tenda inclusa, fim do +3m fixo); scroll gira, `PgUp/PgDn` altura, `Shift` fino em tudo, arma restaurada; barricada de madeira usa `prop_fncwood_16b`; clamp de altura (313 → 314 testes).
 - **Fixes construção.** Altura do fantasma = solo + PgUp (mira só XY, sem flutuar); roleta de armas travada no posicionamento; baú em 2 colunas (mochila esq / baú dir, `←/→` foco) com quantidade `Q` (1/5/Tudo); `Deposit/Withdraw` com quantidade (314 → 316 testes).
 - **Fixes tenda/roda/baú.** Confirmar lê o transform do fantasma (peça fica onde foi posicionada) + `FREEZE` em tudo colocado; `BLOCK_WEAPON_WHEEL_THIS_FRAME` de verdade na roleta; cabeçalho do baú em 3 linhas com painel largo.
+- **Fixes posicionamento.** Altura crava no solo sem PgUp; setas/Z/X/PgUp/PgDn funcionam por evento (passos fixos, `Shift` fino) além do polling; `R` alterna mira/âncora.
 - **Posicionamento por uso + âncora.** `TENT/WORKBENCH/BUILD_*` usáveis no `I` abrem o fantasma; `E` nunca auto-posiciona (loot desbloqueado); `R` alterna `LIVRE`/`ANCORADO`, ajuste manual ancora; bancada no fluxo fantasma; alcance a partir do player sem tenda.
 - **Fixes craft/supressor.** Supressor aceita nome com/sem `WEAPON_` + avisa instalado/incompatível; craft sem material avisa `Falta X (tem/precisa)`; barricada de ferro na aba `C` (311 → 312 testes).
 - **Bancada portátil + colete + bônus soldier.** Item `Workbench` (craft: bancada em qualquer lugar, recolhe 100%); `Vest` (armor 100, trader 18); corpos Soldier rolam bônus na tabela militar (`Tent`/`Vest`); madeiras e fogueira viram básicas.

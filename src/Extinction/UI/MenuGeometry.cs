@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 
 namespace Extinction.UI
@@ -53,6 +54,23 @@ namespace Extinction.UI
             }
 
             return cells;
+        }
+
+        /// <summary>
+        /// Largest square slot that fits a cols×rows grid with gap spacing
+        /// inside the available width/height. Never negative.
+        /// </summary>
+        public static float FitSlot(float availW, float availH, int cols, int rows, float gap)
+        {
+            if (cols <= 0 || rows <= 0 || availW <= 0 || availH <= 0)
+            {
+                return 0f;
+            }
+
+            float byW = (availW - (cols - 1) * gap) / cols;
+            float byH = (availH - (rows - 1) * gap) / rows;
+            float slot = Math.Min(byW, byH);
+            return slot < 0 ? 0 : slot;
         }
     }
 }

@@ -1,3 +1,9 @@
+// PROTÓTIPO (não compila, referência visual apenas).
+// Layout de referência para a identidade dos menus (0.7.3+): painel
+// quase-preto translúcido + filete neon + título + barra de peso + grade.
+// A implementação oficial vive em src/Extinction/UI (MenuTheme, MenuChrome,
+// SlotGrid) sobre SHVDN nativo, sem a dependência NativeUI usada aqui.
+// Original: mochilaUI.cs (raiz do repo).
 using System;
 using System.Drawing;
 using System.Windows.Forms;
@@ -50,7 +56,7 @@ public class InventarioMod : Script
         tituloInventario = new UIResText("INVENTARIO_", new Point(585, 320), 0.65f)
         {
             Color = Color.FromArgb(255, 0, 255, 102),
-            Font = GTA.UI.Font.ChaletComभी
+            Font = GTA.UI.Font.ChaletLondon
         };
 
         // 4. Barra de Peso (Fundo e Preenchimento)

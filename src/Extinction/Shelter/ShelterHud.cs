@@ -242,8 +242,8 @@ namespace Extinction.Shelter
         {
             var shelter = Shelter();
             string anchor = shelter != null && shelter.AimFollow ? "MIRA LIVRE" : "ANCORADO";
-            DrawLine($"[{anchor}] Mira posiciona | Scroll gira | PgUp/PgDn altura | R ancora | Enter confirma | E recolhe | Backspace cancela",
-                640f, 600f, 0.28f, Color.FromArgb(255, 240, 240, 240));
+            DrawLine($"[{anchor}] Mira posiciona | Scroll/Setas/Z/X/PgUp/PgDn ajustam (Shift fino) | R ancora | Enter confirma | E recolhe",
+                640f, 600f, 0.26f, Color.FromArgb(255, 240, 240, 240));
         }
 
         private int RowCount()

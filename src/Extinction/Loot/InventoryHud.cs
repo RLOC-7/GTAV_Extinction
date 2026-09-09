@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using Extinction.Core;
 using Extinction.Survival;
+using Extinction.UI;
 using GTA;
 using GTA.UI;
 
@@ -12,17 +13,40 @@ namespace Extinction.Loot
     {
         private readonly GameContext _context;
         private SurvivalManager _survivalManager;
+        private enum Tab
+        {
+            Grid = 0,
+            List = 1,
+            Craft = 2
+        }
+
         private readonly InventoryView _view = new InventoryView();
+        private readonly InventoryView _gridView = new InventoryView();
         private readonly InventoryView _craftView = new InventoryView();
         private List<KeyValuePair<string, int>> _items = new List<KeyValuePair<string, int>>();
         private List<Recipe> _basicRecipes = new List<Recipe>();
+        private MenuTheme _theme = MenuTheme.Default();
+        private Tab _tab = Tab.Grid;
+        private int _gridCols = 5;
+        private int _gridRows = 3;
 
-        public bool CraftMode { get; private set; }
+        public bool CraftMode => _tab == Tab.Craft;
 
         public void ToggleCraft()
         {
             if (!IsOpen) return;
-            CraftMode = !CraftMode;
+            _tab = _tab == Tab.Craft ? Tab.Grid : Tab.Craft;
+            _craftView.Reset();
+            _gridView.Reset();
+        }
+
+        /// <summary>Cycles Grid -&gt; Lista -&gt; Fabricar.</summary>
+        public void CycleTab()
+        {
+            if (!IsOpen) return;
+            _tab = (Tab)(((int)_tab + 1) % 3);
+            _gridView.Reset();
+            _view.Reset();
             _craftView.Reset();
         }
 
@@ -39,37 +63,66 @@ namespace Extinction.Loot
             var cfg = _context.Configuration;
             _view.PageSize = Math.Max(2, Math.Min(12, cfg.GetInt("Loot", "InventoryPageSize", 6)));
             _craftView.PageSize = _view.PageSize;
-            Logger.Info("Inventory HUD initialized (pageSize={0}).", _view.PageSize);
+            _gridCols = Math.Max(1, Math.Min(8, cfg.GetInt("Loot", "GridCols", 5)));
+            _gridRows = Math.Max(1, Math.Min(6, cfg.GetInt("Loot", "GridRows", 3)));
+            _gridView.PageSize = _gridCols * _gridRows;
+            _theme = MenuTheme.FromConfig(cfg);
+            Logger.Info("Inventory HUD initialized (pageSize={0}, grid={1}x{2}).", _view.PageSize, _gridCols, _gridRows);
         }
 
         public void Toggle()
         {
             IsOpen = !IsOpen;
-            if (IsOpen) { _view.Reset(); CraftMode = false; Refresh(); }
+            if (IsOpen) { _view.Reset(); _gridView.Reset(); _tab = Tab.Grid; Refresh(); }
         }
 
         public void Close()
         {
             IsOpen = false;
-            CraftMode = false;
+            _tab = Tab.Grid;
         }
 
         public void MoveCursor(int delta)
         {
             if (!IsOpen) return;
             Refresh();
-            if (CraftMode) _craftView.MoveCursor(delta, _basicRecipes.Count);
-            else _view.MoveCursor(delta, _items.Count);
+            if (_tab == Tab.Craft) { _craftView.MoveCursor(delta, _basicRecipes.Count); return; }
+            if (_tab == Tab.Grid) { _gridView.MoveCursor(delta * _gridCols, _items.Count); return; }
+            _view.MoveCursor(delta, _items.Count);
+        }
+
+        /// <summary>
+        /// Horizontal moves: cursor between columns on the grid tab,
+        /// page turn on the list/craft tabs.
+        /// </summary>
+        public void MoveCursorHorizontal(int delta)
+        {
+            if (!IsOpen) return;
+            Refresh();
+            if (_tab == Tab.Grid)
+            {
+                int visible = Math.Min(_gridView.PageSize, _items.Count - _gridView.Page * _gridView.PageSize);
+                _gridView.SetCursor(GridNav.MoveHorizontal(_gridView.Cursor, delta, _gridCols, visible), _items.Count);
+                return;
+            }
+
+            ChangePage(delta);
         }
 
         public void ChangePage(int delta)
         {
             if (!IsOpen) return;
             Refresh();
-            if (CraftMode)
+            if (_tab == Tab.Craft)
             {
                 if (delta > 0) _craftView.NextPage(_basicRecipes.Count);
                 else _craftView.PrevPage(_basicRecipes.Count);
+                return;
+            }
+            if (_tab == Tab.Grid)
+            {
+                if (delta > 0) _gridView.NextPage(_items.Count);
+                else _gridView.PrevPage(_items.Count);
                 return;
             }
             if (delta > 0) _view.NextPage(_items.Count);
@@ -89,7 +142,8 @@ namespace Extinction.Loot
                 if (shelter != null && shelter.Craft(_basicRecipes[craftIndex].Name)) Refresh();
                 return;
             }
-            int index = _view.SelectedIndex(_items.Count);
+            var activeView = _tab == Tab.Grid ? _gridView : _view;
+            int index = activeView.SelectedIndex(_items.Count);
             if (index < 0) return;
             string id = _items[index].Key;
             if (!InventoryLabels.IsUsable(id)) return;
@@ -119,7 +173,7 @@ namespace Extinction.Loot
                 case "DIRTYWATER": survival.TryDrinkDirty(); break;
             }
             Refresh();
-            _view.Clamp(_items.Count);
+            activeView.Clamp(_items.Count);
             if (_items.Count == 0) Close();
         }
 
@@ -130,7 +184,8 @@ namespace Extinction.Loot
             if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
             try { if (player.IsInVehicle()) { Close(); return; } } catch { }
             Refresh();
-            Draw();
+            if (_tab == Tab.Grid) DrawGrid();
+            else Draw();
         }
 
         private void Refresh()
@@ -144,6 +199,7 @@ namespace Extinction.Loot
                 _items.AddRange(sorted);
             }
             _view.Clamp(_items.Count);
+            _gridView.Clamp(_items.Count);
             _basicRecipes.Clear();
             Shelter.ShelterManager shelter = null;
             try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
@@ -155,6 +211,89 @@ namespace Extinction.Loot
                 }
             }
             _craftView.Clamp(_basicRecipes.Count);
+        }
+
+        private void DrawGrid()
+        {
+            var theme = _theme;
+            float s = theme.Scale;
+            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
+
+            var survival = Survival();
+            double totalKg = survival != null ? InventoryWeight.TotalKg(survival.Inventory.Counts) : 0.0;
+            int bonus = survival != null ? survival.BackpackBonus : 0;
+            double capKg = InventoryWeight.CapacityKg(bonus);
+            double frac = InventoryWeight.Fraction(totalKg, capKg);
+
+            int pages = Math.Max(1, _gridView.PageCount(_items.Count));
+            string subtitle = $"PESO: {totalKg:F1} / {capKg:F1} kg";
+            string footer = $"Pag {_gridView.Page + 1}/{pages} | Setas navega | PgUp/PgDn pagina | Enter usa | C lista";
+            MenuChrome.DrawPanel(theme, panel, "MOCHILA", subtitle, footer);
+
+            float barW = 150f * s;
+            float barH = 8f * s;
+            float barX = panel.X + panel.Width - 25f * s - barW;
+            float barY = panel.Y + 36f * s;
+            try
+            {
+                new ContainerElement(new PointF(barX, barY), new SizeF(barW, barH), theme.Slot).Draw();
+                float fillW = barW * (float)Math.Min(1.0, frac);
+                if (fillW > 0.5f)
+                {
+                    var fillColor = frac > 1.0 ? Color.FromArgb(255, 220, 50, 50) : theme.Accent;
+                    new ContainerElement(new PointF(barX, barY), new SizeF(fillW, barH), fillColor).Draw();
+                }
+            }
+            catch { }
+
+            float gap = 15f * s;
+            float ox = panel.X + 25f * s;
+            float oy = panel.Y + 64f * s;
+            float availW = panel.Width - 50f * s;
+            float availH = panel.Height - 64f * s - 44f * s;
+            float slot = MenuGeometry.FitSlot(availW, availH, _gridCols, _gridRows, gap);
+            if (slot <= 0) return;
+
+            var cells = MenuGeometry.GridCells(ox, oy, _gridCols, _gridRows, slot, gap);
+            int start = _gridView.Page * _gridView.PageSize;
+            int visible = Math.Min(_gridView.PageSize, _items.Count - start);
+            if (visible < 0) visible = 0;
+
+            SlotGrid.Draw(theme, cells, _gridView.Cursor);
+
+            if (_items.Count == 0)
+            {
+                DrawLine("Vazia - saqueie com E", panel.X + panel.Width / 2f, oy + 20f * s, 0.25f * s, theme.Muted);
+                return;
+            }
+
+            for (int i = 0; i < visible; i++)
+            {
+                var kv = _items[start + i];
+                var cell = cells[i];
+                bool selected = i == _gridView.Cursor;
+                var nameColor = selected ? theme.Accent : theme.Text;
+                try
+                {
+                    var name = new TextElement(
+                        ShortCell(InventoryLabels.DisplayName(kv.Key)),
+                        new PointF(cell.X + 8f * s, cell.Y + 8f * s),
+                        0.24f * s, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                    name.Draw();
+                    var count = new TextElement(
+                        "x" + kv.Value,
+                        new PointF(cell.X + 8f * s, cell.Y + 8f * s + 22f * s),
+                        0.22f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                    count.Draw();
+                }
+                catch { }
+            }
+        }
+
+        private static string ShortCell(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "?";
+            return name.Length > 14 ? name.Substring(0, 13) + "..." : name;
         }
 
         private void Draw()
@@ -180,7 +319,7 @@ namespace Extinction.Loot
             }
             catch { }
 
-            DrawLine("MOCHILA (I fecha, C fabrica)", x + w / 2f, y + 8f, 0.3f, Color.FromArgb(255, 240, 240, 240));
+            DrawLine("MOCHILA (I fecha, C aba)", x + w / 2f, y + 8f, 0.3f, Color.FromArgb(255, 240, 240, 240));
             if (_items.Count == 0)
             {
                 DrawLine("Vazia - saqueie com E", x + w / 2f, y + 8f + lineH, 0.25f, Color.FromArgb(255, 180, 180, 180));

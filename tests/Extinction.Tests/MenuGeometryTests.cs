@@ -42,6 +42,15 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void FitSlotUsesTightestDimension()
+        {
+            Assert.Equal(138f, MenuGeometry.FitSlot(750f, 500f, 5, 3, 15f), 3);
+            Assert.Equal(43.333f, MenuGeometry.FitSlot(500f, 160f, 5, 3, 15f), 3);
+            Assert.Equal(0f, MenuGeometry.FitSlot(0f, 500f, 5, 3, 15f));
+            Assert.Equal(0f, MenuGeometry.FitSlot(10f, 10f, 5, 3, 100f));
+        }
+
+        [Fact]
         public void GridCellsRejectDegenerateInput()
         {
             Assert.Empty(MenuGeometry.GridCells(0f, 0f, 0, 3, 136f, 15f));

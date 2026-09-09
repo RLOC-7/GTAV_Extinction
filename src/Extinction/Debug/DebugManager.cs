@@ -197,13 +197,13 @@ namespace Extinction.Debug
                 return;
             }
 
-            if (HandleInventoryKey(e.KeyCode))
+            if (HandleInventoryKey(e.KeyCode, e.Shift))
             {
                 return;
             }
         }
 
-        private bool HandleInventoryKey(Keys key)
+        private bool HandleInventoryKey(Keys key, bool shift)
         {
             Shelter.ShelterManager shelterManager = null;
             try { shelterManager = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
@@ -213,6 +213,7 @@ namespace Extinction.Debug
                 if (key == Keys.Back) { shelterManager.CancelPlacing(); return true; }
                 if (key == Keys.R) { shelterManager.ToggleAimFollow(); return true; }
                 if (key == LootKey) { shelterManager.PickupPlacing(); return true; }
+                if (shelterManager.NudgePlacing(key, shift)) return true;
                 return false;
             }
 
@@ -250,7 +251,7 @@ namespace Extinction.Debug
                 if (key == Keys.Enter) { shop.BuySelected(); return true; }
                 return false;
             }
-            if (key == Keys.C) { hud.ToggleCraft(); return true; }
+            if (key == Keys.C) { hud.CycleTab(); return true; }
             if (key == InventoryCloseKey)
             {
                 hud.Close();
@@ -258,8 +259,10 @@ namespace Extinction.Debug
             }
             if (key == Keys.Up) { hud.MoveCursor(-1); return true; }
             if (key == Keys.Down) { hud.MoveCursor(1); return true; }
-            if (key == Keys.Left) { hud.ChangePage(-1); return true; }
-            if (key == Keys.Right) { hud.ChangePage(1); return true; }
+            if (key == Keys.Left) { hud.MoveCursorHorizontal(-1); return true; }
+            if (key == Keys.Right) { hud.MoveCursorHorizontal(1); return true; }
+            if (key == Keys.PageUp) { hud.ChangePage(-1); return true; }
+            if (key == Keys.PageDown) { hud.ChangePage(1); return true; }
             if (key == Keys.Enter) { hud.UseSelected(); return true; }
             return false;
         }

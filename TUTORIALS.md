@@ -223,10 +223,10 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) ativam o fantasma **pelo uso** (nada pelo `E`). | — |
 | Mira | No modo construção: o fantasma segue a mira até o 1º ajuste ou `R` (ancora); `R` alterna `LIVRE`/`ANCORADO`. | — |
 | Scroll do mouse | Gira a peça (15° por notch, 5° com `Shift`); a arma é restaurada. | — |
-| `PgUp` / `PgDn` | Sobe/desce a peça (1.0m/s, 0.2m/s com `Shift`). | — |
-| `↑/↓/←/→` seguradas | Ajuste fino relativo (0.5m normal). | — |
-| `Z` / `X` segurados | Giram a peça (45°/s normal). | — |
-| `Shift` segurado | Ajuste fino em tudo (0.1m / 5°). | — |
+| `PgUp` / `PgDn` | Sobe/desce a peça (0.5m, 0.1m com `Shift`); sem mexer, altura = solo. | — |
+| `↑/↓/←/→` | Move em passos fixos (0.5m, 0.1m com `Shift`). | — |
+| `Z` / `X` | Giram em passos (15°, 5° com `Shift`). | — |
+| `R` | Alterna mira livre / ancorado. | — |
 | `Enter` / `E` / `Backspace` | No modo construção: confirma / recolhe (50%) / cancela. | — |
 | `Q` (baú aberto) | Alterna quantidade: 1 → 5 → Tudo (`Enter` transfere). Baú em 2 colunas (mochila esq / baú dir, `←/→` foco). | — |
 
