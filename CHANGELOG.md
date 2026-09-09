@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Menu admin (F9).** UI com abas Zumbis/Eventos/Player/Itens (dar itens p/ teste)/Mundo; debug e overlay ligam pelo menu; hotkeys F6/F7/F10/F11/F12 removidos (`MenuKey` configurável); aba Eventos com status ao vivo e force com bypass de Safe.
 - **Densidade, IA e noise.** Carros abandonados por categoria (`[Abandoned.*]`, 1x cada) + reparo `Shift+E` em 3 etapas (`RepairKit`); agarrão do Brute (50% dano + sem sprint 3s + fadiga); matilha (chamado atrai próximos), faro (rastro de sangue 60s); noise por calibre (pistola 60 → explosão 200) e movimento contínuo (sprint 40/corrida 25/andar 10); `GrabChance`/`PackCallRadius` no ini.
+- **Despawn estável + vida distante.** Morto só sai após 60s fora de vista (saque pausa, teto 5min); vivo visto há <10s nunca sofre cull; ex-horda isento 60s; perda silenciosa respawna; tráfego distante 200-400m (sem aviões); spawn com 50% de modelos ambientes.
 
 ## [0.9.1] - 2026-09-09
 
