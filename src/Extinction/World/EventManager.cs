@@ -59,15 +59,47 @@ namespace Extinction.World
 
         public bool ForceEvent(string name)
         {
+            return ForceEvent(name, false);
+        }
+
+        public bool ForceEvent(string name, bool bypassSafe)
+        {
             if (!Enum.TryParse<WorldEventType>(name, true, out var type)) return false;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return false;
             var playerPos = ToWorld(player.Position);
-            if (type != WorldEventType.SupplyDrop && IsSafePosition(playerPos)) return false;
+            if (!bypassSafe && type != WorldEventType.SupplyDrop && IsSafePosition(playerPos)) return false;
             long nowMs = Environment.TickCount;
             Fire(type, player, playerPos, nowMs);
             _lastMs[type] = nowMs;
             return true;
+        }
+
+        public List<EventStatus> GetStatus()
+        {
+            var list = new List<EventStatus>();
+            long nowMs = Environment.TickCount;
+            var cfg = _context.Configuration;
+            foreach (WorldEventType type in Enum.GetValues(typeof(WorldEventType)))
+            {
+                string prefix = type.ToString();
+                int active = 0;
+                foreach (var a in _active)
+                {
+                    if (a.Type == type) active++;
+                }
+                _lastMs.TryGetValue(type, out var last);
+                long cooldown = cfg.GetInt("Events", prefix + "CooldownMs", 1200000);
+                long left = last > 0 ? Math.Max(0, last + cooldown - nowMs) : 0;
+                list.Add(new EventStatus
+                {
+                    Type = type,
+                    Enabled = cfg.GetBool("Events", prefix + "Enabled", true),
+                    ActiveCount = active,
+                    CooldownLeftMs = left
+                });
+            }
+            return list;
         }
 
         private void TryFire(WorldEventType type, long nowMs, Ped player, WorldPosition playerPos, bool allowInSafe, bool safe)

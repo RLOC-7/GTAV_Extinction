@@ -10,6 +10,14 @@ namespace Extinction.World
         Rescue = 5
     }
 
+    public struct EventStatus
+    {
+        public WorldEventType Type;
+        public bool Enabled;
+        public int ActiveCount;
+        public long CooldownLeftMs;
+    }
+
     public static class EventPolicy
     {
         public static bool ShouldTrigger(long nowMs, long lastMs, long cooldownMs, double roll, double chance)

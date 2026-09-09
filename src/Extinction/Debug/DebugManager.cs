@@ -327,8 +327,18 @@ namespace Extinction.Debug
             try { eventsManager = _context.Services.Resolve<World.EventManager>(); } catch { }
             if (eventsManager == null) { Notify("Sem eventos"); return; }
             string key = name.ToLowerInvariant() == "supplydrop" ? "SupplyDrop" : name;
-            if (eventsManager.ForceEvent(key)) Notify("Evento: " + name);
+            if (eventsManager.ForceEvent(key, true)) Notify("Evento: " + name);
             else Notify("Falhou");
+        }
+
+        public List<World.EventStatus> EventStatuses()
+        {
+            try
+            {
+                var eventsManager = _context.Services.Resolve<World.EventManager>();
+                return eventsManager != null ? eventsManager.GetStatus() : new List<World.EventStatus>();
+            }
+            catch { return new List<World.EventStatus>(); }
         }
 
         public void CheatHeal()

@@ -37,15 +37,7 @@ namespace Extinction.Debug
                 new MenuItem("Limpar zumbis", () => _debugManager.ClearAllZombies()),
                 new MenuItem("Contar (log)", () => _debugManager.LogZombies())
             }));
-            _tabs.Add(new MenuTab("Eventos", new List<MenuItem>
-            {
-                new MenuItem("Supply drop", () => _debugManager.FireEvent("SupplyDrop")),
-                new MenuItem("Surto", () => _debugManager.FireEvent("Outbreak")),
-                new MenuItem("Comboio", () => _debugManager.FireEvent("Convoy")),
-                new MenuItem("Helicoptero", () => _debugManager.FireEvent("Helicopter")),
-                new MenuItem("Saqueadores", () => _debugManager.FireEvent("Looters")),
-                new MenuItem("Resgate", () => _debugManager.FireEvent("Rescue"))
-            }));
+            RebuildEventsTab();
             _tabs.Add(new MenuTab("Player", new List<MenuItem>
             {
                 new MenuItem("Curar tudo", () => _debugManager.CheatHeal()),
@@ -98,6 +90,36 @@ namespace Extinction.Debug
             IsOpen = !IsOpen;
             _tab = 0;
             _cursor = 0;
+            if (IsOpen) RebuildEventsTab();
+        }
+
+        private void RebuildEventsTab()
+        {
+            var statuses = _debugManager.EventStatuses();
+            var items = new List<MenuItem>();
+            string[] names = { "SupplyDrop", "Outbreak", "Convoy", "Helicopter", "Looters", "Rescue" };
+            string[] labels = { "Supply drop", "Surto", "Comboio", "Helicoptero", "Saqueadores", "Resgate" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                string id = names[i];
+                string suffix = string.Empty;
+                foreach (var s in statuses)
+                {
+                    if (s.Type.ToString() == id)
+                    {
+                        if (!s.Enabled) suffix = " [OFF]";
+                        else if (s.ActiveCount > 0) suffix = $" (ativo {s.ActiveCount})";
+                        else if (s.CooldownLeftMs > 0) suffix = $" ({s.CooldownLeftMs / 1000}s)";
+                        break;
+                    }
+                }
+                items.Add(new MenuItem(labels[i] + suffix, () => _debugManager.FireEvent(id)));
+            }
+            for (int i = 0; i < _tabs.Count; i++)
+            {
+                if (_tabs[i].Name == "Eventos") { _tabs[i] = new MenuTab("Eventos", items); return; }
+            }
+            _tabs.Insert(1, new MenuTab("Eventos", items));
         }
 
         public void Close()
