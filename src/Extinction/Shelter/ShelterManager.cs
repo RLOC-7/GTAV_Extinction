@@ -59,7 +59,13 @@ namespace Extinction.Shelter
 
         public int StorageCapPerItem => 25 * Math.Max(1, Level);
 
-        public float ProtectionRadius => 25f * Level;
+        public float ProtectionRadius => 100f;
+
+        public bool IsInTentSafezone(WorldPosition pos)
+        {
+            if (!HasShelter) return false;
+            return Position.DistanceTo(pos) < ProtectionRadius;
+        }
 
         public ShelterManager(GameContext context) { _context = context; }
 

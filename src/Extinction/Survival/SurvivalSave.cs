@@ -15,12 +15,16 @@ namespace Extinction.Survival
         public InfectionStage InfectionStage = InfectionStage.None;
         public bool IsImmune;
         public int BackpackBonus;
+        public float SpawnX;
+        public float SpawnY;
+        public float SpawnZ;
+        public bool HasSpawn;
         public Dictionary<string, int> Items = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     }
 
     public static class SurvivalSave
     {
-        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items, int backpackBonus = 0)
+        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items, int backpackBonus = 0, float spawnX = 0, float spawnY = 0, float spawnZ = 0, bool hasSpawn = false)
         {
             var sb = new StringBuilder();
             sb.AppendLine("SaveVersion=" + Core.SaveFiles.SaveVersion);
@@ -33,6 +37,13 @@ namespace Extinction.Survival
             sb.AppendLine("InfectionStage=" + stats.InfectionStage);
             sb.AppendLine("IsImmune=" + (stats.IsImmune ? "true" : "false"));
             sb.AppendLine("BackpackBonus=" + Math.Max(0, Math.Min(200, backpackBonus)));
+            if (hasSpawn)
+            {
+                sb.AppendLine("[Spawn]");
+                sb.AppendLine("X=" + spawnX.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("Y=" + spawnY.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("Z=" + spawnZ.ToString(CultureInfo.InvariantCulture));
+            }
             sb.AppendLine("[Inventory]");
             if (items != null)
             {
@@ -89,6 +100,17 @@ namespace Extinction.Survival
                         recognized = true;
                     }
                 }
+                else if (section.Equals("Spawn", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool coord = TryReadCoord(key, "X", value, v => data.SpawnX = v)
+                        || TryReadCoord(key, "Y", value, v => data.SpawnY = v)
+                        || TryReadCoord(key, "Z", value, v => data.SpawnZ = v);
+                    if (coord)
+                    {
+                        data.HasSpawn = true;
+                        recognized = true;
+                    }
+                }
                 else if (section.Equals("Inventory", StringComparison.OrdinalIgnoreCase))
                 {
                     if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) && count > 0)
@@ -99,6 +121,14 @@ namespace Extinction.Survival
                 }
             }
             return recognized;
+        }
+
+        private static bool TryReadCoord(string key, string expected, string value, Action<float> set)
+        {
+            if (!key.Equals(expected, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) return false;
+            set(v);
+            return true;
         }
 
         private static double Round1(double v)

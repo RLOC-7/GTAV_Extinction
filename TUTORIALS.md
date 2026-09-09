@@ -166,6 +166,9 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 | `/extinction morphine` | Usa 1 morfina: recupera 30% do HP (só se ferido). |
 | `/extinction medkit` | Usa 1 kit médico: HP cheio + limpa sangramento. |
 | Novos itens | `IVSalineBag` (+50 sangue gradual), `Multivitamin` (imune 60s), `CookedMeat` (fogueira), `RawMeat` (risco), `PipeBomb` (equipa), `RepairKit` agora de `VehicleParts+Metal`; recursos: `Alcohol/Battery/Matches/Plastic/Wood/Rags/VehicleParts/WeaponsParts`. | — |
+| Morte e mapa | Morreu = nasce aleatório no mapa (terra) + status resetados; posição salva a cada 30s (volta de onde parou); sem item `Mapa` = sem minimap e sem barras HP/stamina. | — |
+| Tenda 100m | Safezone de 100m na tenda (spawn/conversão bloqueados, perseguição entra); com `Mapa`, caçadores (`Chasing/Attacking/Searching`) marcados de vermelho. | — |
+| Drop defendido | 6 militares guardam a caixa + 35% de bandidos; tiers rebalanceados. | — |
 | `U` | Abre o painel de skills (`↑/↓` + `Enter` gasta ponto, `Esc` fecha). | — |
 | `/extinction xp` | Mostra nível, XP, pontos e dificuldade. | — |
 | `/extinction skill [nome]` | Gasta 1 ponto na skill (combat/survival/scavenging/medical/engineering/stealth). | — |
@@ -215,6 +218,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | --- | --- | --- |
 | `F9` | Abre / fecha o menu admin (Zumbis, Eventos, Player, Itens, Mundo). A aba Eventos mostra status ao vivo (`[OFF]`, `ativo N`, cooldown em s) e força o spawn mesmo em Safe. | `MenuKey` |
 | `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). Posicionar nunca mais bloqueia o loot. | `LootKey` (`[Loot]`) |
+| `F10` | Menu sistema: infecção global on/off, blackout, 5 slots de veículo, status. | — |
 | `Shift+E` (perto de veículo) | Repara 33% com 1 `RepairKit` (3 usos = 100%). | — |
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |

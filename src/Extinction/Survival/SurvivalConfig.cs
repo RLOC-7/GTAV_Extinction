@@ -46,6 +46,7 @@ namespace Extinction.Survival
 
         public int InitialBandages = 1;
         public int InitialAntibiotics = 0;
+        public bool RespawnRandom = true;
         public double MorphineHealPercent = 30.0;
 
         public FatigueMode FatigueMode = FatigueMode.Custom;

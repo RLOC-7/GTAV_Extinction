@@ -23,6 +23,8 @@ config/*.ini.copy
 config/extinction_save.ini
 config/extinction_followers.ini
 config/extinction_shelter.ini
+config/extinction_vehicles.ini
+config/extinction_progression.ini
 
 # IDE
 .idea/

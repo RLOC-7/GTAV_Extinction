@@ -90,8 +90,9 @@ namespace Extinction.Horde
             try
             {
                 if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
-                if (_zoneManager == null) return false;
-                return Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones);
+                if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                return shelter != null && shelter.IsInTentSafezone(pos);
             }
             catch { return false; }
         }

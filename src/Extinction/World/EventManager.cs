@@ -202,6 +202,46 @@ namespace Extinction.World
             return "Military";
         }
 
+        private void SpawnDropGuards(ActiveEvent active)
+        {
+            Survivors.SurvivorManager survivors = null;
+            try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+            if (survivors == null) return;
+            for (int i = 0; i < 6; i++)
+            {
+                try
+                {
+                    var p = RingPoint(active.Target, 3f, 10f) ?? active.Target;
+                    var ped = survivors.SpawnAt(p, Survivors.SurvivorType.Military, true);
+                    if (ped != null) active.Peds.Add(ped);
+                }
+                catch (Exception ex) { Logger.Debug("Drop guard failed: {0}", ex.Message); }
+            }
+            Logger.Info("Event: 6 military guards at drop.");
+        }
+
+        private void MaybeSpawnDropHostiles(ActiveEvent active, Ped player, long nowMs)
+        {
+            double chance = _context.Configuration.GetDouble("Events", "DropHostilesChance", 0.35);
+            if (_rng.NextDouble() >= chance) return;
+            Survivors.SurvivorManager survivors = null;
+            try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+            if (survivors == null) return;
+            int count = 2 + _rng.Next(2);
+            for (int i = 0; i < count; i++)
+            {
+                try
+                {
+                    var p = RingPoint(active.Target, 30f, 60f) ?? active.Target;
+                    var ped = survivors.SpawnAt(p, Survivors.SurvivorType.Bandit, false);
+                    if (ped != null) active.Peds.Add(ped);
+                }
+                catch (Exception ex) { Logger.Debug("Drop hostile failed: {0}", ex.Message); }
+            }
+            Logger.Info("Event: {0} hostiles converging on drop.", count);
+            Notification.Show("Hostis vindo roubar o drop!");
+        }
+
         private void ThrowFlare(Ped player, WorldPosition pos)
         {
             if (player == null || !player.Exists()) return;
@@ -244,6 +284,8 @@ namespace Extinction.World
                     }
                     ThrowFlare(player, active.Target);
                     active.LastFlareMs = nowMs;
+                    SpawnDropGuards(active);
+                    MaybeSpawnDropHostiles(active, player, nowMs);
                     Noise()?.Emit(NoiseType.Gunshot, active.Target, 150f);
                     try { Function.Call(Hash.SHAKE_GAMEPLAY_CAM, "SMALL_EXPLOSION_SHAKE", 0.3f); } catch { }
                     Logger.Info("Event: supply drop ({0}) landed.", active.TierTable);

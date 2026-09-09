@@ -80,7 +80,8 @@ namespace Extinction.Survival
                 MorphineHealPercent = cfg.GetDouble("Survival", "MorphineHealPercent", 30.0),
                 CriticalBlocksSprint = cfg.GetBool("Survival", "CriticalBlocksSprint", true),
                 InitialBandages = cfg.GetInt("Survival", "InitialBandages", 1),
-                InitialAntibiotics = cfg.GetInt("Survival", "InitialAntibiotics", 0)
+                InitialAntibiotics = cfg.GetInt("Survival", "InitialAntibiotics", 0),
+                RespawnRandom = cfg.GetBool("Survival", "RespawnRandom", true)
             };
 
             _baseMaxPerItem = cfg.GetInt("Loot", "MaxPerItem", 99);
@@ -131,10 +132,22 @@ namespace Extinction.Survival
                 _wasDead = false;
                 CureAll();
                 _ironUntilMs = 0;
+                _vitUntilMs = 0;
                 _ivTargetBlood = -1;
+                TeleportToRandomLand(player, nowMs);
                 SaveNow(nowMs);
                 Logger.Info("Respawned: vitals, bleeding and infection reset.");
                 try { GTA.UI.Notification.Show("Voce morreu - status resetados"); } catch { }
+            }
+            if (!_spawnRestored)
+            {
+                _spawnRestored = true;
+                TeleportToSavedSpawn(player);
+            }
+            if (nowMs - _lastPosSaveMs > 30000)
+            {
+                _lastPosSaveMs = nowMs;
+                SaveSpawnPosition(player);
             }
 
             bool isMoving = false;
@@ -265,20 +278,9 @@ namespace Extinction.Survival
             }
             catch (Exception ex) { Logger.Debug("Safe heal failed: {0}", ex.Message); }
 
+            try { Function.Call(Hash.DISPLAY_RADAR, _inventory.Get("Map") > 0); } catch { }
+
             SaveIfDirty(nowMs);
-        }
-
-        private Progression.ProgressionManager _progressionManager;
-
-        private double SurvivalSkillScale()
-        {
-            try
-            {
-                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
-                if (_progressionManager == null) return 1.0;
-                return Math.Max(0.5, 1.0 - _progressionManager.SkillBonus(Progression.SkillId.Survival));
-            }
-            catch { return 1.0; }
         }
 
         private bool IsPlayerInSafeZone(Ped player)
@@ -428,8 +430,22 @@ namespace Extinction.Survival
         private long _ironNextTickMs;
         private double _ivTargetBlood = -1;
         private long _vitUntilMs;
+        private Progression.ProgressionManager _progressionManager;
+
+        private double SurvivalSkillScale()
+        {
+            try
+            {
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (_progressionManager == null) return 1.0;
+                return Math.Max(0.5, 1.0 - _progressionManager.SkillBonus(Progression.SkillId.Survival));
+            }
+            catch { return 1.0; }
+        }
 
         public int BackpackBonus => _backpackBonus;
+
+        public bool HasMap => _inventory.Get("Map") > 0;
 
         public bool UseBackpack()
         {
@@ -548,6 +564,8 @@ namespace Extinction.Survival
 
         private long _grabLockUntilMs;
         private bool _wasDead;
+        private bool _spawnRestored;
+        private long _lastPosSaveMs;
         private readonly List<ScentDrop> _scentTrail = new List<ScentDrop>();
         private long _lastScentMs;
 
@@ -630,6 +648,50 @@ namespace Extinction.Survival
             HealAll();
         }
 
+        private void TeleportToRandomLand(Ped player, long nowMs)
+        {
+            if (!_config.RespawnRandom) return;
+            try
+            {
+                for (int i = 0; i < 24; i++)
+                {
+                    float x = (float)(_rng.NextDouble() * 7600.0 - 3800.0);
+                    float y = (float)(_rng.NextDouble() * 7600.0 - 3800.0);
+                    var ground = Extinction.WorldGeometry.TryGetGround(x, y, 100f);
+                    if (ground == null || ground.Value.Z < 1f) continue;
+                    player.Position = new GTA.Math.Vector3(ground.Value.X, ground.Value.Y, ground.Value.Z + 1f);
+                    Logger.Info("Respawned at random land {0}.", ground.Value);
+                    return;
+                }
+                Logger.Debug("Random respawn found no land; keeping GTA spot.");
+            }
+            catch (Exception ex) { Logger.Debug("Random respawn failed: {0}", ex.Message); }
+        }
+
+        private void TeleportToSavedSpawn(Ped player)
+        {
+            try
+            {
+                if (!_spawn.HasValue) return;
+                var s = _spawn.Value;
+                player.Position = new GTA.Math.Vector3(s.X, s.Y, s.Z + 1f);
+                Logger.Info("Spawned at saved position.");
+            }
+            catch (Exception ex) { Logger.Debug("Saved spawn failed: {0}", ex.Message); }
+        }
+
+        private WorldPosition? _spawn;
+
+        private void SaveSpawnPosition(Ped player)
+        {
+            try
+            {
+                var p = player.Position;
+                _spawn = new WorldPosition(p.X, p.Y, p.Z);
+            }
+            catch { }
+        }
+
         private string VitalsSnapshot()
         {
             return Math.Round(_stats.Hunger, 1) + "|" + Math.Round(_stats.Thirst, 1) + "|" + Math.Round(_stats.Fatigue, 1)
@@ -656,7 +718,15 @@ namespace Extinction.Survival
             if (string.IsNullOrEmpty(_savePath)) return;
             try
             {
-                Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(_stats, _inventory.Counts, _backpackBonus));
+                float sx = 0f, sy = 0f, sz = 0f;
+                bool hasSpawn = _spawn.HasValue;
+                if (hasSpawn)
+                {
+                    sx = _spawn.Value.X;
+                    sy = _spawn.Value.Y;
+                    sz = _spawn.Value.Z;
+                }
+                Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(_stats, _inventory.Counts, _backpackBonus, sx, sy, sz, hasSpawn));
                 MarkSaved(nowMs);
             }
             catch (Exception ex) { Logger.Debug("Save failed: {0}", ex.Message); }
@@ -690,6 +760,7 @@ namespace Extinction.Survival
                 ? 0
                 : nowMs + PlayerInfectionPolicy.StageDurationMs(data.InfectionStage, _config.ExposedMs, _config.IncubatingMs, _config.SymptomaticMs);
             foreach (var kv in data.Items) _inventory.Add(kv.Key, kv.Value);
+            if (data.HasSpawn) _spawn = new WorldPosition(data.SpawnX, data.SpawnY, data.SpawnZ);
             Logger.Info("Save loaded (H={0:F0} T={1:F0} F={2:F0} bleed={3}x infection={4} items={5}).",
                 _stats.Hunger, _stats.Thirst, _stats.Fatigue, _stats.BleedStacks, _stats.InfectionStage, data.Items.Count);
         }

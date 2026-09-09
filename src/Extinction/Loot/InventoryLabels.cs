@@ -32,6 +32,7 @@ namespace Extinction.Loot
                 case "DUCTTAPE": return "Fita adesiva";
                 case "EMPTYBOTTLE": return "Garrafa vazia";
                 case "PLANK": return "Tabua";
+                case "MAP": return "Mapa";
                 case "REPAIRKIT": return "Kit reparo";
                 case "ALCOHOL": return "Alcool";
                 case "BATTERY": return "Bateria";

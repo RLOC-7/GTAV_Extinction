@@ -134,6 +134,17 @@ namespace Extinction.Debug
                 return;
             }
 
+            if (e.KeyCode == Keys.F10)
+            {
+                ToggleSystemMenu();
+                return;
+            }
+
+            if (HandleSystemMenuKey(e.KeyCode))
+            {
+                return;
+            }
+
             if (HandleAdminMenuKey(e.KeyCode))
             {
                 return;
@@ -256,6 +267,31 @@ namespace Extinction.Debug
             {
                 _context.Logger.Debug("Admin menu failed: {0}", ex.Message);
             }
+        }
+
+        public void ToggleSystemMenu()
+        {
+            try
+            {
+                var menu = _context.Services.Resolve<SystemMenuHud>();
+                menu?.Toggle();
+            }
+            catch (Exception ex)
+            {
+                _context.Logger.Debug("System menu failed: {0}", ex.Message);
+            }
+        }
+
+        private bool HandleSystemMenuKey(Keys key)
+        {
+            SystemMenuHud menu = null;
+            try { menu = _context.Services.Resolve<SystemMenuHud>(); } catch { }
+            if (menu == null || !menu.IsOpen) return false;
+            if (key == Keys.F10) { menu.Close(); return true; }
+            if (key == Keys.Up) { menu.MoveCursor(-1); return true; }
+            if (key == Keys.Down) { menu.MoveCursor(1); return true; }
+            if (key == Keys.Enter) { menu.Select(); return true; }
+            return false;
         }
 
         public bool HandleAdminMenuKey(Keys key)

@@ -55,6 +55,52 @@ namespace Extinction.Zombies
         private Shelter.ShelterManager _shelterManager;
         private Survival.SurvivalManager _survivalManager;
         private Loot.LootManager _lootManager;
+        private readonly Dictionary<int, Blip> _hunterBlips = new Dictionary<int, Blip>();
+
+        private bool PlayerHasMap()
+        {
+            try
+            {
+                if (_survivalManager == null) _survivalManager = _context.Services.Resolve<Survival.SurvivalManager>();
+                return _survivalManager != null && _survivalManager.HasMap;
+            }
+            catch { return false; }
+        }
+
+        private void UpdateHunterBlip(ZombieStatus status, Ped ped)
+        {
+            bool hunting = PlayerHasMap()
+                && (status.State == ZombieState.Chasing || status.State == ZombieState.Attacking || status.State == ZombieState.Searching);
+            if (!_hunterBlips.TryGetValue(status.Id, out var blip) || blip == null)
+            {
+                _hunterBlips.Remove(status.Id);
+                if (!hunting) return;
+                try
+                {
+                    var created = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, ped.Handle);
+                    created.Sprite = BlipSprite.Standard;
+                    created.Color = BlipColor.Red;
+                    created.Name = "Zombie";
+                    _hunterBlips[status.Id] = created;
+                }
+                catch { }
+                return;
+            }
+            if (!hunting || !ped.Exists() || status.State == ZombieState.Dead)
+            {
+                try { blip.Delete(); } catch { }
+                _hunterBlips.Remove(status.Id);
+            }
+        }
+
+        private void ClearHunterBlips()
+        {
+            foreach (var kv in _hunterBlips)
+            {
+                try { kv.Value?.Delete(); } catch { }
+            }
+            _hunterBlips.Clear();
+        }
         private double _ambientModelChance = 0.5;
 
         private int TryPickAmbientModel(Ped player, WorldPosition playerPos)
@@ -301,6 +347,7 @@ namespace Extinction.Zombies
         public void Shutdown()
         {
             var removed = ClearAll();
+            ClearHunterBlips();
             Logger.Info("Zombie system shut down (removed {0} zombies).", removed);
         }
 
@@ -688,6 +735,7 @@ namespace Extinction.Zombies
                 }
 
                 entity.SyncFromGame(nowMs);
+                UpdateHunterBlip(status, entity.Ped);
 
                 var target = ResolveTarget(instance, player, nowMs);
                 var perception = BuildPerception(instance, target, nowMs);
@@ -1646,6 +1694,11 @@ namespace Extinction.Zombies
             var entity = _instances[index].Entity;
             _pedHandles.Remove(entity.OriginalPedHandle);
             var status = entity.Status;
+            if (_hunterBlips.TryGetValue(status.Id, out var blip))
+            {
+                try { blip?.Delete(); } catch { }
+                _hunterBlips.Remove(status.Id);
+            }
             _instances.RemoveAt(index);
             _population.RegisterDespawn(status.Position);
         }

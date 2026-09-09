@@ -209,6 +209,14 @@ namespace Extinction
                 _context.RegisterSystem(eventManager);
                 _context.Services.Register(eventManager);
 
+                var vehicleGarage = new World.VehicleGarage(_context);
+                _context.RegisterSystem(vehicleGarage);
+                _context.Services.Register(vehicleGarage);
+
+                var systemMenuHud = new Debug.SystemMenuHud(_context);
+                _context.RegisterSystem(systemMenuHud);
+                _context.Services.Register(systemMenuHud);
+
                 var abandonedVehicles = new World.AbandonedVehicles(_context);
                 _context.RegisterSystem(abandonedVehicles);
                 _context.Services.Register(abandonedVehicles);

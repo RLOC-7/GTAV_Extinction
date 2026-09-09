@@ -154,6 +154,7 @@ public void Tick()
             if (player == null || !player.Exists()) return;
 
             var stats = _survivalManager?.Stats;
+            bool showVitals = _survivalManager == null || _survivalManager.HasMap;
             double hunger = stats != null ? stats.Hunger : 100.0;
             double thirst = stats != null ? stats.Thirst : 100.0;
             double fatigue = stats != null ? stats.Fatigue : 0.0;
@@ -168,9 +169,12 @@ public void Tick()
                 switch (i)
                 {
                     case 0:
-                        DrawBar("HP", player.Health / (double)Math.Max(1, player.MaxHealth),
-                            player.Health, g, nowMs,
-                            player.Health <= player.MaxHealth * 0.25, "WOUNDED", HudPolicy.BarColor(player.Health / (double)Math.Max(1, player.MaxHealth)));
+                        if (showVitals)
+                        {
+                            DrawBar("HP", player.Health / (double)Math.Max(1, player.MaxHealth),
+                                player.Health, g, nowMs,
+                                player.Health <= player.MaxHealth * 0.25, "WOUNDED", HudPolicy.BarColor(player.Health / (double)Math.Max(1, player.MaxHealth)));
+                        }
                         break;
                     case 1:
                         DrawBar("FOOD", hunger / 100.0, hunger, g, nowMs,
@@ -185,8 +189,11 @@ public void Tick()
                             bleedStacks > 0, "BLEEDING", HudPolicy.BarColor(blood / 100.0));
                         break;
                     case 4:
-                        DrawBar("FATIGUE", HudPolicy.StaminaFraction(fatigue), 100 - fatigue, g, nowMs,
-                            HudPolicy.IsStaminaCritical(fatigue), "EXHAUSTED", HudPolicy.BarColor(HudPolicy.StaminaFraction(fatigue)));
+                        if (showVitals)
+                        {
+                            DrawBar("FATIGUE", HudPolicy.StaminaFraction(fatigue), 100 - fatigue, g, nowMs,
+                                HudPolicy.IsStaminaCritical(fatigue), "EXHAUSTED", HudPolicy.BarColor(HudPolicy.StaminaFraction(fatigue)));
+                        }
                         break;
                 }
             }

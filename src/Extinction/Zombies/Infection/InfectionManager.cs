@@ -44,6 +44,11 @@ namespace Extinction.Zombies.Infection
         /// <summary>Whether infection is currently active.</summary>
         public bool IsEnabled => _config.Enabled;
 
+        public void SetEnabled(bool enabled)
+        {
+            _config.Enabled = enabled;
+        }
+
         /// <summary>Whether bitten civilians near death turn into zombies.</summary>
         public bool BiteTurnEnabled => _config.BiteTurnEnabled;
 
@@ -78,10 +83,12 @@ namespace Extinction.Zombies.Infection
         {
             try
             {
-                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
-                if (_zoneManager == null) return false;
                 var p = player.Position;
-                return Zones.ZonePolicy.IsSafePosition(new WorldPosition(p.X, p.Y, p.Z), _zoneManager.Zones);
+                var pos = new WorldPosition(p.X, p.Y, p.Z);
+                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
+                if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                return shelter != null && shelter.IsInTentSafezone(pos);
             }
             catch { return false; }
         }
