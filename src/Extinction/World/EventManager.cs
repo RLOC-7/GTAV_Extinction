@@ -70,7 +70,7 @@ namespace Extinction.World
             var playerPos = ToWorld(player.Position);
             if (!bypassSafe && type != WorldEventType.SupplyDrop && IsSafePosition(playerPos)) return false;
             long nowMs = Environment.TickCount;
-            Fire(type, player, playerPos, nowMs);
+            if (!Fire(type, player, playerPos, nowMs)) return false;
             _lastMs[type] = nowMs;
             return true;
         }
@@ -112,41 +112,49 @@ namespace Extinction.World
             long cooldown = cfg.GetInt("Events", prefix + "CooldownMs", 1200000);
             _lastMs.TryGetValue(type, out var last);
             if (!EventPolicy.ShouldTrigger(nowMs, last, cooldown, _rng.NextDouble(), chance)) return;
-            _lastMs[type] = nowMs;
-            Fire(type, player, playerPos, nowMs);
+            if (Fire(type, player, playerPos, nowMs)) _lastMs[type] = nowMs;
         }
 
-        private void Fire(WorldEventType type, Ped player, WorldPosition playerPos, long nowMs)
+        private bool Fire(WorldEventType type, Ped player, WorldPosition playerPos, long nowMs)
         {
             try
             {
                 switch (type)
                 {
-                    case WorldEventType.SupplyDrop: FireSupplyDrop(playerPos, nowMs); break;
+                    case WorldEventType.SupplyDrop: return FireSupplyDrop(playerPos, nowMs);
                     case WorldEventType.Outbreak: FireOutbreak(playerPos, nowMs); break;
                     case WorldEventType.Convoy: FireConvoy(player, playerPos, nowMs); break;
                     case WorldEventType.Helicopter: FireHelicopter(player, playerPos, nowMs); break;
                     case WorldEventType.Looters: FireLooters(player, playerPos, nowMs); break;
                     case WorldEventType.Rescue: FireRescue(playerPos, nowMs); break;
                 }
+                return true;
             }
-            catch (Exception ex) { Logger.Debug("Event {0} failed: {1}", type, ex.Message); }
+            catch (Exception ex) { Logger.Debug("Event {0} failed: {1}", type, ex.Message); return false; }
         }
 
-        private void FireSupplyDrop(WorldPosition playerPos, long nowMs)
+        private bool FireSupplyDrop(WorldPosition playerPos, long nowMs)
         {
             var loot = Loot();
-            if (loot == null) return;
+            if (loot == null) return false;
             var pos = RingPoint(playerPos, 80f, 150f);
-            if (pos == null) return;
+            if (pos == null)
+            {
+                Notification.Show("Drop falhou: sem local!");
+                return false;
+            }
             string tierTable = RollSupplyTier();
             string tierLabel = tierTable == "AirdropMedical" ? "medicos" : tierTable == "AirdropBase" ? "de base" : "militares";
             var tierColor = tierTable == "AirdropMedical" ? BlipColor.White : tierTable == "AirdropBase" ? BlipColor.Blue : BlipColor.Green;
             string name = "SupplyDrop-" + (nowMs % 100000);
             var skyPos = new WorldPosition(pos.Value.X, pos.Value.Y, pos.Value.Z + 60f);
             Prop crate = SpawnCrate(skyPos);
-            if (crate == null) return;
-            int flare = StartFlare(new WorldPosition(pos.Value.X + 1.5f, pos.Value.Y, pos.Value.Z));
+            if (crate == null)
+            {
+                Notification.Show("Drop falhou: sem caixa!");
+                return false;
+            }
+            Prop chute = SpawnChute(new WorldPosition(pos.Value.X, pos.Value.Y, pos.Value.Z + 63f));
             Blip blip = null;
             try
             {
@@ -167,7 +175,8 @@ namespace Extinction.World
                 Blip = blip,
                 SpotName = name,
                 Crate = crate,
-                FlareHandle = flare,
+                Chute = chute,
+                FlareHandle = -1,
                 FlareHandle2 = -1,
                 Target = pos.Value,
                 Phase = 0,
@@ -178,6 +187,7 @@ namespace Extinction.World
             Noise()?.Emit(NoiseType.Vehicle, pos.Value, 200f);
             Logger.Info("Event: supply drop ({0}) inbound at {1}.", tierTable, pos.Value);
             Notification.Show($"Aeronave se aproximando! Suprimentos {tierLabel} a caminho!");
+            return true;
         }
 
         private string RollSupplyTier()
@@ -202,6 +212,10 @@ namespace Extinction.World
                     float progress = Math.Min(1f, Math.Max(0f, (nowMs - active.FallStartMs) / 8000f));
                     float z = active.Target.Z + 60f * (1f - progress);
                     try { active.Crate.Position = new Vector3(active.Target.X, active.Target.Y, z); } catch { }
+                    if (active.Chute != null && active.Chute.Exists())
+                    {
+                        try { active.Chute.Position = new Vector3(active.Target.X, active.Target.Y, z + 3f); } catch { }
+                    }
                 }
                 if (nowMs >= active.LandAtMs)
                 {
@@ -210,6 +224,13 @@ namespace Extinction.World
                     {
                         try { active.Crate.Position = new Vector3(active.Target.X, active.Target.Y, active.Target.Z); } catch { }
                     }
+                    if (active.Chute != null)
+                    {
+                        try { if (active.Chute.Exists()) active.Chute.Delete(); } catch { }
+                        active.Chute = null;
+                    }
+                    int flare = StartFlare(new WorldPosition(active.Target.X + 1.5f, active.Target.Y, active.Target.Z));
+                    if (active.FlareHandle < 0) active.FlareHandle = flare;
                     int smoke = StartFlare(new WorldPosition(active.Target.X - 1.5f, active.Target.Y, active.Target.Z));
                     if (active.FlareHandle2 < 0) active.FlareHandle2 = smoke;
                     Noise()?.Emit(NoiseType.Gunshot, active.Target, 150f);
@@ -498,19 +519,48 @@ namespace Extinction.World
 
         private Prop SpawnCrate(WorldPosition pos)
         {
-            try
+            string[] candidates = { "ex_prop_crate_closed_bc", "prop_box_wood05a", "prop_crate_01a" };
+            foreach (var name in candidates)
             {
-                var model = new Model("exp_prop_crate_closed_bc");
-                if (!model.IsValid) return null;
-                model.Request(2000);
-                if (!model.IsLoaded) return null;
-                var prop = GTA.World.CreateProp(model, new Vector3(pos.X, pos.Y, pos.Z), false, false);
-                model.MarkAsNoLongerNeeded();
-                if (prop == null || !prop.Exists()) return null;
-                Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, prop, true, true);
-                return prop;
+                try
+                {
+                    var model = new Model(name);
+                    if (!model.IsValid) continue;
+                    model.Request(2000);
+                    if (!model.IsLoaded) continue;
+                    var prop = GTA.World.CreateProp(model, new Vector3(pos.X, pos.Y, pos.Z), false, false);
+                    model.MarkAsNoLongerNeeded();
+                    if (prop == null || !prop.Exists()) continue;
+                    Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, prop, true, true);
+                    Logger.Info("Supply crate model: {0}.", name);
+                    return prop;
+                }
+                catch (Exception ex) { Logger.Debug("Supply crate candidate {0} failed: {1}", name, ex.Message); }
             }
-            catch (Exception ex) { Logger.Debug("Supply crate failed: {0}", ex.Message); return null; }
+            Logger.Warning("Supply drop aborted: no crate model available.");
+            return null;
+        }
+
+        private Prop SpawnChute(WorldPosition pos)
+        {
+            string[] candidates = { "p_parachute_s", "prop_parachute" };
+            foreach (var name in candidates)
+            {
+                try
+                {
+                    var model = new Model(name);
+                    if (!model.IsValid) continue;
+                    model.Request(2000);
+                    if (!model.IsLoaded) continue;
+                    var prop = GTA.World.CreateProp(model, new Vector3(pos.X, pos.Y, pos.Z), false, false);
+                    model.MarkAsNoLongerNeeded();
+                    if (prop == null || !prop.Exists()) continue;
+                    Logger.Info("Supply chute model: {0}.", name);
+                    return prop;
+                }
+                catch { }
+            }
+            return null;
         }
 
         private int StartFlare(WorldPosition pos)
@@ -535,6 +585,11 @@ namespace Extinction.World
                 {
                     try { if (active.Crate.Exists()) active.Crate.Delete(); } catch { }
                     active.Crate = null;
+                }
+                if (active.Chute != null)
+                {
+                    try { if (active.Chute.Exists()) active.Chute.Delete(); } catch { }
+                    active.Chute = null;
                 }
                 if (active.FlareHandle >= 0)
                 {
@@ -671,6 +726,7 @@ namespace Extinction.World
             public long ExpireMs;
             public Ped TargetPed;
             public Prop Crate;
+            public Prop Chute;
             public int FlareHandle = -1;
             public int FlareHandle2 = -1;
             public long FallStartMs;
