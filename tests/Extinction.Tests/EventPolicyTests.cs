@@ -16,6 +16,15 @@ namespace Extinction.Tests
             Assert.Equal(expected, EventPolicy.ShouldTrigger(now, last, cooldown, roll, chance));
         }
 
+        [Theory]
+        [InlineData(0.05, "AirdropMedical")]
+        [InlineData(0.20, "AirdropBase")]
+        [InlineData(0.70, "Military")]
+        public void SupplyTierRolls(double roll, string expected)
+        {
+            Assert.Equal(expected, EventManager.RollSupplyTier(roll));
+        }
+
         [Fact]
         public void ExpiryChecksDeadline()
         {

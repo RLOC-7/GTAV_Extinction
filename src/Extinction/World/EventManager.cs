@@ -107,24 +107,100 @@ namespace Extinction.World
             if (loot == null) return;
             var pos = RingPoint(playerPos, 80f, 150f);
             if (pos == null) return;
+            string tierTable = RollSupplyTier();
+            string tierLabel = tierTable == "AirdropMedical" ? "medicos" : tierTable == "AirdropBase" ? "de base" : "militares";
+            var tierColor = tierTable == "AirdropMedical" ? BlipColor.White : tierTable == "AirdropBase" ? BlipColor.Blue : BlipColor.Green;
             string name = "SupplyDrop-" + (nowMs % 100000);
-            loot.AddDynamicSpot(name, pos.Value, 4f, "Military", 600000);
-            Prop crate = SpawnCrate(pos.Value);
+            var skyPos = new WorldPosition(pos.Value.X, pos.Value.Y, pos.Value.Z + 60f);
+            Prop crate = SpawnCrate(skyPos);
+            if (crate == null) return;
             int flare = StartFlare(new WorldPosition(pos.Value.X + 1.5f, pos.Value.Y, pos.Value.Z));
             Blip blip = null;
             try
             {
                 blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, pos.Value.X, pos.Value.Y, pos.Value.Z);
                 blip.Sprite = BlipSprite.Standard;
-                blip.Color = BlipColor.Green;
+                blip.Color = tierColor;
                 blip.ShowRoute = true;
+                try { blip.IsFlashing = true; } catch { }
                 blip.Name = "Supply Drop";
             }
             catch (Exception ex) { Logger.Debug("Supply blip failed: {0}", ex.Message); }
             long life = _context.Configuration.GetInt("Events", "SupplyDropSpotMs", 600000);
-            _active.Add(new ActiveEvent { Type = WorldEventType.SupplyDrop, ExpireMs = nowMs + life, Blip = blip, SpotName = name, Crate = crate, FlareHandle = flare });
-            Logger.Info("Event: supply drop at {0}.", pos.Value);
-            Notification.Show("Queda de suprimentos marcada no mapa!");
+            loot.AddDynamicSpot(name, pos.Value, 4f, tierTable, 600000);
+            _active.Add(new ActiveEvent
+            {
+                Type = WorldEventType.SupplyDrop,
+                ExpireMs = nowMs + life,
+                Blip = blip,
+                SpotName = name,
+                Crate = crate,
+                FlareHandle = flare,
+                FlareHandle2 = -1,
+                Target = pos.Value,
+                Phase = 0,
+                FallStartMs = nowMs,
+                LandAtMs = nowMs + 8000,
+                TierTable = tierTable
+            });
+            Noise()?.Emit(NoiseType.Vehicle, pos.Value, 200f);
+            Logger.Info("Event: supply drop ({0}) inbound at {1}.", tierTable, pos.Value);
+            Notification.Show($"Aeronave se aproximando! Suprimentos {tierLabel} a caminho!");
+        }
+
+        private string RollSupplyTier()
+        {
+            return RollSupplyTier(_rng.NextDouble());
+        }
+
+        public static string RollSupplyTier(double roll)
+        {
+            if (roll < 0.15) return "AirdropMedical";
+            if (roll < 0.40) return "AirdropBase";
+            return "Military";
+        }
+
+        private void UpdateSupplyDrop(ActiveEvent active, long nowMs)
+        {
+            var loot = Loot();
+            if (active.Phase == 0)
+            {
+                if (active.Crate != null && active.Crate.Exists())
+                {
+                    float progress = Math.Min(1f, Math.Max(0f, (nowMs - active.FallStartMs) / 8000f));
+                    float z = active.Target.Z + 60f * (1f - progress);
+                    try { active.Crate.Position = new Vector3(active.Target.X, active.Target.Y, z); } catch { }
+                }
+                if (nowMs >= active.LandAtMs)
+                {
+                    active.Phase = 1;
+                    if (active.Crate != null && active.Crate.Exists())
+                    {
+                        try { active.Crate.Position = new Vector3(active.Target.X, active.Target.Y, active.Target.Z); } catch { }
+                    }
+                    int smoke = StartFlare(new WorldPosition(active.Target.X - 1.5f, active.Target.Y, active.Target.Z));
+                    if (active.FlareHandle2 < 0) active.FlareHandle2 = smoke;
+                    Noise()?.Emit(NoiseType.Gunshot, active.Target, 150f);
+                    try { Function.Call(Hash.SHAKE_GAMEPLAY_CAM, "SMALL_EXPLOSION_SHAKE", 0.3f); } catch { }
+                    Logger.Info("Event: supply drop ({0}) landed.", active.TierTable);
+                    Notification.Show("Caixa no solo! Corra!");
+                }
+                return;
+            }
+            if (!active.Warned60 && nowMs > active.ExpireMs - 60000)
+            {
+                active.Warned60 = true;
+                Notification.Show("Sinal do drop se apagando!");
+            }
+            if (loot != null && !string.IsNullOrEmpty(active.SpotName)
+                && !loot.IsSpotAvailable(active.SpotName, nowMs))
+            {
+                CleanupActive(active);
+                for (int i = _active.Count - 1; i >= 0; i--)
+                {
+                    if (ReferenceEquals(_active[i], active)) { _active.RemoveAt(i); break; }
+                }
+            }
         }
 
         private void FireOutbreak(WorldPosition playerPos, long nowMs)
@@ -351,13 +427,8 @@ namespace Extinction.World
                     }
                     else if (active.Type == WorldEventType.SupplyDrop)
                     {
-                        var loot = Loot();
-                        if (loot != null && !string.IsNullOrEmpty(active.SpotName)
-                            && !loot.IsSpotAvailable(active.SpotName, nowMs))
-                        {
-                            CleanupActive(active);
-                            _active.RemoveAt(i);
-                        }
+                        UpdateSupplyDrop(active, nowMs);
+                        if (!_active.Contains(active)) continue;
                     }
                 }
                 catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
@@ -437,6 +508,11 @@ namespace Extinction.World
                 {
                     try { Function.Call(Hash.REMOVE_SCRIPT_FIRE, active.FlareHandle); } catch { }
                     active.FlareHandle = -1;
+                }
+                if (active.FlareHandle2 >= 0)
+                {
+                    try { Function.Call(Hash.REMOVE_SCRIPT_FIRE, active.FlareHandle2); } catch { }
+                    active.FlareHandle2 = -1;
                 }
                 if (!string.IsNullOrEmpty(active.SpotName))
                 {
@@ -564,6 +640,11 @@ namespace Extinction.World
             public Ped TargetPed;
             public Prop Crate;
             public int FlareHandle = -1;
+            public int FlareHandle2 = -1;
+            public long FallStartMs;
+            public long LandAtMs;
+            public string TierTable;
+            public bool Warned60;
             public List<Ped> Peds = new List<Ped>();
             public List<Vehicle> Vehicles = new List<Vehicle>();
             public Blip Blip;
