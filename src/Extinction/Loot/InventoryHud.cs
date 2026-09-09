@@ -435,7 +435,7 @@ namespace Extinction.Loot
                 var recipe = _basicRecipes[start + i];
                 var cell = cells[i];
                 bool selected = i == _craftView.Cursor;
-                bool can = CraftingPolicy.CanCraft(counts, recipe);
+                bool can = CraftingPolicy.CanCraft(counts, recipe, CraftDiscount());
                 var nameColor = selected ? theme.Accent : can ? theme.Text : theme.Muted;
                 try
                 {
@@ -726,6 +726,18 @@ namespace Extinction.Loot
                 return shelter.StartWorkbenchPlacing(player, playerPos);
             }
             return shelter.StartPlacing(id, player, playerPos);
+        }
+
+        private double CraftDiscount()
+        {
+            try
+            {
+                Shelter.ShelterManager shelter = null;
+                try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
+                if (shelter == null) return 0.0;
+                return shelter.CraftDiscountRate();
+            }
+            catch { return 0.0; }
         }
 
         private SurvivalManager Survival()

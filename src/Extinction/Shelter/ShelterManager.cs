@@ -267,6 +267,23 @@ namespace Extinction.Shelter
             return true;
         }
 
+        public bool CanCraftWithDiscount(Recipe recipe)
+        {
+            var survival = Survival();
+            if (survival == null) return false;
+            return CraftingPolicy.CanCraft(survival.Inventory.Counts, recipe, CraftDiscountRate());
+        }
+
+        public double CraftDiscountRate()
+        {
+            try
+            {
+                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                return progression != null ? progression.CraftDiscount() : 0.0;
+            }
+            catch { return 0.0; }
+        }
+
         public bool Craft(string recipeName)
         {
             var survival = Survival();
@@ -283,16 +300,26 @@ namespace Extinction.Shelter
                 return false;
             }
 
+            double discount = CraftDiscountRate();
             if (recipe.Result.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
             {
-                if (!CraftingPolicy.CanCraft(survival.Inventory.Counts, recipe)) return false;
+                var cost = CraftingPolicy.DiscountedCost(recipe, discount);
+                if (cost.Count == 0) return false;
+                foreach (var kv in cost)
+                {
+                    if (survival.Inventory.Get(kv.Key) < kv.Value)
+                    {
+                        Notification.Show($"Falta {kv.Key} ({survival.Inventory.Get(kv.Key)}/{kv.Value})!");
+                        return false;
+                    }
+                }
                 string weaponName = LootItem.AmmoWeaponName(recipe.Result);
                 var player = GamePlayer.TryGetPed();
                 if (player == null || !player.Exists()) return false;
                 int ammo = recipe.Count;
-                foreach (var kv in recipe.Ingredients)
+                foreach (var kv in cost)
                 {
-                    if (kv.Value > 0) survival.Inventory.Consume(kv.Key, kv.Value);
+                    survival.Inventory.Consume(kv.Key, kv.Value);
                 }
                 try
                 {
@@ -307,7 +334,7 @@ namespace Extinction.Shelter
                 return true;
             }
 
-            if (CraftingPolicy.ApplyCraft(survival.Inventory, recipe))
+            if (CraftingPolicy.ApplyCraft(survival.Inventory, recipe, CraftDiscountRate()))
             {
                 Logger.Info("Crafted {0} x{1}.", recipe.Result, recipe.Count);
                 Notification.Show($"Fabricado: {Loot.InventoryLabels.DisplayName(recipe.Result)}!");

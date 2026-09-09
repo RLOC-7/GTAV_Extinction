@@ -6,31 +6,86 @@ namespace Extinction.Tests
 {
     public class CraftingPolicyTests
     {
-        private static Recipe Bandage()
+        private static Recipe BandageRecipe()
         {
-            var recipe = new Recipe("Bandage", "Bandage", 1);
-            recipe.Ingredients["Cloth"] = 2;
+            var recipe = new Recipe("Bandage", "BANDAGE", 1) { Basic = true };
+            recipe.Ingredients["CLOTH"] = 2;
+            recipe.Ingredients["SCRAP"] = 1;
             return recipe;
         }
 
         [Fact]
-        public void CanCraftChecksAllIngredients()
+        public void IngredientStatusReportsHaveNeed()
         {
-            var counts = new Dictionary<string, int> { { "Cloth", 2 } };
-            Assert.True(CraftingPolicy.CanCraft(counts, Bandage()));
-            counts["Cloth"] = 1;
-            Assert.False(CraftingPolicy.CanCraft(counts, Bandage()));
+            var counts = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase)
+            {
+                { "CLOTH", 50 },
+                { "SCRAP", 0 }
+            };
+
+            var status = CraftingPolicy.IngredientStatus(counts, BandageRecipe());
+
+            Assert.Equal(2, status.Count);
+            Assert.Equal("CLOTH", status[0].Id);
+            Assert.Equal(50, status[0].Have);
+            Assert.Equal(2, status[0].Need);
+            Assert.True(status[0].Ok);
+            Assert.Equal("SCRAP", status[1].Id);
+            Assert.Equal(0, status[1].Have);
+            Assert.Equal(1, status[1].Need);
+            Assert.False(status[1].Ok);
         }
 
         [Fact]
-        public void ApplyCraftConsumesAndGrants()
+        public void IngredientStatusHandlesNulls()
+        {
+            var withoutCounts = CraftingPolicy.IngredientStatus(null, BandageRecipe());
+            Assert.Equal(2, withoutCounts.Count);
+            Assert.All(withoutCounts, p => Assert.Equal(0, p.Have));
+            Assert.Empty(CraftingPolicy.IngredientStatus(new Dictionary<string, int>(), null));
+        }
+
+        [Theory]
+        [InlineData(6, 0.0, 6)]
+        [InlineData(6, 0.30, 4)]
+        [InlineData(1, 0.30, 1)]
+        [InlineData(4, 0.90, 2)]
+        public void DiscountedCostFloorsAtOne(int qty, double discount, int expected)
+        {
+            var recipe = new Recipe("T", "BANDAGE", 1);
+            recipe.Ingredients["CLOTH"] = qty;
+            var cost = CraftingPolicy.DiscountedCost(recipe, discount);
+            Assert.Equal(expected, cost["CLOTH"]);
+        }
+
+        [Fact]
+        public void ApplyCraftHonorsDiscount()
         {
             var inv = new Inventory();
-            inv.Add("Cloth", 3);
-            Assert.True(CraftingPolicy.ApplyCraft(inv, Bandage()));
-            Assert.Equal(1, inv.Get("Cloth"));
-            Assert.Equal(1, inv.Get("Bandage"));
-            Assert.False(CraftingPolicy.ApplyCraft(inv, Bandage()));
+            inv.Add("CLOTH", 1);
+            var recipe = BandageRecipe();
+            Assert.False(CraftingPolicy.ApplyCraft(inv, recipe));
+            var cheap = new Recipe("C", "BANDAGE", 1);
+            cheap.Ingredients["CLOTH"] = 2;
+            Assert.True(CraftingPolicy.ApplyCraft(inv, cheap, 0.5));
+            Assert.Equal(1, inv.Get("BANDAGE"));
+        }
+
+        [Fact]
+        public void CanCraftMatchesIngredientStatus()
+        {
+            var rich = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase)
+            {
+                { "CLOTH", 50 },
+                { "SCRAP", 6 }
+            };
+            var poor = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase)
+            {
+                { "CLOTH", 50 }
+            };
+
+            Assert.True(CraftingPolicy.CanCraft(rich, BandageRecipe()));
+            Assert.False(CraftingPolicy.CanCraft(poor, BandageRecipe()));
         }
     }
 }

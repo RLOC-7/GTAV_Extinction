@@ -42,6 +42,17 @@ namespace Extinction.Progression
             return ProgressionPolicy.SkillBonus(_state, _config, skill);
         }
 
+        public int SkillPoints(SkillId skill)
+        {
+            if (_state.Skills.TryGetValue(skill.ToString(), out var points)) return Math.Max(0, points);
+            return 0;
+        }
+
+        public double CraftDiscount()
+        {
+            return Math.Min(0.5, SkillPoints(SkillId.Engineering) * 0.03);
+        }
+
         private Logger Logger => _context.Logger;
 
         public void Initialize()
