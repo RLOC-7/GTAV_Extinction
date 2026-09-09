@@ -221,7 +221,8 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `C` (mochila aberta) | Alterna para a aba Fabricar (receitas básicas: Bandage, comida, água, purificar, madeira, barricada de ferro, fogueira, tenda, supressor). Use `←/→` para as páginas. | — |
 | `recipes` | Lista as receitas carregadas (`[Basic]` = aba `C`). Diagnóstico se algo não aparece. | — |
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) ativam o fantasma **pelo uso** (nada pelo `E`). | — |
-| Mira | No modo construção: o fantasma segue a mira até o 1º ajuste ou `R` (ancora); `R` alterna `LIVRE`/`ANCORADO`. | — |
+| `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) abrem o fantasma **3m à frente** (nada pelo `E`); o fantasma **vira** a peça final (posição exata). | — |
+| `R` | Traz o fantasma para a frente do player. | — |
 | Scroll do mouse | Gira a peça (15° por notch, 5° com `Shift`); a arma é restaurada. | — |
 | `PgUp` / `PgDn` | Sobe/desce a peça (0.5m, 0.1m com `Shift`); sem mexer, altura = solo. | — |
 | `↑/↓/←/→` | Move em passos fixos (0.5m, 0.1m com `Shift`). | — |

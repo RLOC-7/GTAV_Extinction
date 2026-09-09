@@ -5,6 +5,12 @@ All notable changes to GTA V: Extinction will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2] - 2026-09-08
+
+### Changed
+
+- **Loja do trader na identidade `Extinction.UI`.** Painel centralizado com filete neon, título `MERCADOR`, ouro no subtítulo e dicas no rodapé; seleção na cor do accent. Comportamento, teclas e ofertas intactos (abrigo fica para depois do fix do baú).
+
 ## [0.8.1] - 2026-09-08
 
 ### Fixed
@@ -32,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Airdrop físico.** Supply drop agora tem caixa `exp_prop_crate_closed_bc` + fogo sinalizador ao lado; ambos somem ao saquear ou expirar.
 - **Fixes display + E.** Aviso da tenda não bloqueia mais o loot; receitas/loot/notificações usam nomes PT (`Barricada de madeira`, `+1 Tecido`); labels `BUILD_*` restauradas; paginação da aba Fabricar e da bancada (`←/→`, tenda/supressor estavam na pág. 2 inalcançável).
 - **Construção por mira.** Fantasma segue a mira (tenda inclusa, fim do +3m fixo); scroll gira, `PgUp/PgDn` altura, `Shift` fino em tudo, arma restaurada; barricada de madeira usa `prop_fncwood_16b`; clamp de altura (313 → 314 testes).
+- **Construção estilo Simple Zombies.** Fantasma nasce 3m à frente e **vira** a peça final (sem deletar/recriar — posição exata); sem mira seguidora, sem scroll, sem polling (fim do crash e da troca de arma); `R` recentraliza; passos discretos por tecla.
 - **Fixes construção.** Altura do fantasma = solo + PgUp (mira só XY, sem flutuar); roleta de armas travada no posicionamento; baú em 2 colunas (mochila esq / baú dir, `←/→` foco) com quantidade `Q` (1/5/Tudo); `Deposit/Withdraw` com quantidade (314 → 316 testes).
 - **Fixes tenda/roda/baú.** Confirmar lê o transform do fantasma (peça fica onde foi posicionada) + `FREEZE` em tudo colocado; `BLOCK_WEAPON_WHEEL_THIS_FRAME` de verdade na roleta; cabeçalho do baú em 3 linhas com painel largo.
 - **Fixes posicionamento.** Altura crava no solo sem PgUp; setas/Z/X/PgUp/PgDn funcionam por evento (passos fixos, `Shift` fino) além do polling; `R` alterna mira/âncora.

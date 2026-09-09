@@ -153,23 +153,11 @@ namespace Extinction.Shelter
             }
         }
 
-        private long _lastGhostMs;
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern short GetAsyncKeyState(int vKey);
-
-        private static bool IsDown(System.Windows.Forms.Keys key)
-        {
-            try { return (GetAsyncKeyState((int)key) & 0x8000) != 0; }
-            catch { return false; }
-        }
-
         public void Tick()
         {
             var shelter = Shelter();
             if (shelter != null && shelter.IsPlacing)
             {
-                PollPlacement(shelter);
                 DrawPlacementHint();
                 return;
             }
@@ -180,69 +168,9 @@ namespace Extinction.Shelter
             Draw();
         }
 
-        private void PollPlacement(ShelterManager shelter)
+        private static void DrawPlacementHint()
         {
-            var player = GamePlayer.TryGetPed();
-            if (player == null || !player.Exists()) return;
-            long nowMs = Environment.TickCount;
-            float dt = _lastGhostMs <= 0 ? 0.016f : Math.Min(0.1f, (nowMs - _lastGhostMs) / 1000f);
-            _lastGhostMs = nowMs;
-
-            shelter.RestorePlacedWeapon(player);
-            try
-            {
-                Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)GTA.Control.WeaponWheelNext, true);
-                Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)GTA.Control.WeaponWheelPrev, true);
-            }
-            catch { }
-            shelter.UpdateAimGhost(player, ToPlayerPos(player));
-
-            bool fine = IsDown(System.Windows.Forms.Keys.ShiftKey);
-            float moveSpeed = fine ? 0.2f : 1.0f;
-            float rotSpeed = fine ? 10f : 45f;
-
-            float dx = 0f;
-            float dy = 0f;
-            float dz = 0f;
-            float rot = 0f;
-            try
-            {
-                var fwd = player.ForwardVector;
-                var right = player.RightVector;
-                float step = moveSpeed * dt;
-                if (IsDown(System.Windows.Forms.Keys.Up)) { dx += fwd.X * step; dy += fwd.Y * step; }
-                if (IsDown(System.Windows.Forms.Keys.Down)) { dx -= fwd.X * step; dy -= fwd.Y * step; }
-                if (IsDown(System.Windows.Forms.Keys.Left)) { dx -= right.X * step; dy -= right.Y * step; }
-                if (IsDown(System.Windows.Forms.Keys.Right)) { dx += right.X * step; dy += right.Y * step; }
-                if (IsDown(System.Windows.Forms.Keys.PageUp)) dz += (fine ? 0.2f : 1.0f) * dt;
-                if (IsDown(System.Windows.Forms.Keys.PageDown)) dz -= (fine ? 0.2f : 1.0f) * dt;
-                if (IsDown(System.Windows.Forms.Keys.Z)) rot -= rotSpeed * dt;
-                if (IsDown(System.Windows.Forms.Keys.X)) rot += rotSpeed * dt;
-                if (IsWheel(GTA.Control.WeaponWheelNext)) rot += fine ? 5f : 15f;
-                if (IsWheel(GTA.Control.WeaponWheelPrev)) rot -= fine ? 5f : 15f;
-            }
-            catch { }
-            if (dx != 0f || dy != 0f || rot != 0f) shelter.UpdateGhost(dx, dy, rot);
-            if (dz != 0f) shelter.UpdateGhostHeight(dz);
-        }
-
-        private static bool IsWheel(GTA.Control control)
-        {
-            try { return Function.Call<bool>(Hash.IS_CONTROL_JUST_PRESSED, 0, (int)control); }
-            catch { return false; }
-        }
-
-        private static WorldPosition ToPlayerPos(Ped player)
-        {
-            var p = player.Position;
-            return new WorldPosition(p.X, p.Y, p.Z);
-        }
-
-        private void DrawPlacementHint()
-        {
-            var shelter = Shelter();
-            string anchor = shelter != null && shelter.AimFollow ? "MIRA LIVRE" : "ANCORADO";
-            DrawLine($"[{anchor}] Mira posiciona | Scroll/Setas/Z/X/PgUp/PgDn ajustam (Shift fino) | R ancora | Enter confirma | E recolhe",
+            DrawLine("Setas movem | Z/X gira | PgUp/PgDn altura (Shift fino) | R traz p/ frente | Enter confirma | E recolhe | Backspace cancela",
                 640f, 600f, 0.26f, Color.FromArgb(255, 240, 240, 240));
         }
 

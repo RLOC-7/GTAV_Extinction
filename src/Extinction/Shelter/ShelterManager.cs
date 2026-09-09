@@ -28,30 +28,16 @@ namespace Extinction.Shelter
 
         private readonly List<PlacedPiece> _pieces = new List<PlacedPiece>();
         private string _placingBuildId;
+        private bool _placingTent;
         private bool _placingWorkbench;
+        private bool _touchedHeight;
         private WorldPosition _placeAnchor;
         private int _editingIndex = -2;
         private WorldPosition _ghostPos;
         private float _ghostRot;
         private Prop _ghostProp;
-        private float _ghostOffX;
-        private float _ghostOffY;
-        private float _ghostOffZ;
-        private bool _touchedHeight;
-        private bool _placingTent;
-        private uint _placedWeapon;
-        private bool _hasPlacedWeapon;
 
         public bool IsPlacing => !string.IsNullOrEmpty(_placingBuildId);
-
-        public bool AimFollow { get; private set; } = true;
-
-        public void ToggleAimFollow()
-        {
-            if (!IsPlacing) return;
-            AimFollow = !AimFollow;
-            Notification.Show(AimFollow ? "Mira LIVRE" : "Posicao ANCORADA");
-        }
 
         public int PlacedCount => _pieces.Count;
 
@@ -449,15 +435,8 @@ namespace Extinction.Shelter
             _placingWorkbench = false;
             _placeAnchor = playerPos;
             _touchedHeight = false;
-            AimFollow = true;
-            _ghostOffX = 0f;
-            _ghostOffY = 0f;
-            _ghostOffZ = 0f;
-            StoreCurrentWeapon(player);
-            _ghostPos = AimPoint(player, playerPos, 25f) ?? playerPos;
-            _ghostRot = player.Heading;
-            SpawnGhost();
-            Notification.Show($"{def.Label}: mira posiciona, scroll gira, PgUp/PgDn altura, Enter confirma");
+            SpawnGhostInFront(player, playerPos);
+            Notification.Show($"{def.Label}: setas movem, Z/X gira, PgUp/PgDn altura, Enter confirma");
             return true;
         }
 
@@ -469,87 +448,75 @@ namespace Extinction.Shelter
             _placingWorkbench = false;
             _placeAnchor = playerPos;
             _touchedHeight = false;
-            AimFollow = true;
-            _ghostOffX = 0f;
-            _ghostOffY = 0f;
-            _ghostOffZ = 0f;
-            StoreCurrentWeapon(player);
-            _ghostPos = AimPoint(player, playerPos, 25f) ?? playerPos;
-            _ghostRot = player.Heading;
-            SpawnGhost();
-            Notification.Show("Tenda: mira posiciona, scroll gira, Enter monta");
+            SpawnGhostInFront(player, playerPos);
+            Notification.Show("Tenda: setas movem, Z/X gira, Enter monta");
             return true;
         }
 
-        private void StoreCurrentWeapon(Ped player)
+        private void SpawnGhostInFront(Ped player, WorldPosition playerPos)
         {
-            _hasPlacedWeapon = false;
-            try
-            {
-                var arg = new OutputArgument();
-                Function.Call(Hash.GET_CURRENT_PED_WEAPON, player, arg, true);
-                _placedWeapon = arg.GetResult<uint>();
-                _hasPlacedWeapon = true;
-            }
-            catch { }
+            var forward = player.ForwardVector;
+            _ghostPos = Extinction.WorldGeometry.GroundClamp(
+                playerPos.X + forward.X * 3f, playerPos.Y + forward.Y * 3f, playerPos.Z);
+            _ghostRot = player.Heading;
+            SpawnGhost();
         }
 
-        public void RestorePlacedWeapon(Ped player)
+        public void RecenterGhost()
         {
-            if (!_hasPlacedWeapon || player == null || !player.Exists()) return;
-            try
-            {
-                var arg = new OutputArgument();
-                Function.Call(Hash.GET_CURRENT_PED_WEAPON, player, arg, true);
-                if (arg.GetResult<uint>() != _placedWeapon)
-                {
-                    Function.Call(Hash.SET_CURRENT_PED_WEAPON, player, _placedWeapon, true);
-                }
-            }
-            catch { }
+            if (!IsPlacing) return;
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists()) return;
+            var p = player.Position;
+            SpawnGhostInFront(player, ToWorld(p));
+            Notification.Show("Fantasma recentralizado");
         }
 
-        private WorldPosition? AimPoint(Ped player, WorldPosition fallback, float maxDist)
+        private Prop AdoptGhost()
         {
+            var prop = _ghostProp;
+            _ghostProp = null;
+            if (prop == null || !prop.Exists()) return null;
             try
             {
-                var cam = GameplayCamera.Position;
-                var dir = GameplayCamera.Direction;
-                float len = (float)Math.Sqrt(dir.X * dir.X + dir.Y * dir.Y + dir.Z * dir.Z);
-                if (len < 0.001f) return null;
-                WorldPosition? best = null;
-                for (float d = 4f; d <= maxDist; d += 4f)
-                {
-                    var probe = Extinction.WorldGeometry.TryGetGround(
-                        cam.X + dir.X / len * d, cam.Y + dir.Y / len * d, cam.Z + dir.Z / len * d);
-                    if (probe != null) { best = probe; break; }
-                }
-                if (best != null) return best;
-                var target = new Vector3(cam.X + dir.X / len * maxDist, cam.Y + dir.Y / len * maxDist, cam.Z + dir.Z / len * maxDist);
-                return Extinction.WorldGeometry.GroundClamp(target.X, target.Y, target.Z);
+                var gp = prop.Position;
+                _ghostPos = new WorldPosition(gp.X, gp.Y, gp.Z);
+                _ghostRot = prop.Heading;
+                Function.Call(Hash.SET_ENTITY_ALPHA, prop, 255, false);
+                Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, prop, true, true);
+                Function.Call(Hash.FREEZE_ENTITY_POSITION, prop, true);
             }
             catch { return null; }
+            return prop;
         }
 
-        public void UpdateAimGhost(Ped player, WorldPosition playerPos)
+        public void MoveGhost(float dx, float dy, float rotDelta)
         {
-            if (!IsPlacing || !AimFollow) return;
-            var aim = AimPoint(player, playerPos, 25f);
-            if (aim == null) return;
-            float x = aim.Value.X + _ghostOffX;
-            float y = aim.Value.Y + _ghostOffY;
-            var ground = Extinction.WorldGeometry.TryGetGround(x, y, aim.Value.Z);
-            float groundZ = ground != null ? ground.Value.Z : aim.Value.Z;
-            float z = PlacementPolicy.ClampGhostZ(groundZ, groundZ + _ghostOffZ);
-            _ghostPos = new WorldPosition(x, y, z);
+            if (!IsPlacing) return;
+            _ghostPos = PlacementPolicy.Nudge(_ghostPos, dx, dy);
+            if (rotDelta != 0f) _ghostRot = PlacementPolicy.Rotate(_ghostRot, rotDelta);
             if (_ghostProp != null && _ghostProp.Exists())
             {
                 try
                 {
-                    _ghostProp.Position = new Vector3(x, y, z);
+                    _ghostProp.Position = new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
                     _ghostProp.Heading = _ghostRot;
                 }
                 catch { }
+            }
+        }
+
+        public void MoveGhostHeight(float dz)
+        {
+            if (!IsPlacing) return;
+            var ground = Extinction.WorldGeometry.TryGetGround(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
+            float groundZ = ground != null ? ground.Value.Z : _ghostPos.Z;
+            float z = PlacementPolicy.ClampGhostZ(groundZ, _ghostPos.Z + dz);
+            _ghostPos = new WorldPosition(_ghostPos.X, _ghostPos.Y, z);
+            if (dz != 0f) _touchedHeight = true;
+            if (_ghostProp != null && _ghostProp.Exists())
+            {
+                try { _ghostProp.Position = new Vector3(_ghostPos.X, _ghostPos.Y, z); } catch { }
             }
         }
 
@@ -564,6 +531,14 @@ namespace Extinction.Shelter
             _ghostRot = piece.Heading;
             piece.OrigPos = piece.Pos;
             piece.OrigRot = piece.Heading;
+            try
+            {
+                if (piece.Prop != null && piece.Prop.Exists())
+                {
+                    Function.Call(Hash.SET_ENTITY_VISIBLE, piece.Prop, false);
+                }
+            }
+            catch { }
             SpawnGhost();
             Notification.Show($"{(def != null ? def.Label : piece.BuildId)}: E recolhe (50%), Enter confirma");
         }
@@ -576,15 +551,8 @@ namespace Extinction.Shelter
             _placingWorkbench = true;
             _placeAnchor = playerPos;
             _touchedHeight = false;
-            AimFollow = true;
-            _ghostOffX = 0f;
-            _ghostOffY = 0f;
-            _ghostOffZ = 0f;
-            StoreCurrentWeapon(player);
-            _ghostPos = AimPoint(player, playerPos, 25f) ?? playerPos;
-            _ghostRot = player.Heading;
-            SpawnGhost();
-            Notification.Show("Bancada: mira posiciona, scroll gira, Enter monta");
+            SpawnGhostInFront(player, playerPos);
+            Notification.Show("Bancada: setas movem, Z/X gira, Enter monta");
             return true;
         }
 
@@ -609,18 +577,12 @@ namespace Extinction.Shelter
 
         public void UpdateGhost(float dx, float dy, float rotDelta)
         {
-            if (!IsPlacing) return;
-            _ghostOffX += dx;
-            _ghostOffY += dy;
-            if (rotDelta != 0f) _ghostRot = PlacementPolicy.Rotate(_ghostRot, rotDelta);
-            if (dx != 0f || dy != 0f || rotDelta != 0f) AimFollow = false;
+            MoveGhost(dx, dy, rotDelta);
         }
 
         public void UpdateGhostHeight(float dz)
         {
-            if (!IsPlacing) return;
-            _ghostOffZ += dz;
-            if (dz != 0f) { AimFollow = false; _touchedHeight = true; }
+            MoveGhostHeight(dz);
         }
 
         public bool NudgePlacing(System.Windows.Forms.Keys key, bool fine)
@@ -665,8 +627,13 @@ namespace Extinction.Shelter
                 {
                     try
                     {
-                        piece.Prop.Position = new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
-                        piece.Prop.Heading = _ghostRot;
+                        var gp = _ghostProp != null && _ghostProp.Exists() ? _ghostProp.Position : new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
+                        float heading = _ghostProp != null && _ghostProp.Exists() ? _ghostProp.Heading : _ghostRot;
+                        piece.Prop.Position = new Vector3(gp.X, gp.Y, gp.Z);
+                        piece.Prop.Heading = heading;
+                        piece.Pos = new WorldPosition(gp.X, gp.Y, gp.Z);
+                        piece.Heading = heading;
+                        Function.Call(Hash.SET_ENTITY_VISIBLE, piece.Prop, true);
                         Function.Call(Hash.SET_ENTITY_ALPHA, piece.Prop, 255, false);
                         ApplyCollision(piece);
                     }
@@ -694,17 +661,7 @@ namespace Extinction.Shelter
                 CancelPlacing();
                 return;
             }
-            if (_ghostProp != null && _ghostProp.Exists())
-            {
-                try
-                {
-                    var gp = _ghostProp.Position;
-                    _ghostPos = new WorldPosition(gp.X, gp.Y, gp.Z);
-                    _ghostRot = _ghostProp.Heading;
-                }
-                catch { }
-            }
-            var prop = TryCreateProp(def.PropCandidates, _ghostPos, _ghostRot, true);
+            var prop = AdoptGhost();
             if (prop == null)
             {
                 survival.Inventory.Add(_placingBuildId, 1);
@@ -744,23 +701,21 @@ namespace Extinction.Shelter
                 CancelPlacing();
                 return;
             }
-            if (_ghostProp != null && _ghostProp.Exists())
+            var prop = AdoptGhost();
+            if (prop == null)
             {
-                try
-                {
-                    var gp = _ghostProp.Position;
-                    _ghostPos = new WorldPosition(gp.X, gp.Y, gp.Z);
-                    _ghostRot = _ghostProp.Heading;
-                }
-                catch { }
+                survival.Inventory.Add("Tent", 1);
+                Notification.Show("Falha ao criar!");
+                CancelPlacing();
+                return;
             }
+            ClearTentProp();
+            _tentProp = prop;
             Position = _ghostPos;
             Level = 1;
             HasShelter = true;
-            ClearGhost();
             _placingBuildId = null;
             _placingTent = false;
-            SpawnTentProp();
             SpawnBlip();
             SaveShelter();
             Logger.Info("Shelter placed at {0}.", Position);
@@ -777,18 +732,8 @@ namespace Extinction.Shelter
                 CancelPlacing();
                 return;
             }
-            if (_ghostProp != null && _ghostProp.Exists())
-            {
-                try
-                {
-                    var gp = _ghostProp.Position;
-                    _ghostPos = new WorldPosition(gp.X, gp.Y, gp.Z);
-                    _ghostRot = _ghostProp.Heading;
-                }
-                catch { }
-            }
             ClearWorkbenchProp();
-            var prop = TryCreateProp(new[] { "prop_toolchest_01", "prop_workbench_01", "prop_barrier_work01" }, _ghostPos, _ghostRot, true);
+            var prop = AdoptGhost();
             if (prop == null)
             {
                 survival.Inventory.Add("Workbench", 1);
@@ -817,9 +762,19 @@ namespace Extinction.Shelter
                 var piece = _pieces[_editingIndex];
                 piece.Pos = piece.OrigPos;
                 piece.Heading = piece.OrigRot;
+                try
+                {
+                    if (piece.Prop != null && piece.Prop.Exists())
+                    {
+                        Function.Call(Hash.SET_ENTITY_VISIBLE, piece.Prop, true);
+                    }
+                }
+                catch { }
             }
             ClearGhost();
             _placingBuildId = null;
+            _placingTent = false;
+            _placingWorkbench = false;
             _editingIndex = -2;
             Notification.Show("Cancelado");
         }

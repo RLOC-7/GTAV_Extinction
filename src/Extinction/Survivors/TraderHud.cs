@@ -4,6 +4,7 @@ using System.Drawing;
 using Extinction.Core;
 using Extinction.Loot;
 using Extinction.Survival;
+using Extinction.UI;
 using GTA;
 using GTA.UI;
 
@@ -14,6 +15,7 @@ namespace Extinction.Survivors
         private readonly GameContext _context;
         private SurvivalManager _survivalManager;
         private readonly List<KeyValuePair<string, int>> _offers = new List<KeyValuePair<string, int>>();
+        private MenuTheme _theme = MenuTheme.Default();
         private int _cursor;
 
         public TraderHud(GameContext context) { _context = context; }
@@ -35,6 +37,7 @@ namespace Extinction.Survivors
                 _offers.Add(new KeyValuePair<string, int>(key, price));
             }
             _offers.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
+            _theme = MenuTheme.FromConfig(cfg);
             Logger.Info("Trader HUD initialized ({0} offers).", _offers.Count);
         }
 
@@ -129,31 +132,26 @@ namespace Extinction.Survivors
         {
             var survival = Survival();
             int gold = survival != null ? survival.Inventory.Get("Gold") : 0;
-            float x = 1000f;
-            float y = 180f;
-            float w = 250f;
-            float lineH = 24f;
-            float h = lineH * (_offers.Count + 3) + 12f;
+            var theme = _theme;
+            float s = theme.Scale;
+            float lineH = 24f * s;
+            float w = 420f * s;
+            float h = 64f * s + lineH * _offers.Count + 44f * s;
+            var panel = new RectangleF((1280f - w) / 2f, (720f - h) / 2f, w, h);
+            float x = panel.X;
+            float y = panel.Y;
 
-            try
-            {
-                var bg = new ContainerElement(new PointF(x, y), new SizeF(w, h), Color.FromArgb(150, 0, 0, 0));
-                bg.Draw();
-            }
-            catch { }
-
-            DrawLine("MERCADOR (I fecha)", x + w / 2f, y + 8f, 0.3f, Color.FromArgb(255, 240, 240, 240));
-            DrawLine($"Ouro: {gold} (Enter compra)", x + w / 2f, y + 8f + lineH, 0.22f, Color.FromArgb(255, 255, 220, 100));
+            MenuChrome.DrawPanel(theme, panel, "MERCADOR", $"Ouro: {gold}", "Setas navega | Enter compra | I fecha");
 
             for (int i = 0; i < _offers.Count; i++)
             {
                 var offer = _offers[i];
                 bool selected = i == _cursor;
                 string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(offer.Key) + $" - {offer.Value} ouro";
-                var color = selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240);
+                var color = selected ? theme.Accent : theme.Text;
                 try
                 {
-                    var txt = new TextElement(line, new PointF(x + 12f, y + 8f + lineH * (i + 2)), 0.26f, color, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                    var txt = new TextElement(line, new PointF(x + 12f * s, y + 64f * s + lineH * i), 0.26f * s, color, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                     txt.Draw();
                 }
                 catch { }
