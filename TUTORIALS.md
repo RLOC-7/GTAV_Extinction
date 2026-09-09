@@ -229,7 +229,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `Z` / `X` | Giram em passos (15°, 5° com `Shift`). | — |
 | `R` | Alterna mira livre / ancorado. | — |
 | `Enter` / `E` / `Backspace` | No modo construção: confirma / recolhe (50%) / cancela. | — |
-| Peças sem colisão | Paredes/barricadas/etc. não colidem (construção precisa); só porta/portão trancados bloqueiam. | — |
+| Peças sólidas | Tenda, bancada e peças colidem (só porta/portão destrancados atravessam); posição cravada no fantasma + correção de deriva. | — |
 | `Q` (baú aberto) | Alterna quantidade: 1 → 5 → Tudo (`Enter` transfere). Baú em 2 colunas (mochila esq / baú dir, `←/→` foco). | — |
 
 > Os atalhos de ação (F6/F7/F10/F12) mostram o resultado como **notificação na

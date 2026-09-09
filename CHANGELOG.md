@@ -5,6 +5,18 @@ All notable changes to GTA V: Extinction will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.4] - 2026-09-08
+
+### Changed
+
+- **Aba Fabricar na identidade `Extinction.UI`.** Painel centralizado com filete neon, páginas no subtítulo e dicas no rodapé; receita selecionável no accent, sem material no muted. Receitas e teclas intactas.
+
+## [0.8.3] - 2026-09-08
+
+### Changed
+
+- **Abrigo na identidade `Extinction.UI`.** Principal/baú/bancada em painel centralizado com filete neon, títulos no accent e dicas no rodapé; seleção na cor do accent. Lógica do baú, teclas e paginação intactas.
+
 ## [0.8.2] - 2026-09-08
 
 ### Changed
@@ -40,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Construção por mira.** Fantasma segue a mira (tenda inclusa, fim do +3m fixo); scroll gira, `PgUp/PgDn` altura, `Shift` fino em tudo, arma restaurada; barricada de madeira usa `prop_fncwood_16b`; clamp de altura (313 → 314 testes).
 - **Construção estilo Simple Zombies.** Fantasma nasce 3m à frente e **vira** a peça final (sem deletar/recriar — posição exata); sem mira seguidora, sem scroll, sem polling (fim do crash e da troca de arma); `R` recentraliza; passos discretos por tecla.
 - **Peças sem colisão.** Mecânica da tenda para tudo: só porta/portão trancados colidem; peças novas nascem destrancadas; `keepPhysics` preserva o freeze.
+- **Tudo sólido.** Tenda, bancada e peças colidem (só porta/portão destrancados atravessam); reafirmação pós-colisão + log `ghost= vs placed=` + correção de deriva >0.5m no Tick.
 - **Fixes construção.** Altura do fantasma = solo + PgUp (mira só XY, sem flutuar); roleta de armas travada no posicionamento; baú em 2 colunas (mochila esq / baú dir, `←/→` foco) com quantidade `Q` (1/5/Tudo); `Deposit/Withdraw` com quantidade (314 → 316 testes).
 - **Fixes tenda/roda/baú.** Confirmar lê o transform do fantasma (peça fica onde foi posicionada) + `FREEZE` em tudo colocado; `BLOCK_WEAPON_WHEEL_THIS_FRAME` de verdade na roleta; cabeçalho do baú em 3 linhas com painel largo.
 - **Fixes posicionamento.** Altura crava no solo sem PgUp; setas/Z/X/PgUp/PgDn funcionam por evento (passos fixos, `Shift` fino) além do polling; `R` alterna mira/âncora.

@@ -490,6 +490,21 @@ namespace Extinction.Shelter
             return prop;
         }
 
+        private void SolidifyAdopted(Prop prop, string label)
+        {
+            if (prop == null || !prop.Exists()) return;
+            try
+            {
+                Function.Call(Hash.SET_ENTITY_COLLISION, prop, true, true);
+                prop.Position = new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
+                prop.Heading = _ghostRot;
+                var p = prop.Position;
+                Logger.Info("Solidified {0}: ghost=({1:F2},{2:F2},{3:F2}) placed=({4:F2},{5:F2},{6:F2}).",
+                    label, _ghostPos.X, _ghostPos.Y, _ghostPos.Z, p.X, p.Y, p.Z);
+            }
+            catch (Exception ex) { Logger.Debug("Solidify failed: {0}", ex.Message); }
+        }
+
         public void MoveGhost(float dx, float dy, float rotDelta)
         {
             if (!IsPlacing) return;
@@ -670,6 +685,7 @@ namespace Extinction.Shelter
                 return;
             }
             var placed = new PlacedPiece { BuildId = def.Id, Prop = prop, Pos = _ghostPos, Heading = _ghostRot, Locked = false };
+            SolidifyAdopted(prop, def.Id);
             _pieces.Add(placed);
             ClearGhost();
             _placingBuildId = null;
@@ -710,6 +726,7 @@ namespace Extinction.Shelter
             }
             ClearTentProp();
             _tentProp = prop;
+            SolidifyAdopted(prop, "tent");
             Position = _ghostPos;
             Level = 1;
             HasShelter = true;
@@ -741,6 +758,7 @@ namespace Extinction.Shelter
                 return;
             }
             _workbenchProp = prop;
+            SolidifyAdopted(prop, "workbench");
             _workbenchPos = _ghostPos;
             _hasWorkbench = true;
             ClearGhost();
@@ -1014,7 +1032,45 @@ namespace Extinction.Shelter
             return new WorldPosition(v.X, v.Y, v.Z);
         }
 
-        public void Tick() { }
+        public void Tick()
+        {
+            try
+            {
+                if (_tentProp != null && _tentProp.Exists() && HasShelter)
+                {
+                    Recheck(_tentProp, Position, "tent");
+                }
+                if (_hasWorkbench && _workbenchProp != null && _workbenchProp.Exists())
+                {
+                    Recheck(_workbenchProp, _workbenchPos, "workbench");
+                }
+                foreach (var piece in _pieces)
+                {
+                    if (piece.Prop != null && piece.Prop.Exists())
+                    {
+                        Recheck(piece.Prop, piece.Pos, piece.BuildId);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void Recheck(Prop prop, WorldPosition saved, string label)
+        {
+            try
+            {
+                var p = prop.Position;
+                double dx = p.X - saved.X;
+                double dy = p.Y - saved.Y;
+                double dz = p.Z - saved.Z;
+                if (dx * dx + dy * dy + dz * dz > 0.25)
+                {
+                    prop.Position = new Vector3(saved.X, saved.Y, saved.Z);
+                    Logger.Info("Drift corrected for {0}.", label);
+                }
+            }
+            catch { }
+        }
 
         public void Shutdown()
         {
