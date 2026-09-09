@@ -219,6 +219,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `F10` | Remove todos os zumbis do mundo. | `ClearZombiesKey` |
 | `F12` | Emite um barulho forte (tiro) no jogador — atrai zumbis. | `NoiseBurstKey` |
 | `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). Posicionar nunca mais bloqueia o loot. | `LootKey` (`[Loot]`) |
+| `Shift+E` (perto de veículo) | Repara 33% com 1 `RepairKit` (3 usos = 100%). | — |
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
 | `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |

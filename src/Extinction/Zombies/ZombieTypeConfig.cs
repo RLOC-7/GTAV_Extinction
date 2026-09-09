@@ -30,6 +30,9 @@ namespace Extinction.Zombies
         /// <summary>Chance (0..1) that an attack swing becomes a jumping ragdoll tackle.</summary>
         public double JumpAttackChance = 0.0;
 
+        /// <summary>Chance (0..1) that an attack swing becomes a grab (half damage, no sprint, fatigue).</summary>
+        public double GrabChance = 0.0;
+
         /// <summary>Whether this type groans (pain audio + facial anim) while hunting.</summary>
         public bool PlayAudio = false;
 

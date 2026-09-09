@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Extinction.Core;
 using Extinction.Loot;
 using GTA;
@@ -182,6 +183,13 @@ namespace Extinction.Survival
             BleedPolicy.ExpireStacks(_stats.BleedExpiries, nowMs);
             UpdateInfection(nowMs);
 
+            if (_stats.BleedStacks > 0 && nowMs - _lastScentMs >= 2000)
+            {
+                _lastScentMs = nowMs;
+                _scentTrail.Add(new ScentDrop { Pos = new WorldPosition(player.Position.X, player.Position.Y, player.Position.Z), Ms = nowMs });
+                while (_scentTrail.Count > 20) _scentTrail.RemoveAt(0);
+            }
+
             double bleedDrain = BleedPolicy.DamagePerSec(_stats.BleedStacks, _config.BleedDamagePerSec);
             if (bleedDrain > 0)
             {
@@ -193,13 +201,19 @@ namespace Extinction.Survival
                 _ironNextTickMs = nowMs + _config.IronTickMs;
             }
 
+            bool grabbedNow = nowMs < _grabLockUntilMs;
+            if (_config.FatigueMode == FatigueMode.Native)
+            {
+                TrySetSprintEnabled(!grabbedNow);
+            }
             if (_config.FatigueMode != FatigueMode.Native
-                && (_config.SprintLockedWhenExhausted || _config.CriticalBlocksSprint))
+                && (_config.SprintLockedWhenExhausted || _config.CriticalBlocksSprint || grabbedNow))
             {
                 bool exhausted = _config.SprintLockedWhenExhausted && _stats.Fatigue >= _config.ExhaustionThreshold;
                 bool criticalStun = _config.CriticalBlocksSprint && _stats.InfectionStage == InfectionStage.Critical;
                 bool lowBlood = BloodPolicy.ShouldLockSprint(_stats.Blood, _config.LowBloodSprintThreshold);
-                TrySetSprintEnabled(!exhausted && !criticalStun && !lowBlood);
+                bool grabbed = grabbedNow;
+                TrySetSprintEnabled(!exhausted && !criticalStun && !lowBlood && !grabbed);
             }
 
             double dmgPerSec = SurvivalPolicy.ComputeDamagePerSec(_stats, _config, _config.FatigueMode)
@@ -442,6 +456,38 @@ namespace Extinction.Survival
         }
 
         public bool IronActive => System.Environment.TickCount < _ironUntilMs;
+
+        private long _grabLockUntilMs;
+        private readonly List<ScentDrop> _scentTrail = new List<ScentDrop>();
+        private long _lastScentMs;
+
+        private struct ScentDrop
+        {
+            public WorldPosition Pos;
+            public long Ms;
+        }
+
+        public WorldPosition? GetFreshScent(WorldPosition pos, float radius, long nowMs)
+        {
+            WorldPosition? best = null;
+            float bestDist = radius;
+            foreach (var drop in _scentTrail)
+            {
+                if (nowMs - drop.Ms > 60000) continue;
+                float d = pos.DistanceTo(drop.Pos);
+                if (d < bestDist) { bestDist = d; best = drop.Pos; }
+            }
+            return best;
+        }
+
+        public void ApplyGrabEffects()
+        {
+            long nowMs = System.Environment.TickCount;
+            _grabLockUntilMs = nowMs + 3000;
+            _stats.Fatigue = SurvivalStats.Clamp01(_stats.Fatigue + 30);
+            Logger.Info("Grabbed: sprint locked 3s, +30 fatigue.");
+            try { GTA.UI.Notification.Show("Agarrado!"); } catch { }
+        }
 
         public bool ApplySuppressor()
         {

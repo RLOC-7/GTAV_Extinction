@@ -57,6 +57,19 @@ namespace Extinction.Zombies
         /// <summary>Chance (0..1) that an attack swing becomes a jumping tackle.</summary>
         public double JumpAttackChance { get; set; }
 
+        /// <summary>Chance (0..1) that an attack swing becomes a grab.</summary>
+        public double GrabChance { get; set; }
+
+        /// <summary>True when the last swing grabbed the player (consumed by manager).</summary>
+        public bool GrabbedPlayer { get; private set; }
+
+        public bool ConsumeGrabbedPlayer()
+        {
+            var grabbed = GrabbedPlayer;
+            GrabbedPlayer = false;
+            return grabbed;
+        }
+
         /// <summary>Whether to groan (pain audio + facial anim) while hunting.</summary>
         public bool PlayAudio { get; set; }
 
@@ -273,10 +286,17 @@ namespace Extinction.Zombies
 
                 if (target != null && target.Exists())
                 {
-                    int damage = Math.Max(1, (int)Math.Round(AttackDamage * Status.DamageDealtScale));
+                    bool grab = GrabChance > 0 && roll < GrabChance;
+                    int damage = Math.Max(1, (int)Math.Round(AttackDamage * (grab ? 0.5 : 1.0) * Status.DamageDealtScale));
                     Function.Call(Hash.APPLY_DAMAGE_TO_PED, target, damage, true, true);
                     LastAttackTarget = target;
                     AttackPerformed = true;
+                    try
+                    {
+                        var player = GamePlayer.TryGetPed();
+                        GrabbedPlayer = grab && player != null && target.Handle == player.Handle;
+                    }
+                    catch { GrabbedPlayer = false; }
                 }
 
                 // Never attack again until the FSM allows it.

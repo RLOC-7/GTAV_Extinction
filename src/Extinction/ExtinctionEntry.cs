@@ -205,6 +205,10 @@ namespace Extinction
                 _context.RegisterSystem(eventManager);
                 _context.Services.Register(eventManager);
 
+                var abandonedVehicles = new World.AbandonedVehicles(_context);
+                _context.RegisterSystem(abandonedVehicles);
+                _context.Services.Register(abandonedVehicles);
+
                 var shelterManager = new Shelter.ShelterManager(_context);
                 _context.RegisterSystem(shelterManager);
                 _context.Services.Register(shelterManager);

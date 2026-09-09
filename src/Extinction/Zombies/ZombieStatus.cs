@@ -76,6 +76,9 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond before which no new target scan runs.</summary>
         public long NextTargetScanMs { get; set; }
 
+        /// <summary>True after this chase already howled for the pack.</summary>
+        public bool PackHowled { get; set; }
+
         /// <summary>Last position where chase progress was observed.</summary>
         public WorldPosition LastProgressPosition { get; set; }
 

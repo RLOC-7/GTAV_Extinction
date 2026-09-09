@@ -302,6 +302,12 @@ namespace Extinction.World
                 catch { }
                 Notification.Show("Resgatado! +5 ouro");
                 Logger.Info("Event: rescue completed (+5 gold, +1 bandage).");
+                try
+                {
+                    var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                    progression?.AddRescueXp();
+                }
+                catch { }
                 active.ExpireMs = nowMs;
             }
         }

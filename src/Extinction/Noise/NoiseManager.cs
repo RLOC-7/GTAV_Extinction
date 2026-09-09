@@ -17,7 +17,6 @@ namespace Extinction.Noise
         private NoiseConfig _config = new NoiseConfig();
 
         private bool _wasShooting;
-        private bool _wasGroundMoving;
         private bool _wasInMovingVehicle;
         private long _lastGunshotMs;
         private long _lastFootstepMs;
@@ -96,7 +95,7 @@ namespace Extinction.Noise
             var shooting = player.IsShooting;
             if (shooting && !_wasShooting && nowMs - _lastGunshotMs >= _config.GunshotCooldownMs)
             {
-                Emit(NoiseType.Gunshot, position, _config.GunshotRadius * stealthScale);
+                Emit(NoiseType.Gunshot, position, (float)WeaponNoisePolicy.GunshotRadius(CurrentWeaponName(player), _config.GunshotRadius) * stealthScale);
                 _lastGunshotMs = nowMs;
             }
 
@@ -119,14 +118,15 @@ namespace Extinction.Noise
 
             _wasInMovingVehicle = inMovingVehicle;
 
-            var groundMoving = !inVehicle && (player.IsSprinting || player.IsRunning);
-            if (groundMoving && !_wasGroundMoving && nowMs - _lastFootstepMs >= _config.FootstepCooldownMs)
+            var sprinting = !inVehicle && player.IsSprinting;
+            var running = !inVehicle && !sprinting && player.IsRunning;
+            var walking = !inVehicle && !sprinting && !running && player.IsWalking;
+            double stepRadius = WeaponNoisePolicy.MovementRadius(sprinting, running, walking);
+            if (stepRadius > 0 && nowMs - _lastFootstepMs >= _config.FootstepCooldownMs)
             {
-                Emit(NoiseType.Footstep, position, _config.FootstepRadius * stealthScale);
+                Emit(NoiseType.Footstep, position, (float)stepRadius * stealthScale);
                 _lastFootstepMs = nowMs;
             }
-
-            _wasGroundMoving = groundMoving;
         }
 
         /// <inheritdoc />
@@ -134,6 +134,17 @@ namespace Extinction.Noise
         {
             Bus?.Clear();
             Logger.Debug("Noise system shut down.");
+        }
+
+        private static string CurrentWeaponName(Ped player)
+        {
+            try
+            {
+                var arg = new GTA.Native.OutputArgument();
+                GTA.Native.Function.Call(GTA.Native.Hash.GET_CURRENT_PED_WEAPON, player, arg, true);
+                return Enum.GetName(typeof(GTA.WeaponHash), arg.GetResult<uint>());
+            }
+            catch { return null; }
         }
 
         private Progression.ProgressionManager _progressionManager;

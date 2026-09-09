@@ -107,6 +107,64 @@ namespace Extinction.Loot
             }
         }
 
+        public bool TryRepair()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            try { if (player.IsInVehicle()) return false; } catch { }
+            var playerPos = ToWorld(player.Position);
+
+            Vehicle nearest = null;
+            float nearestDist = 3.5f;
+            try
+            {
+                foreach (var veh in GTA.World.GetNearbyVehicles(player.Position, 3.5f))
+                {
+                    try
+                    {
+                        if (veh == null || !veh.Exists()) continue;
+                        float d = playerPos.DistanceTo(ToWorld(veh.Position));
+                        if (d < nearestDist) { nearestDist = d; nearest = veh; }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            if (nearest == null) return false;
+
+            float engine;
+            float body;
+            try
+            {
+                engine = nearest.EngineHealth;
+                body = nearest.BodyHealth;
+            }
+            catch { return false; }
+            if (engine >= 990f && body >= 990f)
+            {
+                Notification.Show("Integro!");
+                return true;
+            }
+            var survival = Survival();
+            if (survival == null) return false;
+            if (survival.Inventory.Get("RepairKit") <= 0)
+            {
+                Notification.Show("Sem kit reparo!");
+                return true;
+            }
+            survival.Inventory.Consume("RepairKit");
+            try
+            {
+                nearest.EngineHealth = Math.Min(1000f, engine + 333f);
+                nearest.BodyHealth = Math.Min(1000f, body + 333f);
+            }
+            catch { }
+            int pct = (int)Math.Round(Math.Min(nearest.EngineHealth, nearest.BodyHealth) / 10.0);
+            Logger.Info("Vehicle repaired to {0}%.", pct);
+            Notification.Show($"Reparado {pct}%!");
+            return true;
+        }
+
         public void TryLoot()
         {
             long nowMs = Environment.TickCount;

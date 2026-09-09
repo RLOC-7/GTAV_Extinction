@@ -202,17 +202,30 @@ namespace Extinction.Debug
                 return;
             }
 
-            if (e.KeyCode == Keys.U)
+            if (e.KeyCode == Keys.K || e.KeyCode == Keys.U)
             {
-                try
-                {
-                    var progressionHud = _context.Services.Resolve<Progression.ProgressionHud>();
-                    progressionHud?.Toggle();
-                }
-                catch (Exception ex)
-                {
-                    _context.Logger.Debug("Skill hotkey failed: {0}", ex.Message);
-                }
+                OpenInventoryTab(Loot.InventoryHud.Tab.Skills, "Skills");
+                return;
+            }
+
+            if (e.KeyCode == Keys.L)
+            {
+                OpenInventoryTab(Loot.InventoryHud.Tab.Achievements, "Achievements");
+                return;
+            }
+        }
+
+        private void OpenInventoryTab(Loot.InventoryHud.Tab tab, string label)
+        {
+            try
+            {
+                var hud = _context.Services.Resolve<Loot.InventoryHud>();
+                if (hud == null) return;
+                hud.OpenTab(tab);
+            }
+            catch (Exception ex)
+            {
+                _context.Logger.Debug("{0} hotkey failed: {1}", label, ex.Message);
             }
         }
 
@@ -246,17 +259,6 @@ namespace Extinction.Debug
                 return false;
             }
 
-            Progression.ProgressionHud skills = null;
-            try { skills = _context.Services.Resolve<Progression.ProgressionHud>(); } catch { }
-            if (skills != null && skills.IsOpen)
-            {
-                if (key == Keys.U || key == InventoryCloseKey) { skills.Close(); return true; }
-                if (key == Keys.Up) { skills.MoveCursor(-1); return true; }
-                if (key == Keys.Down) { skills.MoveCursor(1); return true; }
-                if (key == Keys.Enter) { skills.SpendSelected(); return true; }
-                return false;
-            }
-
             Loot.InventoryHud hud = null;
             try { hud = _context.Services.Resolve<Loot.InventoryHud>(); } catch { }
             if (hud == null) return false;
@@ -278,6 +280,8 @@ namespace Extinction.Debug
                 return false;
             }
             if (key == Keys.C) { hud.CycleTab(); return true; }
+            if (key == Keys.K) { hud.OpenTab(Loot.InventoryHud.Tab.Skills); return true; }
+            if (key == Keys.L) { hud.OpenTab(Loot.InventoryHud.Tab.Achievements); return true; }
             if (key == InventoryCloseKey)
             {
                 hud.Close();
@@ -310,6 +314,7 @@ namespace Extinction.Debug
             try
             {
                 var lootManager = _context.Services.Resolve<Loot.LootManager>();
+                if (shift && lootManager != null && lootManager.TryRepair()) return;
                 lootManager?.TryLoot();
             }
             catch (Exception ex)

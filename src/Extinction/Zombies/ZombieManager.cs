@@ -47,11 +47,13 @@ namespace Extinction.Zombies
         private string _feedAnimName = "idle_b";
         private float _sensingRange = 120f;
         private long _targetScanIntervalMs = 2000;
+        private float _packCallRadius = 30f;
 
         private RelationshipGroup _zombieRelationshipGroup;
         private bool _relationshipEstablished;
         private Survivors.SurvivorManager _survivorManager;
         private Shelter.ShelterManager _shelterManager;
+        private Survival.SurvivalManager _survivalManager;
 
         private bool IsNearBuildable(WorldPosition position)
         {
@@ -223,6 +225,7 @@ namespace Extinction.Zombies
 
             _sensingRange = Math.Max(10f, ReadFloat(config, "Zombie", "SensingRange", 120f));
             _targetScanIntervalMs = Math.Max(250, config.GetInt("Zombie", "TargetScanIntervalMs", 2000));
+            _packCallRadius = Math.Max(0f, ReadFloat(config, "Zombie", "PackCallRadius", 30f));
 
             _noiseManager = _context.Services.Resolve<NoiseManager>();
             _populationDirector = _context.Services.Resolve<IPopulationDirector>();
@@ -446,6 +449,7 @@ namespace Extinction.Zombies
                 FeedAnimDict = _feedAnimDict,
                 FeedAnimName = _feedAnimName,
                 JumpAttackChance = typeConfig.JumpAttackChance,
+                GrabChance = typeConfig.GrabChance,
                 PlayAudio = typeConfig.PlayAudio
             };
 
@@ -644,8 +648,26 @@ namespace Extinction.Zombies
                 status.DamageDealtScale = PlayerCombatTakenScale(player, target);
                 instance.AI.Update(status, perception, nowMs);
 
-                var roll = instance.TypeConfig.JumpAttackChance > 0 ? _random.NextDouble() : 1.0;
+                var roll = instance.TypeConfig.JumpAttackChance > 0 || instance.TypeConfig.GrabChance > 0 ? _random.NextDouble() : 1.0;
                 entity.ApplyState(instance.AI, target, nowMs, roll);
+                if (status.State == ZombieState.Attacking && !status.PackHowled)
+                {
+                    status.PackHowled = true;
+                    try { _noiseManager?.Emit(Noise.NoiseType.Scream, status.Position, _packCallRadius); } catch { }
+                }
+                else if (status.State != ZombieState.Attacking)
+                {
+                    status.PackHowled = false;
+                }
+                if (entity.ConsumeGrabbedPlayer())
+                {
+                    try
+                    {
+                        if (_survivalManager == null) _survivalManager = _context.Services.Resolve<Survival.SurvivalManager>();
+                        _survivalManager?.ApplyGrabEffects();
+                    }
+                    catch { }
+                }
                 MaybeBiteTurn(instance, target, player);
 
                 if (instance.LastClipState != status.State)
@@ -989,6 +1011,20 @@ namespace Extinction.Zombies
                 perception.HeardNoise = true;
                 perception.NoisePosition = heard.Position;
             }
+            else if (target == null)
+            {
+                try
+                {
+                    if (_survivalManager == null) _survivalManager = _context.Services.Resolve<Survival.SurvivalManager>();
+                    var scent = _survivalManager?.GetFreshScent(status.Position, 40f, nowMs);
+                    if (scent != null)
+                    {
+                        perception.HeardNoise = true;
+                        perception.NoisePosition = scent.Value;
+                    }
+                }
+                catch { }
+            }
 
             return perception;
         }
@@ -1218,6 +1254,7 @@ namespace Extinction.Zombies
                 FeedAnimDict = _feedAnimDict,
                 FeedAnimName = _feedAnimName,
                 JumpAttackChance = typeConfig.JumpAttackChance,
+                GrabChance = typeConfig.GrabChance,
                 PlayAudio = typeConfig.PlayAudio
             };
 

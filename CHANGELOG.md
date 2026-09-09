@@ -5,6 +5,24 @@ All notable changes to GTA V: Extinction will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Densidade, IA e noise.** Carros abandonados por categoria (`[Abandoned.*]`, 1x cada) + reparo `Shift+E` em 3 etapas (`RepairKit`); agarrão do Brute (50% dano + sem sprint 3s + fadiga); matilha (chamado atrai próximos), faro (rastro de sangue 60s); noise por calibre (pistola 60 → explosão 200) e movimento contínuo (sprint 40/corrida 25/andar 10); `GrabChance`/`PackCallRadius` no ini.
+
+## [0.9.1] - 2026-09-09
+
+### Added
+
+- **Faixa de rank na aba Skills.** Entre grade e detalhe: ícone do nível atual + barra de XP (`Nv X • into/needed XP`) + ícone do próximo nível (some no máximo). Regra pura `ProgressionPolicy.GetLevelProgress` testada (354 → 356 testes).
+
+## [0.9.0] - 2026-09-09
+
+### Added
+
+- **Abas Skills (K) e Achievements (L).** Inventario ganha 2 abas em grade na identidade: Skills 3x2 (nome + pts/max, detalhe com efeito + bonus atual + custo, `Enter` gasta ponto) e Achievements 6x2 (`[x]`/`[ ]` + detalhe com descricao e status). `K`/`L` globais abrem a mochila já na aba; `C` cicla as 4 abas; `U` legado faz o mesmo que `K`. Painel cinza do `ProgressionHud` removido (rank bar continua). (335 → 354 testes).
+
 ## [0.8.7] - 2026-09-09
 
 ### Changed

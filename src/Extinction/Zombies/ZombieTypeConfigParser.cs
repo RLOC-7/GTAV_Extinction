@@ -41,6 +41,7 @@ namespace Extinction.Zombies
                 result.MovementClipSet = config.GetString(section, "MovementClipSet", config.GetString("Zombie", "MovementClipSet", result.MovementClipSet));
                 result.Chance = config.GetDouble(section, "Chance", result.Chance);
                 result.JumpAttackChance = config.GetDouble(section, "JumpAttackChance", result.JumpAttackChance);
+                result.GrabChance = config.GetDouble(section, "GrabChance", config.GetDouble("Zombie", "GrabChance", result.GrabChance));
                 result.PlayAudio = config.GetBool(section, "PlayAudio", result.PlayAudio);
                 result.ScreamRadius = ReadFloat(config, section, "ScreamRadius", result.ScreamRadius);
                 result.ScreamCooldownMs = config.GetInt(section, "ScreamCooldownMs", (int)result.ScreamCooldownMs);
@@ -171,13 +172,15 @@ namespace Extinction.Zombies
                     return runner;
 
                 case ZombieType.Brute:
-                    return NewConfig(
+                    var brute = NewConfig(
                         type,
                         maxHealth: 300,
                         attackDamage: 40,
                         clipSet: "move_m@drunk@verydrunk",
                         models: "a_m_m_fatlatin_01, a_m_m_hillbilly_01, a_m_m_hasjew_01, a_m_y_fatdress_01, a_m_y_juggalo_01, a_m_m_fatwhite_01",
                         ai: new ZombieAIConfig { WalkSpeed = 0.5f, ChaseSpeed = 1.3f, AttackCooldownMs = 2000 });
+                    brute.GrabChance = 0.3;
+                    return brute;
 
                 case ZombieType.Screamer:
                     return NewConfig(
