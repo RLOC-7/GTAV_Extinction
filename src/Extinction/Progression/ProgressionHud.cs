@@ -14,6 +14,10 @@ namespace Extinction.Progression
         private int _cursor;
         private int _maxRank;
         private bool _maxRankScanned;
+        private float _hudScale = 1f;
+        private float _hudOffsetX;
+        private float _hudOffsetY;
+        private string _hudLayout = "IconOnlyRight";
 
         public ProgressionHud(GameContext context) { _context = context; }
 
@@ -25,6 +29,11 @@ namespace Extinction.Progression
 
         public void Initialize()
         {
+            var cfg = _context.Configuration;
+            _hudScale = Math.Max(0.5f, Math.Min(2f, (float)cfg.GetDouble("Hud", "Scale", 1.0)));
+            _hudOffsetX = (float)cfg.GetDouble("Hud", "OffsetX", 0.0);
+            _hudOffsetY = (float)cfg.GetDouble("Hud", "OffsetY", 0.0);
+            _hudLayout = cfg.GetString("Hud", "Layout", "IconOnlyRight");
             Logger.Info("Progression HUD initialized.");
         }
 
@@ -75,10 +84,11 @@ namespace Extinction.Progression
         {
             var state = progression.State;
             string iconPath = RankIconPath(state.Level);
-            float scale = 1f;
-            float size = 40f * scale;
-            float x = 20f;
-            float y = 720f - 60f;
+            var hp = Survival.HudPolicy.HudLayout(0, _hudScale, _hudOffsetX, _hudOffsetY, _hudLayout);
+            float size = 16f * _hudScale;
+            float gap = 6f * _hudScale;
+            float x = hp.X - size - gap;
+            float y = hp.IconY - size / 2f;
             try
             {
                 if (!string.IsNullOrEmpty(iconPath))
@@ -87,7 +97,7 @@ namespace Extinction.Progression
                     icon.Draw();
                 }
                 string label = $"Nv {state.Level}" + (state.FreePoints > 0 ? $" (+{state.FreePoints} U)" : string.Empty);
-                var txt = new TextElement(label, new PointF(x + size / 2f, y + size), 0.25f, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
+                var txt = new TextElement(label, new PointF(x + size / 2f, y + size), 0.2f * _hudScale, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
                 txt.Draw();
             }
             catch { }
