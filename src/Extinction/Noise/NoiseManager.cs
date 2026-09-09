@@ -92,10 +92,11 @@ namespace Extinction.Noise
             var nowMs = (long)Environment.TickCount;
             var position = ToWorld(player.Position);
 
+            float stealthScale = StealthNoiseScale();
             var shooting = player.IsShooting;
             if (shooting && !_wasShooting && nowMs - _lastGunshotMs >= _config.GunshotCooldownMs)
             {
-                Emit(NoiseType.Gunshot, position, _config.GunshotRadius);
+                Emit(NoiseType.Gunshot, position, _config.GunshotRadius * stealthScale);
                 _lastGunshotMs = nowMs;
             }
 
@@ -112,7 +113,7 @@ namespace Extinction.Noise
 
             if (inMovingVehicle && !_wasInMovingVehicle && nowMs - _lastVehicleMs >= _config.VehicleCooldownMs)
             {
-                Emit(NoiseType.Vehicle, position, _config.VehicleRadius);
+                Emit(NoiseType.Vehicle, position, _config.VehicleRadius * stealthScale);
                 _lastVehicleMs = nowMs;
             }
 
@@ -121,7 +122,7 @@ namespace Extinction.Noise
             var groundMoving = !inVehicle && (player.IsSprinting || player.IsRunning);
             if (groundMoving && !_wasGroundMoving && nowMs - _lastFootstepMs >= _config.FootstepCooldownMs)
             {
-                Emit(NoiseType.Footstep, position, _config.FootstepRadius);
+                Emit(NoiseType.Footstep, position, _config.FootstepRadius * stealthScale);
                 _lastFootstepMs = nowMs;
             }
 
@@ -133,6 +134,19 @@ namespace Extinction.Noise
         {
             Bus?.Clear();
             Logger.Debug("Noise system shut down.");
+        }
+
+        private Progression.ProgressionManager _progressionManager;
+
+        private float StealthNoiseScale()
+        {
+            try
+            {
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (_progressionManager == null) return 1f;
+                return (float)Math.Max(0.5, 1.0 - _progressionManager.SkillBonus(Progression.SkillId.Stealth));
+            }
+            catch { return 1f; }
         }
 
         /// <summary>Registers a noise occurrence on the shared bus.</summary>

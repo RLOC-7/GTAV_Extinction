@@ -41,7 +41,18 @@ namespace Extinction.Shelter
 
         public int PlacedCount => _pieces.Count;
 
-        public int MaxPieces => 5 * Math.Max(1, Level);
+        public int MaxPieces => 5 * Math.Max(1, Level) + EngineeringBonusPieces();
+
+        private int EngineeringBonusPieces()
+        {
+            try
+            {
+                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (progression == null) return 0;
+                return (int)Math.Floor(progression.SkillBonus(Progression.SkillId.Engineering) * 4.0);
+            }
+            catch { return 0; }
+        }
 
         public bool HasShelter { get; private set; }
 
@@ -288,6 +299,16 @@ namespace Extinction.Shelter
             {
                 Logger.Info("Crafted {0} x{1}.", recipe.Result, recipe.Count);
                 Notification.Show($"Fabricado: {Loot.InventoryLabels.DisplayName(recipe.Result)}!");
+                try
+                {
+                    var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                    if (progression != null)
+                    {
+                        progression.AddCraftXp();
+                        progression.NotifyCraft();
+                    }
+                }
+                catch { }
                 return true;
             }
             foreach (var kv in recipe.Ingredients)

@@ -165,6 +165,10 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 | `/extinction antibiotic` | Usa 1 antibiótico: regride 1 estágio da infecção. |
 | `/extinction morphine` | Usa 1 morfina: recupera 30% do HP (só se ferido). |
 | `/extinction medkit` | Usa 1 kit médico: HP cheio + limpa sangramento. |
+| `U` | Abre o painel de skills (`↑/↓` + `Enter` gasta ponto, `Esc` fecha). | — |
+| `/extinction xp` | Mostra nível, XP, pontos e dificuldade. | — |
+| `/extinction skill [nome]` | Gasta 1 ponto na skill (combat/survival/scavenging/medical/engineering/stealth). | — |
+| `/extinction achievements` | Lista conquistas (feitas e faltantes). | — |
 | `/extinction saline` | Usa 1 soro: +50% sangue (só se faltando). |
 | `/extinction iron` | Toma sulfato ferroso: +10% sangue/10s por 60s. |
 | `/extinction inv` | Mostra o inventário (comida, água, remédios, balas). |

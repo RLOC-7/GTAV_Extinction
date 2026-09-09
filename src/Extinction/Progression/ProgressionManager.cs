@@ -1,0 +1,305 @@
+using System;
+using System.Collections.Generic;
+using Extinction.Core;
+using Extinction.Zombies;
+using GTA;
+using GTA.UI;
+
+namespace Extinction.Progression
+{
+    public sealed class ProgressionManager : IGameSystem, IFrequencyTickable
+    {
+        private readonly GameContext _context;
+        private readonly ProgressionState _state = new ProgressionState();
+        private ProgressionConfig _config = new ProgressionConfig();
+        private readonly HashSet<int> _aliveIds = new HashSet<int>();
+        private readonly Random _rng = new Random();
+
+        private ZombieManager _zombieManager;
+        private Zones.ZoneManager _zoneManager;
+        private Survivors.SurvivorManager _survivorManager;
+        private Shelter.ShelterManager _shelterManager;
+
+        private string _savePath;
+        private long _lastSaveMs;
+        private string _savedSnapshot = string.Empty;
+        private long _lastTickMs;
+        private bool _firstTick = true;
+        private double _survivalAccumSec;
+
+        public ProgressionManager(GameContext context) { _context = context; }
+
+        public TickFrequency TickFrequency => TickFrequency.Slow;
+
+        public ProgressionState State => _state;
+
+        public ProgressionConfig Config => _config;
+
+        public double Difficulty => ProgressionPolicy.DifficultyMultiplier(_state.Level, _config.DifficultyScale, _config.DifficultyCap);
+
+        public double SkillBonus(SkillId skill)
+        {
+            return ProgressionPolicy.SkillBonus(_state, _config, skill);
+        }
+
+        private Logger Logger => _context.Logger;
+
+        public void Initialize()
+        {
+            var cfg = _context.Configuration;
+            _config = new ProgressionConfig
+            {
+                XpBase = Math.Max(1, cfg.GetInt("Progression", "XpBase", 100)),
+                XpExponent = Math.Max(0.1, cfg.GetDouble("Progression", "XpExponent", 1.5)),
+                SkillMax = Math.Max(1, cfg.GetInt("Progression", "SkillMax", 10)),
+                SkillStep = Math.Max(0.0, cfg.GetDouble("Progression", "SkillStep", 0.05)),
+                DifficultyScale = Math.Max(0.0, cfg.GetDouble("Progression", "DifficultyScale", 0.05)),
+                DifficultyCap = Math.Max(0.0, cfg.GetDouble("Progression", "DifficultyCap", 0.5)),
+                XpWalker = Math.Max(0, cfg.GetInt("Progression", "XpWalker", 10)),
+                XpRunner = Math.Max(0, cfg.GetInt("Progression", "XpRunner", 15)),
+                XpBrute = Math.Max(0, cfg.GetInt("Progression", "XpBrute", 25)),
+                XpSoldier = Math.Max(0, cfg.GetInt("Progression", "XpSoldier", 20)),
+                XpScreamer = Math.Max(0, cfg.GetInt("Progression", "XpScreamer", 12)),
+                XpLoot = Math.Max(0, cfg.GetInt("Progression", "XpLoot", 5)),
+                XpCraft = Math.Max(0, cfg.GetInt("Progression", "XpCraft", 8)),
+                XpDiscovery = Math.Max(0, cfg.GetInt("Progression", "XpDiscovery", 25)),
+                XpRescue = Math.Max(0, cfg.GetInt("Progression", "XpRescue", 40)),
+                XpSurvivalPerMin = Math.Max(0, cfg.GetInt("Progression", "XpSurvivalPerMin", 10))
+            };
+
+            var configPath = cfg.FilePath;
+            _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_progression.ini") : null;
+            LoadSave();
+            MarkSaved((long)Environment.TickCount);
+
+            try
+            {
+                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
+                if (_zoneManager != null) _zoneManager.ZoneChanged += OnZoneChanged;
+            }
+            catch { }
+            Logger.Info("Progression initialized (level={0}, xp={1}).", _state.Level, _state.TotalXp);
+        }
+
+        public void Tick()
+        {
+            if (!_context.Configuration.GetBool("Progression", "Enabled", true)) return;
+            var player = GamePlayer.TryGetPed(_context.Logger);
+            if (player == null || !player.Exists() || player.IsDead) return;
+            long nowMs = Environment.TickCount;
+            if (_firstTick) { _firstTick = false; _lastTickMs = nowMs; return; }
+            double deltaSec = Math.Max(0, (nowMs - _lastTickMs) / 1000.0);
+            _lastTickMs = nowMs;
+
+            PollKills(player, nowMs);
+            _survivalAccumSec += Math.Min(deltaSec, 5.0);
+            if (_survivalAccumSec >= 60.0)
+            {
+                _survivalAccumSec = 0;
+                Grant(_config.XpSurvivalPerMin, nowMs);
+            }
+            CheckAchievements(player, nowMs);
+            SaveIfDirty(nowMs);
+        }
+
+        public void AddLootXp(int rolls)
+        {
+            if (rolls <= 0) return;
+            _state.Loots += rolls;
+            Grant(_config.XpLoot * rolls, Environment.TickCount);
+        }
+
+        public void AddCraftXp()
+        {
+            _state.Crafts++;
+            Grant(_config.XpCraft, Environment.TickCount);
+        }
+
+        public void AddRescueXp()
+        {
+            _state.Rescues++;
+            Grant(_config.XpRescue, Environment.TickCount);
+        }
+
+        public bool SpendSkillPoint(SkillId skill)
+        {
+            return ProgressionPolicy.SpendPoint(_state, _config, skill);
+        }
+
+        public bool AddDebugXp(int amount)
+        {
+            if (amount <= 0) return false;
+            Grant(amount, Environment.TickCount);
+            return true;
+        }
+
+        private void PollKills(Ped player, long nowMs)
+        {
+            try
+            {
+                if (_zombieManager == null) _zombieManager = _context.Services.Resolve<ZombieManager>();
+                if (_zombieManager == null) return;
+                var playerPos = ToWorld(player.Position);
+                var seen = new HashSet<int>();
+                foreach (var snap in _zombieManager.GetSnapshots())
+                {
+                    seen.Add(snap.Id);
+                    if (!snap.IsDead)
+                    {
+                        _aliveIds.Add(snap.Id);
+                        continue;
+                    }
+                    if (!_aliveIds.Remove(snap.Id)) continue;
+                    if (nowMs - snap.SpawnTimeMs < 15000) continue;
+                    if (playerPos.DistanceTo(snap.Position) > 60f) continue;
+                    int xp = ProgressionPolicy.XpForKill(_config, snap.Type);
+                    if (xp <= 0) continue;
+                    _state.Kills++;
+                    Grant(xp, nowMs);
+                }
+                _aliveIds.RemoveWhere(id => !seen.Contains(id));
+            }
+            catch (Exception ex) { Logger.Debug("Kill poll failed: {0}", ex.Message); }
+        }
+
+        private void Grant(int amount, long nowMs)
+        {
+            if (amount <= 0) return;
+            int gained = ProgressionPolicy.AddXp(_state, _config, amount);
+            if (gained > 0)
+            {
+                Logger.Info("Level up! Level {0} (+{1} point(s)).", _state.Level, gained);
+                Notification.Show($"Nv. {_state.Level}! +{gained} ponto(s) [I]");
+            }
+        }
+
+        private void OnZoneChanged(string name, Zones.ZoneThreat threat)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(name)) return;
+                if (!_state.DiscoveredZones.Add(name)) return;
+                _state.ZonesDiscovered = _state.DiscoveredZones.Count;
+                Grant(_config.XpDiscovery, Environment.TickCount);
+                if (threat == Zones.ZoneThreat.Extreme) Unlock("extreme_zone", "Zona mortal!");
+                if (threat == Zones.ZoneThreat.Safe) Unlock("safe_haven", "Porto seguro!");
+            }
+            catch { }
+        }
+
+        private void CheckAchievements(Ped player, long nowMs)
+        {
+            try
+            {
+                if (_state.Kills >= 1) Unlock("first_blood", "Primeiro sangue!");
+                if (_state.Kills >= 25) Unlock("kills_25", "Exterminador iniciante!");
+                if (_state.Kills >= 100) Unlock("kills_100", "Exterminador!");
+                if (_state.Kills >= 500) Unlock("kills_500", "Lenda do apocalipse!");
+                if (_state.Level >= 10) Unlock("level_10", "Veterano!");
+                try
+                {
+                    if (_survivorManager == null) _survivorManager = _context.Services.Resolve<Survivors.SurvivorManager>();
+                    if (_survivorManager != null && _survivorManager.FollowerCount >= 8) Unlock("full_party", "Grupo completo!");
+                }
+                catch { }
+                try
+                {
+                    if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                    if (_shelterManager != null && _shelterManager.IsFortified) Unlock("fortified", "Fortaleza!");
+                }
+                catch { }
+            }
+            catch { }
+        }
+
+        private void Unlock(string id, string toast)
+        {
+            if (_state.Achievements.ContainsKey(id)) return;
+            var def = AchievementDefs.ById(id);
+            if (def == null) return;
+            _state.Achievements[id] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            Logger.Info("Achievement: {0} ({1}).", def.Name, id);
+            Notification.Show($"Conquista: {def.Name}!");
+        }
+
+        public void NotifyLoot()
+        {
+            if (!_state.Achievements.ContainsKey("first_loot") && _state.Loots > 0)
+            {
+                Unlock("first_loot", "Catador!");
+            }
+        }
+
+        public void NotifyCraft()
+        {
+            var def = AchievementDefs.ById("first_craft");
+            if (def != null && !_state.Achievements.ContainsKey("first_craft") && _state.Crafts > 0)
+            {
+                Unlock("first_craft", "Artesao!");
+            }
+        }
+
+        private string Snapshot()
+        {
+            return _state.TotalXp + "|" + _state.Level + "|" + _state.XpIntoLevel + "|" + _state.FreePoints
+                + "|" + _state.Kills + "|" + _state.Loots + "|" + _state.Crafts + "|" + _state.Rescues
+                + "|" + _state.Achievements.Count + "|" + _state.DiscoveredZones.Count;
+        }
+
+        private void MarkSaved(long nowMs)
+        {
+            _savedSnapshot = Snapshot();
+            _lastSaveMs = nowMs;
+        }
+
+        private void SaveIfDirty(long nowMs)
+        {
+            if (string.IsNullOrEmpty(_savePath)) return;
+            if (nowMs - _lastSaveMs < 5000) return;
+            if (Snapshot() == _savedSnapshot) return;
+            SaveNow(nowMs);
+        }
+
+        private void SaveNow(long nowMs)
+        {
+            if (string.IsNullOrEmpty(_savePath)) return;
+            try
+            {
+                Core.SaveFiles.WriteAtomic(_savePath, ProgressionSave.Serialize(_state));
+                MarkSaved(nowMs);
+            }
+            catch (Exception ex) { Logger.Debug("Progression save failed: {0}", ex.Message); }
+        }
+
+        private void LoadSave()
+        {
+            if (string.IsNullOrEmpty(_savePath)) return;
+            try
+            {
+                if (!System.IO.File.Exists(_savePath)) return;
+                string text = System.IO.File.ReadAllText(_savePath, System.Text.Encoding.UTF8);
+                if (ProgressionSave.TryParse(text, _state))
+                {
+                    Logger.Info("Progression loaded (level={0}, xp={1}).", _state.Level, _state.TotalXp);
+                }
+            }
+            catch (Exception ex) { Logger.Debug("Progression load failed: {0}", ex.Message); }
+        }
+
+        private static WorldPosition ToWorld(GTA.Math.Vector3 v)
+        {
+            return new WorldPosition(v.X, v.Y, v.Z);
+        }
+
+        public void Shutdown()
+        {
+            try
+            {
+                if (_zoneManager != null) _zoneManager.ZoneChanged -= OnZoneChanged;
+            }
+            catch { }
+            try { SaveNow(Environment.TickCount); } catch { }
+            Logger.Debug("Progression shut down.");
+        }
+    }
+}

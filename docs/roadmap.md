@@ -199,8 +199,12 @@ Zones, safe areas, dangerous areas, dynamic density, world events.
 - [x] Tent shelter: item `Tent` (militar raro + craft), `E` posiciona (consome, blip, `extinction_shelter.ini` versionado/atômico); painel (dormir cura total sem relógio, baú com caps por nível, bancada, upgrade 1-4 Fortified, recolher); surtos respeitam proteção (`25m × nível`).
 - [x] Save fixes: `saveVersion` + escrita atômica nos 3 saves; Phase 6 gaps (model case, facção no load, cap-antes-débito, saque-só-se-deu-item).
 
-## Phase 8 — Progression
-XP, skills, progression, difficulty, achievements.
+## Phase 8 — Progression (done)
+
+- [x] Núcleo puro: `ProgressionPolicy` (curva `base×nível^expo`, 6 skills +5%/ponto máx 10, dificuldade com teto, XP por tipo, anti-farm) + `AchievementDefs` (~12) + `ProgressionPolicyTests` (334 → 352).
+- [x] `ProgressionManager` (`Slow`): kills (proximidade 60m + idade 15s), loot/craft/resgate/descoberta/tempo, `extinction_progression.ini` versionado, patente `rank_<nível>.png` + nível/pontos no HUD.
+- [x] UI skills (`U`: `↑/↓` + `Enter`, `Esc` fecha) + comandos `xp/level/skill/addexp/achievements` + toasts; overlay com `Lvl/XP/Pts/xDificuldade`.
+- [x] Fiação: Survival (−dreno), Medical (+cura), Scavenging (+rolls), Engineering (+peças), Combat (−dano recebido corpo-a-corpo), Stealth (−ruído); dificuldade → população/hordas/conversão.
 
 ## Phase 9 — Persistence
 Save/load, migration, backups, corruption protection.

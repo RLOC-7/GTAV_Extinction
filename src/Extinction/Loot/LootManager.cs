@@ -201,7 +201,7 @@ namespace Extinction.Loot
                 return;
             }
             double multiplier = CurrentLootMultiplier();
-            int rolls = LootTable.RollCount(_rng, multiplier);
+            int rolls = LootTable.RollCount(_rng, multiplier) + ScavengingBonusRolls();
             var found = new List<string>();
             for (int i = 0; i < rolls; i++)
             {
@@ -224,6 +224,19 @@ namespace Extinction.Loot
             _promptLabel = null;
             Logger.Info("Looted {0}: {1}.", source.Table, found.Count > 0 ? string.Join(", ", found) : "nothing");
             Notification.Show(found.Count > 0 ? string.Join(", ", found) : "Nada encontrado");
+            if (found.Count > 0)
+            {
+                try
+                {
+                    var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                    if (progression != null)
+                    {
+                        progression.AddLootXp(found.Count);
+                        progression.NotifyLoot();
+                    }
+                }
+                catch { }
+            }
         }
 
         private string GrantItem(LootItem item, Ped player)
@@ -367,6 +380,17 @@ namespace Extinction.Loot
                 return zombies != null && zombies.GetZombieType(handle) == Zombies.ZombieType.Soldier;
             }
             catch { return false; }
+        }
+
+        private int ScavengingBonusRolls()
+        {
+            try
+            {
+                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (progression == null) return 0;
+                return (int)Math.Floor(progression.SkillBonus(Progression.SkillId.Scavenging) * 4.0);
+            }
+            catch { return 0; }
         }
 
         private SurvivalManager Survival()

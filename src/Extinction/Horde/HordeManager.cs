@@ -31,7 +31,18 @@ namespace Extinction.Horde
         private ZombieManager _zombieManager;
         private NoiseManager _noiseManager;
         private Zones.ZoneManager _zoneManager;
+        private Progression.ProgressionManager _progressionManager;
         private int _nextHordeId;
+
+        private double Difficulty()
+        {
+            try
+            {
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                return _progressionManager != null ? _progressionManager.Difficulty : 1.0;
+            }
+            catch { return 1.0; }
+        }
 
         private Ped _player;
         private WorldPosition _playerPosition;
@@ -166,13 +177,13 @@ namespace Extinction.Horde
             _lastTickMs = (long)Environment.TickCount;
 
             var hour = TryGetHour();
-            DesiredPopulation = Zones.DensityPolicy.DesiredPopulation(
-                ReadDesiredPopulation(hour), CurrentZoneDensity(), _zombieManager.MaxGlobal);
+            DesiredPopulation = (int)Math.Round(Zones.DensityPolicy.DesiredPopulation(
+                ReadDesiredPopulation(hour), CurrentZoneDensity(), _zombieManager.MaxGlobal) * Difficulty());
 
             if (_hordes.Count < _hordeConfig.MaxActive)
             {
                 var spawnRoll = _random.NextDouble();
-                double chance = Zones.DensityPolicy.HordeChance(_director.HordeChance(hour), CurrentZoneHordeChance());
+                double chance = Zones.DensityPolicy.HordeChance(_director.HordeChance(hour), CurrentZoneHordeChance()) * Difficulty();
                 if (spawnRoll < chance && !IsSafePosition(_playerPosition))
                 {
                     TrySpawnHorde(null, fromDirector: true);

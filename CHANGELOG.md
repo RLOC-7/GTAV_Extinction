@@ -5,6 +5,12 @@ All notable changes to GTA V: Extinction will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.7] - 2026-09-09
+
+### Changed
+
+- **Bancada igual ao craft.** Modo Bancada em grade 5x2 com detalhe have/need (`Nome have/need` + `FABRICAVEL`/`FALTA MATERIAL`); `←/→` movem entre colunas, `PgUp/PgDn` pagina. `InventoryLabels.Short` compartilhado com a mochila (334 → 335 testes).
+
 ## [0.8.6] - 2026-09-09
 
 ### Added
@@ -57,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Phase 8 — Progression.** XP diferenciado por tipo, níveis com pontos manuais em 6 skills (UI `U`), patente `rank_<nível>.png`, 12 conquistas com toast, dificuldade com teto alimentando diretor/densidade, anti-farm (debug/idade/proximidade), save versionado, comandos `xp/skill/addexp/achievements` (334 → 352 testes).
 - **HUD otimizado.** Fileira de 5 (`HP FOOD WATER BLOOD FATIGUE`, sangue entre water e fatigue); badges de bleed/infecção flutuam acima do HP em 20px (310 → 311 testes).
 - **Sistema de sangue.** Vital `Blood` 100: stacks drenam sangue (`BleedDamage × stacks`), abaixo de 20% drena vida (`2/s`), abaixo de 50% trava sprint (padrão exausto); `SalineBag` (+50%) e `IronTablets` (+10%/10s por 60s, hospital/loja, trader 10/6); 7º slot no HUD com `blood.png` (304 → 310 testes).
 - **Airdrop físico.** Supply drop agora tem caixa `exp_prop_crate_closed_bc` + fogo sinalizador ao lado; ambos somem ao saquear ou expirar.

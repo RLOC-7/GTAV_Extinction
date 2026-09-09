@@ -10,10 +10,10 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>bin\$(Configuration)\</OutputPath>
-    <Version>0.8.2</Version>
-    <AssemblyVersion>0.8.2.0</AssemblyVersion>
-    <FileVersion>0.8.2.0</FileVersion>
-    <InformationalVersion>0.8.2</InformationalVersion>
+    <Version>0.8.7</Version>
+    <AssemblyVersion>0.8.7.0</AssemblyVersion>
+    <FileVersion>0.8.7.0</FileVersion>
+    <InformationalVersion>0.8.7</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -41,6 +41,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>assets\hud\ATTRIBUTION.txt</TargetPath>
     </Content>
+    <Content Include="..\..\assets\ranks\*.png">
+      <Link>assets\ranks\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>assets\ranks\%(Filename)%(Extension)</TargetPath>
+    </Content>
   </ItemGroup>
 
   <Target Name="CopyToScripts" AfterTargets="Build">
@@ -48,6 +53,7 @@
       <ExtinctionOutput Include="$(OutputPath)Extinction.dll" />
       <HudAssets Include="$(OutputPath)assets\hud\*.png" />
       <HudAttribution Include="$(OutputPath)assets\hud\ATTRIBUTION.txt" />
+      <RankAssets Include="$(OutputPath)assets\ranks\*.png" />
     </ItemGroup>
     <Copy SourceFiles="$(OutputPath)Extinction.dll" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
     <MakeDir Directories="$(GTAVScriptsDir)\config" Condition="Exists('$(GTAVScriptsDir)')" />
@@ -55,6 +61,8 @@
     <MakeDir Directories="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="@(HudAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="@(HudAttribution)" DestinationFolder="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
+    <MakeDir Directories="$(GTAVScriptsDir)\assets\ranks" Condition="Exists('$(GTAVScriptsDir)')" />
+    <Copy SourceFiles="@(RankAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\ranks" Condition="Exists('$(GTAVScriptsDir)')" />
   </Target>
 
 </Project>

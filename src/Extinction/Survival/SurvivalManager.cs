@@ -140,14 +140,15 @@ namespace Extinction.Survival
                 nativeStamina = TryGetNativeStamina();
             }
 
+            double drainScale = SurvivalSkillScale();
             if (_config.FatigueMode == FatigueMode.Custom)
             {
-                SurvivalPolicy.ApplyDrains(_stats, _config, deltaSec, isMoving, isSprinting, isWalking, isRunning, _stats.InfectionStage);
+                SurvivalPolicy.ApplyDrains(_stats, _config, deltaSec, isMoving, isSprinting, isWalking, isRunning, _stats.InfectionStage, drainScale);
             }
             else
             {
-                _stats.Hunger -= _config.HungerDrainPerSec * deltaSec;
-                _stats.Thirst -= _config.ThirstDrainPerSec * deltaSec;
+                _stats.Hunger -= _config.HungerDrainPerSec * deltaSec * drainScale;
+                _stats.Thirst -= _config.ThirstDrainPerSec * deltaSec * drainScale;
                 _stats.Clamp();
                 if (!double.IsNaN(nativeStamina))
                 {
@@ -226,6 +227,19 @@ namespace Extinction.Survival
             catch (Exception ex) { Logger.Debug("Safe heal failed: {0}", ex.Message); }
 
             SaveIfDirty(nowMs);
+        }
+
+        private Progression.ProgressionManager _progressionManager;
+
+        private double SurvivalSkillScale()
+        {
+            try
+            {
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (_progressionManager == null) return 1.0;
+                return Math.Max(0.5, 1.0 - _progressionManager.SkillBonus(Progression.SkillId.Survival));
+            }
+            catch { return 1.0; }
         }
 
         private bool IsPlayerInSafeZone(Ped player)
@@ -347,11 +361,22 @@ namespace Extinction.Survival
             {
                 if (player.Health >= player.MaxHealth) return false;
                 if (!_inventory.Consume("Morphine")) return false;
-                player.Health = Math.Min(player.MaxHealth, player.Health + SurvivalPolicy.HealAmount(player.MaxHealth, _config.MorphineHealPercent));
+                double pct = _config.MorphineHealPercent * (1.0 + MedicalSkillBonus());
+                player.Health = Math.Min(player.MaxHealth, player.Health + SurvivalPolicy.HealAmount(player.MaxHealth, pct));
             }
             catch { return false; }
             Logger.Info("Morphine used.");
             return true;
+        }
+
+        private double MedicalSkillBonus()
+        {
+            try
+            {
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                return _progressionManager != null ? _progressionManager.SkillBonus(Progression.SkillId.Medical) : 0;
+            }
+            catch { return 0; }
         }
 
         private int _baseMaxPerItem = 99;
@@ -401,7 +426,7 @@ namespace Extinction.Survival
         {
             if (_stats.Blood >= 100) return false;
             if (!_inventory.Consume("SalineBag")) return false;
-            _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 50);
+            _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 50 * (1.0 + MedicalSkillBonus()));
             Logger.Info("Saline bag used (blood={0:F0}).", _stats.Blood);
             return true;
         }

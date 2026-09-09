@@ -213,6 +213,14 @@ namespace Extinction
                 _context.RegisterSystem(shelterHud);
                 _context.Services.Register(shelterHud);
 
+                var progressionManager = new Progression.ProgressionManager(_context);
+                _context.RegisterSystem(progressionManager);
+                _context.Services.Register(progressionManager);
+
+                var progressionHud = new Progression.ProgressionHud(_context);
+                _context.RegisterSystem(progressionHud);
+                _context.Services.Register(progressionHud);
+
                 _context.Initialize();
 
                 _initialized = true;

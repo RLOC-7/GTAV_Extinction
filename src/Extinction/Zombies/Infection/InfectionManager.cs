@@ -53,6 +53,16 @@ namespace Extinction.Zombies.Infection
         /// <summary>Configured conversion radius around the player (meters).</summary>
         public float Radius => _config.Radius;
 
+        private double Difficulty()
+        {
+            try
+            {
+                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                return progression != null ? progression.Difficulty : 1.0;
+            }
+            catch { return 1.0; }
+        }
+
         private double CurrentZoneDensity()
         {
             try
@@ -209,7 +219,7 @@ namespace Extinction.Zombies.Infection
                 candidates.Count,
                 _zombieManager.ZombieCount,
                 _zombieManager.MaxGlobal);
-            budget = Zones.DensityPolicy.ScaleBudget(budget, CurrentZoneDensity());
+            budget = Zones.DensityPolicy.ScaleBudget(budget, CurrentZoneDensity() * Difficulty());
 
             if (budget <= 0)
             {

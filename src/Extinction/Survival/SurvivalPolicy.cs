@@ -4,13 +4,14 @@ namespace Extinction.Survival
 {
     public static class SurvivalPolicy
     {
-        public static void ApplyDrains(SurvivalStats stats, SurvivalConfig config, double deltaSec, bool isMoving, bool isSprinting, bool isWalking = false, bool isRunning = false, InfectionStage infectionStage = InfectionStage.None)
+        public static void ApplyDrains(SurvivalStats stats, SurvivalConfig config, double deltaSec, bool isMoving, bool isSprinting, bool isWalking = false, bool isRunning = false, InfectionStage infectionStage = InfectionStage.None, double drainScale = 1.0)
         {
             if (stats == null || config == null || deltaSec <= 0) return;
             if (!config.Enabled) return;
+            if (drainScale < 0) drainScale = 0;
 
-            stats.Hunger -= config.HungerDrainPerSec * deltaSec;
-            stats.Thirst -= config.ThirstDrainPerSec * deltaSec;
+            stats.Hunger -= config.HungerDrainPerSec * deltaSec * drainScale;
+            stats.Thirst -= config.ThirstDrainPerSec * deltaSec * drainScale;
 
             if (isSprinting)
             {

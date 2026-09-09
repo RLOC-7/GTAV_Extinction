@@ -61,6 +61,9 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond before which a screamer cannot scream again.</summary>
         public long NextScreamMs { get; set; }
 
+        /// <summary>Damage multiplier applied on the next swing (1 = normal).</summary>
+        public double DamageDealtScale { get; set; } = 1.0;
+
         /// <summary>Game handle of the current target ped (-1 when none).</summary>
         public int TargetPedHandle { get; set; } = -1;
 

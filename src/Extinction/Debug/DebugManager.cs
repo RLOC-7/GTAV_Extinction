@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using Extinction.Core;
@@ -201,6 +201,19 @@ namespace Extinction.Debug
             {
                 return;
             }
+
+            if (e.KeyCode == Keys.U)
+            {
+                try
+                {
+                    var progressionHud = _context.Services.Resolve<Progression.ProgressionHud>();
+                    progressionHud?.Toggle();
+                }
+                catch (Exception ex)
+                {
+                    _context.Logger.Debug("Skill hotkey failed: {0}", ex.Message);
+                }
+            }
         }
 
         private bool HandleInventoryKey(Keys key, bool shift)
@@ -225,9 +238,22 @@ namespace Extinction.Debug
                 if (key == Keys.Q) { shelter.CycleChestQty(); return true; }
                 if (key == Keys.Up) { shelter.MoveCursor(-1); return true; }
                 if (key == Keys.Down) { shelter.MoveCursor(1); return true; }
-                if (key == Keys.Left) { shelter.PageLeftRight(-1); return true; }
-                if (key == Keys.Right) { shelter.PageLeftRight(1); return true; }
+                if (key == Keys.Left) { shelter.HandleLeftRight(-1); return true; }
+                if (key == Keys.Right) { shelter.HandleLeftRight(1); return true; }
+                if (key == Keys.PageUp) { shelter.ChangePage(-1); return true; }
+                if (key == Keys.PageDown) { shelter.ChangePage(1); return true; }
                 if (key == Keys.Enter) { shelter.Select(); return true; }
+                return false;
+            }
+
+            Progression.ProgressionHud skills = null;
+            try { skills = _context.Services.Resolve<Progression.ProgressionHud>(); } catch { }
+            if (skills != null && skills.IsOpen)
+            {
+                if (key == Keys.U || key == InventoryCloseKey) { skills.Close(); return true; }
+                if (key == Keys.Up) { skills.MoveCursor(-1); return true; }
+                if (key == Keys.Down) { skills.MoveCursor(1); return true; }
+                if (key == Keys.Enter) { skills.SpendSelected(); return true; }
                 return false;
             }
 
@@ -370,7 +396,7 @@ namespace Extinction.Debug
         {
             if (args == null || args.Count == 0)
             {
-                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine|saline|iron, inv, event [supplydrop|outbreak|convoy|helicopter|looters|rescue], zone, zones, survivors");
+                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine|saline|iron, inv, xp|level|skill|addexp|achievements, event [supplydrop|outbreak|convoy|helicopter|looters|rescue], zone, zones, survivors");
                 return true;
             }
 
@@ -404,6 +430,23 @@ namespace Extinction.Debug
 
                 case "recipes":
                     ShowRecipes();
+                    return true;
+
+                case "xp":
+                case "level":
+                    ShowProgression();
+                    return true;
+
+                case "skill":
+                    SpendSkill(args);
+                    return true;
+
+                case "addexp":
+                    AddDebugXp(args);
+                    return true;
+
+                case "achievements":
+                    ShowAchievements();
                     return true;
 
                 case "noise":
@@ -677,6 +720,54 @@ namespace Extinction.Debug
             return true;
         }
 
+        private Progression.ProgressionManager ProgressionSystem()
+        {
+            try { return _context.Services.Resolve<Progression.ProgressionManager>(); }
+            catch { return null; }
+        }
+
+        private void ShowProgression()
+        {
+            var progression = ProgressionSystem();
+            if (progression == null) { _context.Logger.Warning("Progression system is not available."); return; }
+            var s = progression.State;
+            _context.Logger.Info("Progression: level={0} xp={1} (+{2}) points={3} kills={4} difficulty=x{5:F2}.",
+                s.Level, s.TotalXp, s.XpIntoLevel, s.FreePoints, s.Kills, progression.Difficulty);
+        }
+
+        private void SpendSkill(IReadOnlyList<string> args)
+        {
+            var progression = ProgressionSystem();
+            if (progression == null) { _context.Logger.Warning("Progression system is not available."); return; }
+            if (args.Count < 2 || !Enum.TryParse<Progression.SkillId>(args[1], true, out var skill))
+            {
+                _context.Logger.Info("Usage: skill [combat|survival|scavenging|medical|engineering|stealth].");
+                return;
+            }
+            if (progression.SpendSkillPoint(skill)) Notify($"{skill} +1!");
+            else { _context.Logger.Info("Skill: no points or maxed."); Notify("Sem pontos"); }
+        }
+
+        private void AddDebugXp(IReadOnlyList<string> args)
+        {
+            var progression = ProgressionSystem();
+            if (progression == null) { _context.Logger.Warning("Progression system is not available."); return; }
+            int amount = 100;
+            if (args.Count >= 2) int.TryParse(args[1], out amount);
+            if (progression.AddDebugXp(amount)) Notify($"+{amount} XP");
+        }
+
+        private void ShowAchievements()
+        {
+            var progression = ProgressionSystem();
+            if (progression == null) { _context.Logger.Warning("Progression system is not available."); return; }
+            foreach (var def in Progression.AchievementDefs.All)
+            {
+                bool done = progression.State.Achievements.ContainsKey(def.Id);
+                _context.Logger.Info("Achievement [{0}] {1} - {2}.", done ? "x" : " ", def.Name, def.Description);
+            }
+        }
+
         private void ShowSurvivors()
         {
             Survivors.SurvivorManager survivors = null;
@@ -779,6 +870,18 @@ namespace Extinction.Debug
                 zoneLine = $"\nZone: {_zoneManager.CurrentZoneName} ({_zoneManager.CurrentThreat})";
             }
 
+            string progressionLine = "";
+            try
+            {
+                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (progression != null)
+                {
+                    var p = progression.State;
+                    progressionLine = $"\nLvl:{p.Level} XP:{p.TotalXp} Pts:{p.FreePoints} x{progression.Difficulty:F2}";
+                }
+            }
+            catch { }
+
             var text =
                 $"EXTINCTION DEBUG\n" +
                 $"Version: {ModInfo.Version}\n" +
@@ -790,7 +893,8 @@ namespace Extinction.Debug
                 $"Hordes: {hordes}\n" +
                 $"Noise: {noise}" +
                 survivalLine +
-                zoneLine;
+                zoneLine +
+                progressionLine;
 
             GTA.UI.Screen.ShowSubtitle(text, 1000);
         }

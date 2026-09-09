@@ -273,7 +273,8 @@ namespace Extinction.Zombies
 
                 if (target != null && target.Exists())
                 {
-                    Function.Call(Hash.APPLY_DAMAGE_TO_PED, target, AttackDamage, true, true);
+                    int damage = Math.Max(1, (int)Math.Round(AttackDamage * Status.DamageDealtScale));
+                    Function.Call(Hash.APPLY_DAMAGE_TO_PED, target, damage, true, true);
                     LastAttackTarget = target;
                     AttackPerformed = true;
                 }

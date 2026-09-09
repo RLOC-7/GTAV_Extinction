@@ -153,6 +153,20 @@ namespace Extinction.Zombies
             return ZombieTypeConfigParser.PickForThreat(_typeConfigs, _random.NextDouble(), threat);
         }
 
+        private Progression.ProgressionManager _progressionManager;
+
+        private double PlayerCombatTakenScale(Ped player, Ped target)
+        {
+            try
+            {
+                if (target == null || player == null || target.Handle != player.Handle) return 1.0;
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (_progressionManager == null) return 1.0;
+                return Math.Max(0.7, 1.0 - _progressionManager.SkillBonus(Progression.SkillId.Combat) * 0.6);
+            }
+            catch { return 1.0; }
+        }
+
         private Logger Logger => _context.Logger;
 
         /// <inheritdoc />
@@ -458,6 +472,26 @@ namespace Extinction.Zombies
             return null;
         }
 
+        /// <summary>Lightweight snapshot for progression kill tracking.</summary>
+        public List<ZombieSnapshot> GetSnapshots()
+        {
+            var list = new List<ZombieSnapshot>(_instances.Count);
+            foreach (var instance in _instances)
+            {
+                var status = instance.Entity?.Status;
+                if (status == null) continue;
+                list.Add(new ZombieSnapshot
+                {
+                    Id = status.Id,
+                    Type = status.Type.ToString(),
+                    IsDead = status.State == ZombieState.Dead,
+                    SpawnTimeMs = status.SpawnTimeMs,
+                    Position = status.Position
+                });
+            }
+            return list;
+        }
+
         /// <summary>Whether a zombie with the given id is still in the world.</summary>
         public bool HasZombie(int id)
         {
@@ -607,6 +641,7 @@ namespace Extinction.Zombies
 
                 var target = ResolveTarget(instance, player, nowMs);
                 var perception = BuildPerception(instance, target, nowMs);
+                status.DamageDealtScale = PlayerCombatTakenScale(player, target);
                 instance.AI.Update(status, perception, nowMs);
 
                 var roll = instance.TypeConfig.JumpAttackChance > 0 ? _random.NextDouble() : 1.0;

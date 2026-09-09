@@ -1,0 +1,82 @@
+using Extinction.Progression;
+using Xunit;
+
+namespace Extinction.Tests
+{
+    public class ProgressionPolicyTests
+    {
+        private static ProgressionConfig Cfg()
+        {
+            return new ProgressionConfig();
+        }
+
+        [Theory]
+        [InlineData(1, 100)]
+        [InlineData(2, 283)]
+        [InlineData(3, 520)]
+        public void CurveGrows(int level, int expected)
+        {
+            Assert.Equal(expected, ProgressionPolicy.XpForLevel(level, 100, 1.5));
+        }
+
+        [Fact]
+        public void LevelUpGrantsPoint()
+        {
+            var state = new ProgressionState();
+            int gained = ProgressionPolicy.AddXp(state, Cfg(), 100);
+            Assert.Equal(1, gained);
+            Assert.Equal(2, state.Level);
+            Assert.Equal(1, state.FreePoints);
+            Assert.Equal(0, state.XpIntoLevel);
+        }
+
+        [Fact]
+        public void SpendPointRespectsMax()
+        {
+            var cfg = Cfg();
+            var state = new ProgressionState { FreePoints = 99 };
+            for (int i = 0; i < 10; i++) Assert.True(ProgressionPolicy.SpendPoint(state, cfg, SkillId.Combat));
+            Assert.False(ProgressionPolicy.SpendPoint(state, cfg, SkillId.Combat));
+            Assert.Equal(0.5, ProgressionPolicy.SkillBonus(state, cfg, SkillId.Combat), 5);
+            Assert.Equal(0, ProgressionPolicy.SkillBonus(state, cfg, SkillId.Stealth));
+        }
+
+        [Theory]
+        [InlineData(1, 1.0)]
+        [InlineData(3, 1.1)]
+        [InlineData(11, 1.5)]
+        [InlineData(100, 1.5)]
+        public void DifficultyCaps(int level, double expected)
+        {
+            Assert.Equal(expected, ProgressionPolicy.DifficultyMultiplier(level, 0.05, 0.5), 5);
+        }
+
+        [Theory]
+        [InlineData("Walker", 10)]
+        [InlineData("Runner", 15)]
+        [InlineData("Brute", 25)]
+        [InlineData("Soldier", 20)]
+        [InlineData("Screamer", 12)]
+        [InlineData("Nope", 0)]
+        public void KillXpByType(string type, int expected)
+        {
+            Assert.Equal(expected, ProgressionPolicy.XpForKill(Cfg(), type));
+        }
+
+        [Fact]
+        public void DebugSpawnsGrantNothing()
+        {
+            Assert.False(ProgressionPolicy.ShouldGrantKillXp(true, true));
+            Assert.False(ProgressionPolicy.ShouldGrantKillXp(false, false));
+            Assert.True(ProgressionPolicy.ShouldGrantKillXp(false, true));
+        }
+
+        [Fact]
+        public void AchievementsResolve()
+        {
+            Assert.Equal(12, AchievementDefs.All.Length);
+            Assert.Equal("Veterano", AchievementDefs.ById("level_10").Name);
+            Assert.Null(AchievementDefs.ById("nope"));
+        }
+    }
+}
