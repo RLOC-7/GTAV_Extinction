@@ -40,7 +40,12 @@ namespace Extinction.Shelter
             new Buildable("BUILD_WEAPONCRATE", "Caixa de armas", false, 30f, "prop_box_wood05a", "prop_crate_01a", "prop_barrier_work01"),
             new Buildable("BUILD_CAMPFIRE", "Fogueira", false, 30f, "prop_beach_fire", "prop_barrier_work01"),
             new Buildable("BUILD_WOODENBARRICADE", "Barricada de madeira", false, 30f, "prop_fncwood_16b", "prop_fncwood_01a", "prop_barrier_work01"),
-            new Buildable("BUILD_WOODENDOOR", "Porta de madeira", true, 30f, "prop_ld_garaged_01", "prop_barrier_work01")
+            new Buildable("BUILD_WOODENDOOR", "Porta de madeira", true, 30f, "prop_ld_garaged_01", "prop_barrier_work01"),
+            new Buildable("BUILD_SANDBLOCK_1", "Bloco de areia 1", false, 30f, "prop_mb_sandblock_01", "prop_barrier_work01"),
+            new Buildable("BUILD_SANDBLOCK_2", "Bloco de areia 2", false, 30f, "prop_mb_sandblock_02", "prop_barrier_work01"),
+            new Buildable("BUILD_SANDBLOCK_3", "Bloco de areia 3", false, 30f, "prop_mb_sandblock_03", "prop_barrier_work01"),
+            new Buildable("BUILD_SANDBLOCK_4", "Bloco de areia 4", false, 30f, "prop_mb_sandblock_04", "prop_barrier_work01"),
+            new Buildable("BUILD_SANDBLOCK_5", "Bloco de areia 5", false, 30f, "prop_mb_sandblock_05", "prop_barrier_work01")
         };
 
         public static Buildable ById(string id)

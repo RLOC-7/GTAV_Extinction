@@ -13,9 +13,11 @@ namespace Extinction.Tests
         }
 
         [Fact]
-        public void CatalogHasElevenPieces()
+        public void CatalogHasSixteenPieces()
         {
-            Assert.Equal(11, Buildables.All.Length);
+            Assert.Equal(16, Buildables.All.Length);
+            Assert.Equal("prop_mb_sandblock_01", Buildables.ById("BUILD_SANDBLOCK_1").PropCandidates[0]);
+            Assert.False(Buildables.ById("BUILD_SANDBLOCK_3").IsDoor);
             Assert.NotNull(Buildables.ById("BUILD_WALL"));
             Assert.NotNull(Buildables.ById("build_door"));
             Assert.Null(Buildables.ById("BUILD_NOPE"));

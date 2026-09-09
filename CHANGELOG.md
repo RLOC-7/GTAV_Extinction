@@ -5,6 +5,18 @@ All notable changes to GTA V: Extinction will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.6] - 2026-09-09
+
+### Added
+
+- **Craft em grade igual a mochila.** Aba Fabricar usa o mesmo painel 800x480, grade 5x2 e navegacao (`GridNav`); a receita selecionada mostra abaixo o detalhe have/need por ingrediente (`Nome have/need`, verde = ok, vermelho = falta) + status `FABRICAVEL`/`FALTA MATERIAL`. Regra pura `CraftingPolicy.IngredientStatus` + celulas com topo livre para futuros icones de item (334 testes).
+
+## [0.8.5] - 2026-09-08
+
+### Removed
+
+- **Aba Lista antiga da mochila.** Só restam Grade (nova mochila) e Fabricar (nova identidade); `C` alterna entre as duas. Método morto `ToggleCraft` removido.
+
 ## [0.8.4] - 2026-09-08
 
 ### Changed
@@ -60,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fixes craft/supressor.** Supressor aceita nome com/sem `WEAPON_` + avisa instalado/incompatível; craft sem material avisa `Falta X (tem/precisa)`; barricada de ferro na aba `C` (311 → 312 testes).
 - **Bancada portátil + colete + bônus soldier.** Item `Workbench` (craft: bancada em qualquer lugar, recolhe 100%); `Vest` (armor 100, trader 18); corpos Soldier rolam bônus na tabela militar (`Tent`/`Vest`); madeiras e fogueira viram básicas.
 - **Tenda exigida + recursos novos.** Posicionar peças exige tenda (`Monte a tenda primeiro!`); `Tent` e `Suppressor` com receitas novas no `C` (`Rope+Canvas+CarbonFiber`, `Scrap+DuctTape+EmptyBottle`); recursos `Rope/Canvas/CarbonFiber/DuctTape/EmptyBottle` em loot/trader.
+- **Sandblocks + Areia/Cimento/Pedra.** 5 variantes `prop_mb_sandblock_01..05` (só bancada) com suas receitas; `Sand/Stone` em corpo/veículo/militar, `Cement` em loja/militar; trader vende os 3; labels restauradas (333 → 334 testes).
 - **Tábua + diagnóstico craft.** Recurso `Plank` (veículos/lojas/corpos, trader) nas receitas de madeira/caixa/fogueira/bancada; log `recipes=<n> basic=<m>` + comando `recipes` para diagnosticar a aba `C`.
 - **Tipo Soldier + very drunk geral.** Novo `ZombieType.Soldier` (200HP/25dmg, 10 peds militares vanilla, `Chance=0.12`, bônus ×1.5 no Extreme); pools civis expandidos (Walker 18, Runner 10, Brute 6, Screamer 8); `move_m@drunk@verydrunk` nos 5 tipos; rebalance de chances (303 → 304 testes).
 - **Itens novos.** `Suppressor` (craft/trader 25 ouro: silencia a arma atual, verificado por hash), `Backpack` (craft/trader 20 ouro: +50 mochila até +200, persiste), `DirtyWater` (loot: +30 sede com 15% infecção) + `Chlorine` (purifica na receita `PurifyWater`), barricada/porta de **madeira**; aba Fabricar (`C` na mochila) com receitas básicas; trader vende materiais (294 → 303 testes).

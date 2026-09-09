@@ -26,6 +26,12 @@ namespace Extinction.Loot
                 case "CLOTH": return "Tecido";
                 case "SCRAP": return "Sucata";
                 case "METAL": return "Metal";
+                case "ROPE": return "Corda";
+                case "CANVAS": return "Lona";
+                case "CARBONFIBER": return "Fibra de carbono";
+                case "DUCTTAPE": return "Fita adesiva";
+                case "EMPTYBOTTLE": return "Garrafa vazia";
+                case "PLANK": return "Tabua";
                 case "TENT": return "Tenda";
                 case "WORKBENCH": return "Bancada portatil";
                 case "BUILD_WALL": return "Parede";
@@ -39,12 +45,14 @@ namespace Extinction.Loot
                 case "BUILD_CAMPFIRE": return "Fogueira";
                 case "BUILD_WOODENBARRICADE": return "Barricada de madeira";
                 case "BUILD_WOODENDOOR": return "Porta de madeira";
-                case "ROPE": return "Corda";
-                case "CANVAS": return "Lona";
-                case "CARBONFIBER": return "Fibra de carbono";
-                case "DUCTTAPE": return "Fita adesiva";
-                case "EMPTYBOTTLE": return "Garrafa vazia";
-                case "PLANK": return "Tabua";
+                case "BUILD_SANDBLOCK_1": return "Bloco de areia 1";
+                case "BUILD_SANDBLOCK_2": return "Bloco de areia 2";
+                case "BUILD_SANDBLOCK_3": return "Bloco de areia 3";
+                case "BUILD_SANDBLOCK_4": return "Bloco de areia 4";
+                case "BUILD_SANDBLOCK_5": return "Bloco de areia 5";
+                case "SAND": return "Areia";
+                case "CEMENT": return "Cimento";
+                case "STONE": return "Pedra";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));

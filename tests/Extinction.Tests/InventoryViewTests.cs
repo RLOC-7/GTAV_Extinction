@@ -61,6 +61,10 @@ namespace Extinction.Tests
             Assert.Equal("Fita adesiva", InventoryLabels.DisplayName("DuctTape"));
             Assert.Equal("Garrafa vazia", InventoryLabels.DisplayName("EmptyBottle"));
             Assert.Equal("Tabua", InventoryLabels.DisplayName("Plank"));
+            Assert.Equal("Areia", InventoryLabels.DisplayName("Sand"));
+            Assert.Equal("Cimento", InventoryLabels.DisplayName("Cement"));
+            Assert.Equal("Pedra", InventoryLabels.DisplayName("Stone"));
+            Assert.Equal("Bloco de areia 5", InventoryLabels.DisplayName("BUILD_SANDBLOCK_5"));
             Assert.Equal("Barricada de madeira", InventoryLabels.DisplayName("BUILD_WOODENBARRICADE"));
             Assert.Equal("Balas PISTOL", InventoryLabels.DisplayName("AMMO:WEAPON_PISTOL"));
             Assert.True(InventoryLabels.IsUsable("SalineBag"));
