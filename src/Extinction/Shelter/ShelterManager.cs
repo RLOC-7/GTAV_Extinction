@@ -836,7 +836,7 @@ namespace Extinction.Shelter
         {
             if (piece.Prop == null || !piece.Prop.Exists()) return;
             var def = Buildables.ById(piece.BuildId);
-            bool locked = def != null && def.IsDoor && piece.Locked;
+            bool locked = def == null || !def.IsDoor || piece.Locked;
             try { Function.Call(Hash.SET_ENTITY_COLLISION, piece.Prop, locked, true); } catch { }
         }
 
