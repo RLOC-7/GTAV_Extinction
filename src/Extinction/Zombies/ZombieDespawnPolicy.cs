@@ -24,6 +24,20 @@ namespace Extinction.Zombies
             bool isVisible,
             bool isImportant = false)
         {
+            return ShouldDespawn(config, nowMs, zombie, playerPosition, isEngaged, isVisible, isImportant, 0, 0);
+        }
+
+        public static bool ShouldDespawn(
+            ZombieDespawnConfig config,
+            long nowMs,
+            ZombieStatus zombie,
+            WorldPosition playerPosition,
+            bool isEngaged,
+            bool isVisible,
+            bool isImportant,
+            long lastSeenMs,
+            long lastLootMs)
+        {
             if (config == null || zombie == null)
             {
                 return false;
@@ -31,7 +45,12 @@ namespace Extinction.Zombies
 
             if (zombie.State == ZombieState.Dead)
             {
-                return nowMs - zombie.DeathTimeMs >= config.DeadDespawnDelayMs;
+                long deadFor = nowMs - zombie.DeathTimeMs;
+                if (deadFor < config.DeadDespawnDelayMs) return false;
+                if (isVisible) return false;
+                if (lastLootMs > 0 && nowMs - lastLootMs < config.CorpseLootGraceMs
+                    && deadFor < config.CorpseLootCapMs) return false;
+                return true;
             }
 
             // Important actors (horde members) stay alive no matter the distance.
@@ -40,7 +59,17 @@ namespace Extinction.Zombies
                 return false;
             }
 
+            if (nowMs - zombie.ExemptUntilMs < 0)
+            {
+                return false;
+            }
+
             if (isEngaged || isVisible)
+            {
+                return false;
+            }
+
+            if (lastSeenMs > 0 && nowMs - lastSeenMs < config.SeenGraceMs)
             {
                 return false;
             }

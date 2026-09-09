@@ -76,6 +76,12 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond before which no new target scan runs.</summary>
         public long NextTargetScanMs { get; set; }
 
+        /// <summary>Game-clock millisecond the player last saw this zombie (0 = never).</summary>
+        public long LastSeenMs { get; set; }
+
+        /// <summary>Game-clock millisecond until which culling is suspended (0 = none).</summary>
+        public long ExemptUntilMs { get; set; }
+
         /// <summary>True after this chase already howled for the pack.</summary>
         public bool PackHowled { get; set; }
 

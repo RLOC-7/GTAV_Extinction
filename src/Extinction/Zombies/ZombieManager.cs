@@ -54,6 +54,39 @@ namespace Extinction.Zombies
         private Survivors.SurvivorManager _survivorManager;
         private Shelter.ShelterManager _shelterManager;
         private Survival.SurvivalManager _survivalManager;
+        private Loot.LootManager _lootManager;
+        private double _ambientModelChance = 0.5;
+
+        private int TryPickAmbientModel(Ped player, WorldPosition playerPos)
+        {
+            if (_random.NextDouble() >= _ambientModelChance) return 0;
+            try
+            {
+                var peds = GTA.World.GetNearbyPeds(new Vector3(playerPos.X, playerPos.Y, playerPos.Z), 60f);
+                if (peds == null || peds.Length == 0) return 0;
+                int start = _random.Next(peds.Length);
+                for (int i = 0; i < peds.Length; i++)
+                {
+                    var ped = peds[(start + i) % peds.Length];
+                    try
+                    {
+                        if (ped == null || !ped.Exists() || ped.IsDead) continue;
+                        if (player != null && ped.Handle == player.Handle) continue;
+                        if (IsPedConverted(ped)) continue;
+                        return ped.Model.Hash;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        public void SetExempt(int id, long untilMs)
+        {
+            var status = GetStatus(id);
+            if (status != null) status.ExemptUntilMs = untilMs;
+        }
 
         private bool IsNearBuildable(WorldPosition position)
         {
@@ -192,10 +225,15 @@ namespace Extinction.Zombies
             _despawnConfig = new ZombieDespawnConfig
             {
                 CullDistance = ReadFloat(config, "Despawn", "CullDistance", 120f),
-                DeadDespawnDelayMs = config.GetInt("Despawn", "DeadDespawnDelayMs", 60000)
+                DeadDespawnDelayMs = config.GetInt("Despawn", "DeadDespawnDelayMs", 60000),
+                CorpseLootGraceMs = config.GetInt("Despawn", "CorpseLootGraceMs", 30000),
+                CorpseLootCapMs = config.GetInt("Despawn", "CorpseLootCapMs", 300000),
+                SeenGraceMs = config.GetInt("Despawn", "SeenGraceMs", 10000),
+                ExHordeGraceMs = config.GetInt("Despawn", "ExHordeGraceMs", 60000)
             };
 
-            _spawnQueueBatchSize = Math.Max(1, config.GetInt("Horde", "SpawnBatchSize", 2));
+                _ambientModelChance = Math.Max(0, Math.Min(1, config.GetDouble("Spawn", "AmbientModelChance", 0.5)));
+                _spawnQueueBatchSize = Math.Max(1, config.GetInt("Horde", "SpawnBatchSize", 2));
 
             _allowClimbing = config.GetBool("Zombie", "AllowClimbing", false);
 
@@ -299,7 +337,7 @@ namespace Extinction.Zombies
                 }
 
                 var typeConfig = PickType();
-                if (typeConfig == null || !StartPending(typeConfig, position, false, -1, nowMs))
+                if (typeConfig == null || !StartPending(typeConfig, position, false, -1, nowMs, TryPickAmbientModel(player, playerPos)))
                 {
                     break;
                 }
@@ -637,7 +675,14 @@ namespace Extinction.Zombies
 
                 if (!entity.IsValid)
                 {
+                    bool wasAlive = status.State != ZombieState.Dead;
+                    var lastPos = status.Position;
+                    var lastType = status.Type;
                     RemoveAt(i);
+                    if (wasAlive && _population.GlobalCount < _spawnerConfig.MaxGlobal)
+                    {
+                        QueueSpawn(lastType, lastPos, isHordeMember: false);
+                    }
                     continue;
                 }
 
@@ -645,6 +690,7 @@ namespace Extinction.Zombies
 
                 var target = ResolveTarget(instance, player, nowMs);
                 var perception = BuildPerception(instance, target, nowMs);
+                if (perception.CanSeeTarget) status.LastSeenMs = nowMs;
                 status.DamageDealtScale = PlayerCombatTakenScale(player, target);
                 instance.AI.Update(status, perception, nowMs);
 
@@ -688,6 +734,13 @@ namespace Extinction.Zombies
                     || status.State == ZombieState.Attacking
                     || status.State == ZombieState.Searching;
 
+                long lastLootMs = 0;
+                try
+                {
+                    if (_lootManager == null) _lootManager = _context.Services.Resolve<Loot.LootManager>();
+                    lastLootMs = _lootManager != null ? _lootManager.LastLootedMs(entity.OriginalPedHandle) : 0;
+                }
+                catch { }
                 if (ZombieDespawnPolicy.ShouldDespawn(
                         _despawnConfig,
                         nowMs,
@@ -695,7 +748,9 @@ namespace Extinction.Zombies
                         playerPos,
                         engaged,
                         perception.CanSeeTarget,
-                        status.IsHordeMember))
+                        status.IsHordeMember,
+                        status.LastSeenMs,
+                        lastLootMs))
                 {
                     entity.Delete();
                     RemoveAt(i);
@@ -1097,7 +1152,7 @@ namespace Extinction.Zombies
                 return;
             }
 
-            StartPending(typeConfig, position, false, -1, nowMs);
+            StartPending(typeConfig, position, false, -1, nowMs, TryPickAmbientModel(player, playerPos));
             TryFinishPending(playerPos, nowMs);
         }
 
@@ -1148,8 +1203,27 @@ namespace Extinction.Zombies
         }
 
         /// <summary>Prepares the single pending-slot for a spawn. Returns false when no model is usable.</summary>
-        private bool StartPending(ZombieTypeConfig typeConfig, WorldPosition position, bool isHordeMember, int hordeId, long nowMs)
+        private bool StartPending(ZombieTypeConfig typeConfig, WorldPosition position, bool isHordeMember, int hordeId, long nowMs, int modelHashOverride = 0)
         {
+            if (modelHashOverride != 0)
+            {
+                var overrideModel = new Model(modelHashOverride);
+                if (!overrideModel.IsInCdImage)
+                {
+                    return false;
+                }
+
+                _pendingPosition = position;
+                _pendingHeading = NextHeading();
+                _pendingSinceMs = nowMs;
+                _pendingModel = overrideModel;
+                _pendingTypeConfig = typeConfig;
+                _pendingIsHordeMember = isHordeMember;
+                _pendingHordeId = hordeId;
+                overrideModel.Request();
+                return true;
+            }
+
             if (typeConfig.PedModels.Length == 0)
             {
                 return false;

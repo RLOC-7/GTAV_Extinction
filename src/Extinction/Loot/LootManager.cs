@@ -351,12 +351,23 @@ namespace Extinction.Loot
             }
         }
 
+        private readonly Dictionary<int, long> _lootedPedMs = new Dictionary<int, long>();
+
+        public long LastLootedMs(int pedHandle)
+        {
+            return _lootedPedMs.TryGetValue(pedHandle, out var ms) ? ms : 0;
+        }
+
         private void MarkLooted(LootSource source, long nowMs)
         {
             switch (source.Kind)
             {
                 case LootSourceKind.Corpse:
-                    if (source.Ped != null) _lootedPeds.Add(source.Ped.Handle);
+                    if (source.Ped != null)
+                    {
+                        _lootedPeds.Add(source.Ped.Handle);
+                        _lootedPedMs[source.Ped.Handle] = nowMs;
+                    }
                     break;
                 case LootSourceKind.Vehicle:
                     if (source.Vehicle != null) _lootedVehicles.Add(source.Vehicle.Handle);

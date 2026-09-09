@@ -80,8 +80,49 @@ namespace Extinction.Tests
             var config = Config();
             var zombie = DeadStatus(P(5, 0), deathTimeMs: 1000);
 
-            Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, nowMs: 1000 + 9999, zombie, P(0, 0), isEngaged: false, isVisible: true));
-            Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, nowMs: 1000 + 10000, zombie, P(0, 0), isEngaged: false, isVisible: true));
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, nowMs: 1000 + 9999, zombie, P(0, 0), isEngaged: false, isVisible: false));
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, nowMs: 1000 + 10000, zombie, P(0, 0), isEngaged: false, isVisible: false));
+        }
+
+        [Fact]
+        public void VisibleCorpseSurvivesPastDelay()
+        {
+            var config = Config();
+            var zombie = DeadStatus(P(5, 0), deathTimeMs: 1000);
+
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, nowMs: 1000 + 60000, zombie, P(0, 0), isEngaged: false, isVisible: true));
+        }
+
+        [Fact]
+        public void RecentlyLootedCorpseWaitsWithHardCap()
+        {
+            var config = Config();
+            var zombie = DeadStatus(P(5, 0), deathTimeMs: 0);
+
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, 20000, zombie, P(0, 0), false, false, false, 0, 15000));
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, 400000, zombie, P(0, 0), false, false, false, 0, 390000));
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, 20000, zombie, P(0, 0), false, false, false, 0, 0));
+        }
+
+        [Fact]
+        public void RecentlySeenAliveSurvivesCull()
+        {
+            var config = Config();
+            var zombie = AliveStatus(ZombieState.Idle, P(200, 0));
+
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, 20000, zombie, P(0, 0), false, false, false, 15000, 0));
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, 20000, zombie, P(0, 0), false, false, false, 5000, 0));
+        }
+
+        [Fact]
+        public void ExemptZombieSurvivesCull()
+        {
+            var config = Config();
+            var zombie = AliveStatus(ZombieState.Idle, P(500, 0));
+            zombie.ExemptUntilMs = 60000;
+
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, 10000, zombie, P(0, 0), false, false, false, 0, 0));
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, 70000, zombie, P(0, 0), false, false, false, 0, 0));
         }
 
         [Fact]

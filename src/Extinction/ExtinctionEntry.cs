@@ -213,6 +213,10 @@ namespace Extinction
                 _context.RegisterSystem(abandonedVehicles);
                 _context.Services.Register(abandonedVehicles);
 
+                var distantTraffic = new World.DistantTraffic(_context);
+                _context.RegisterSystem(distantTraffic);
+                _context.Services.Register(distantTraffic);
+
                 var shelterManager = new Shelter.ShelterManager(_context);
                 _context.RegisterSystem(shelterManager);
                 _context.Services.Register(shelterManager);

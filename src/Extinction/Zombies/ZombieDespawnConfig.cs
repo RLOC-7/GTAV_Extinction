@@ -17,5 +17,25 @@ namespace Extinction.Zombies
         /// when still close to the player.
         /// </summary>
         public long DeadDespawnDelayMs = 60000;
+
+        /// <summary>
+        /// A corpse looted within this window stays even past the base delay.
+        /// </summary>
+        public long CorpseLootGraceMs = 30000;
+
+        /// <summary>
+        /// Hard cap: looted corpses still despawn after this long dead.
+        /// </summary>
+        public long CorpseLootCapMs = 300000;
+
+        /// <summary>
+        /// Alive zombies seen within this window are never culled.
+        /// </summary>
+        public long SeenGraceMs = 10000;
+
+        /// <summary>
+        /// Fresh ex-horde members keep horde exemption this long.
+        /// </summary>
+        public long ExHordeGraceMs = 60000;
     }
 }

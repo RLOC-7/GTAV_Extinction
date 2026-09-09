@@ -428,9 +428,11 @@ namespace Extinction.Horde
 
         private void ReleaseHorde(Horde horde)
         {
+            long exemptUntil = (long)Environment.TickCount + 60000;
             foreach (var id in horde.MemberIds)
             {
                 _zombieManager.SetHordeFlags(id, false, null);
+                _zombieManager.SetExempt(id, exemptUntil);
             }
 
             horde.MemberIds.Clear();
