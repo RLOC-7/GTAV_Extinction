@@ -93,6 +93,13 @@ namespace Extinction.Loot
             if (index < 0) return;
             string id = _items[index].Key;
             if (!InventoryLabels.IsUsable(id)) return;
+            if (id.Equals("TENT", StringComparison.OrdinalIgnoreCase)
+                || id.Equals("WORKBENCH", StringComparison.OrdinalIgnoreCase)
+                || id.StartsWith("BUILD_", StringComparison.OrdinalIgnoreCase))
+            {
+                if (ActivatePlacement(id)) Close();
+                return;
+            }
             var survival = Survival();
             if (survival == null) return;
             long nowMs = Environment.TickCount;
@@ -256,6 +263,27 @@ namespace Extinction.Loot
                 txt.Draw();
             }
             catch { }
+        }
+
+        private bool ActivatePlacement(string id)
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            try { if (player.IsInVehicle()) return false; } catch { }
+            Shelter.ShelterManager shelter = null;
+            try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
+            if (shelter == null) return false;
+            var p = player.Position;
+            var playerPos = new Core.WorldPosition(p.X, p.Y, p.Z);
+            if (id.Equals("TENT", StringComparison.OrdinalIgnoreCase))
+            {
+                return shelter.StartTentPlacing(player, playerPos);
+            }
+            if (id.Equals("WORKBENCH", StringComparison.OrdinalIgnoreCase))
+            {
+                return shelter.StartWorkbenchPlacing(player, playerPos);
+            }
+            return shelter.StartPlacing(id, player, playerPos);
         }
 
         private SurvivalManager Survival()

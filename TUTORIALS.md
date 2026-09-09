@@ -214,13 +214,14 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `F7` | Forma uma horda perto do jogador. | `SpawnHordeKey` |
 | `F10` | Remove todos os zumbis do mundo. | `ClearZombiesKey` |
 | `F12` | Emite um barulho forte (tiro) no jogador — atrai zumbis. | `NoiseBurstKey` |
-| `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda: abre o painel do abrigo. Com item de construção na mochila: inicia o posicionamento. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Com tenda na mochila e sem abrigo: monta o abrigo. Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
+| `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). Posicionar nunca mais bloqueia o loot. | `LootKey` (`[Loot]`) |
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
 | `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |
 | `C` (mochila aberta) | Alterna para a aba Fabricar (receitas básicas: Bandage, comida, água, purificar, madeira, barricada de ferro, fogueira, tenda, supressor). Use `←/→` para as páginas. | — |
 | `recipes` | Lista as receitas carregadas (`[Basic]` = aba `C`). Diagnóstico se algo não aparece. | — |
-| Mira | No modo construção (tenda e peças): o fantasma segue a mira. | — |
+| `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) ativam o fantasma **pelo uso** (nada pelo `E`). | — |
+| Mira | No modo construção: o fantasma segue a mira até o 1º ajuste ou `R` (ancora); `R` alterna `LIVRE`/`ANCORADO`. | — |
 | Scroll do mouse | Gira a peça (15° por notch, 5° com `Shift`); a arma é restaurada. | — |
 | `PgUp` / `PgDn` | Sobe/desce a peça (1.0m/s, 0.2m/s com `Shift`). | — |
 | `↑/↓/←/→` seguradas | Ajuste fino relativo (0.5m normal). | — |

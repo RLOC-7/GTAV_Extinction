@@ -28,6 +28,8 @@ namespace Extinction.Shelter
 
         private readonly List<PlacedPiece> _pieces = new List<PlacedPiece>();
         private string _placingBuildId;
+        private bool _placingWorkbench;
+        private WorldPosition _placeAnchor;
         private int _editingIndex = -2;
         private WorldPosition _ghostPos;
         private float _ghostRot;
@@ -40,6 +42,15 @@ namespace Extinction.Shelter
         private bool _hasPlacedWeapon;
 
         public bool IsPlacing => !string.IsNullOrEmpty(_placingBuildId);
+
+        public bool AimFollow { get; private set; } = true;
+
+        public void ToggleAimFollow()
+        {
+            if (!IsPlacing) return;
+            AimFollow = !AimFollow;
+            Notification.Show(AimFollow ? "Mira LIVRE" : "Posicao ANCORADA");
+        }
 
         public int PlacedCount => _pieces.Count;
 
@@ -105,12 +116,6 @@ namespace Extinction.Shelter
                 return true;
             }
 
-            var survivalBench = Survival();
-            if (survivalBench != null && survivalBench.Inventory.Get("Workbench") > 0)
-            {
-                return PlaceWorkbench(player, playerPos);
-            }
-
             if (IsPlacing)
             {
                 PickupPlacing();
@@ -145,44 +150,15 @@ namespace Extinction.Shelter
                     return true;
                 }
 
-                var survival = Survival();
-                if (survival != null)
-                {
-                    string buildId = FirstBuildItem(survival);
-                    if (buildId != null) return StartPlacing(buildId, player, playerPos);
-                }
                 return false;
             }
 
-            if (!HasShelter)
-            {
-                var survival = Survival();
-                if (survival == null) return false;
-                if (survival.Inventory.Get("Tent") > 0)
-                {
-                    return StartTentPlacing(player, playerPos);
-                }
-                if (FirstBuildItem(survival) != null)
-                {
-                    Notification.Show("Monte a tenda primeiro!");
-                    return false;
-                }
-            }
             return false;
         }
 
         public bool TryShelterInteract()
         {
             return TryShelterInteract(false);
-        }
-
-        private static string FirstBuildItem(SurvivalManager survival)
-        {
-            foreach (var kv in survival.Inventory.Counts)
-            {
-                if (kv.Value > 0 && Buildables.ById(kv.Key) != null) return kv.Key;
-            }
-            return null;
         }
 
         private int NearestPiece(WorldPosition pos, float maxDist)
@@ -204,24 +180,6 @@ namespace Extinction.Shelter
                 if (pos.DistanceTo(piece.Pos) < radius) return true;
             }
             return false;
-        }
-
-        private bool PlaceTent(Ped player, WorldPosition playerPos)
-        {
-            var survival = Survival();
-            if (survival == null || !survival.Inventory.Consume("Tent")) return false;
-            var forward = player.ForwardVector;
-            var pos = Extinction.WorldGeometry.GroundClamp(
-                playerPos.X + forward.X * 3f, playerPos.Y + forward.Y * 3f, playerPos.Z);
-            Position = pos;
-            Level = 1;
-            HasShelter = true;
-            SpawnTentProp();
-            SpawnBlip();
-            SaveShelter();
-            Logger.Info("Shelter placed at {0}.", pos);
-            Notification.Show("Abrigo montado! E para gerenciar");
-            return true;
         }
 
         public bool PickupTent()
@@ -487,6 +445,9 @@ namespace Extinction.Shelter
             _placingBuildId = def.Id;
             _editingIndex = -1;
             _placingTent = false;
+            _placingWorkbench = false;
+            _placeAnchor = playerPos;
+            AimFollow = true;
             _ghostOffX = 0f;
             _ghostOffY = 0f;
             _ghostOffZ = 0f;
@@ -503,6 +464,9 @@ namespace Extinction.Shelter
             _placingBuildId = "TENT";
             _editingIndex = -1;
             _placingTent = true;
+            _placingWorkbench = false;
+            _placeAnchor = playerPos;
+            AimFollow = true;
             _ghostOffX = 0f;
             _ghostOffY = 0f;
             _ghostOffZ = 0f;
@@ -566,7 +530,7 @@ namespace Extinction.Shelter
 
         public void UpdateAimGhost(Ped player, WorldPosition playerPos)
         {
-            if (!IsPlacing) return;
+            if (!IsPlacing || !AimFollow) return;
             var aim = AimPoint(player, playerPos, 25f);
             if (aim == null) return;
             float x = aim.Value.X + _ghostOffX;
@@ -601,11 +565,32 @@ namespace Extinction.Shelter
             Notification.Show($"{(def != null ? def.Label : piece.BuildId)}: E recolhe (50%), Enter confirma");
         }
 
+        public bool StartWorkbenchPlacing(Ped player, WorldPosition playerPos)
+        {
+            _placingBuildId = "WORKBENCH";
+            _editingIndex = -1;
+            _placingTent = false;
+            _placingWorkbench = true;
+            _placeAnchor = playerPos;
+            AimFollow = true;
+            _ghostOffX = 0f;
+            _ghostOffY = 0f;
+            _ghostOffZ = 0f;
+            StoreCurrentWeapon(player);
+            _ghostPos = AimPoint(player, playerPos, 25f) ?? playerPos;
+            _ghostRot = player.Heading;
+            SpawnGhost();
+            Notification.Show("Bancada: mira posiciona, scroll gira, Enter monta");
+            return true;
+        }
+
         private void SpawnGhost()
         {
             ClearGhost();
             string[] candidates = _placingTent
                 ? new[] { "prop_tent_01", "prop_skid_tent_01", "prop_skid_tent_02" }
+                : _placingWorkbench
+                ? new[] { "prop_toolchest_01", "prop_workbench_01", "prop_barrier_work01" }
                 : Buildables.ById(_placingBuildId)?.PropCandidates;
             if (candidates == null) return;
             _ghostProp = TryCreateProp(candidates, _ghostPos, _ghostRot, false);
@@ -624,12 +609,14 @@ namespace Extinction.Shelter
             _ghostOffX += dx;
             _ghostOffY += dy;
             if (rotDelta != 0f) _ghostRot = PlacementPolicy.Rotate(_ghostRot, rotDelta);
+            if (dx != 0f || dy != 0f || rotDelta != 0f) AimFollow = false;
         }
 
         public void UpdateGhostHeight(float dz)
         {
             if (!IsPlacing) return;
             _ghostOffZ += dz;
+            if (dz != 0f) AimFollow = false;
         }
 
         public void ConfirmPlacing()
@@ -638,6 +625,11 @@ namespace Extinction.Shelter
             if (_placingTent)
             {
                 ConfirmTent();
+                return;
+            }
+            if (_placingWorkbench)
+            {
+                ConfirmWorkbench();
                 return;
             }
             var def = Buildables.ById(_placingBuildId);
@@ -667,7 +659,8 @@ namespace Extinction.Shelter
                 return;
             }
 
-            if (!PlacementPolicy.IsValidSpot(_ghostPos, Position, 150f, _pieces.Count, MaxPieces))
+            var anchor = HasShelter ? Position : _placeAnchor;
+            if (!PlacementPolicy.IsValidSpot(_ghostPos, anchor, 150f, _pieces.Count, MaxPieces))
             {
                 Notification.Show("Local invalido!");
                 return;
@@ -739,10 +732,50 @@ namespace Extinction.Shelter
             Notification.Show("Abrigo montado! E para gerenciar");
         }
 
+        private void ConfirmWorkbench()
+        {
+            var survival = Survival();
+            if (survival == null || !survival.Inventory.Consume("Workbench"))
+            {
+                Notification.Show("Sem bancada!");
+                CancelPlacing();
+                return;
+            }
+            if (_ghostProp != null && _ghostProp.Exists())
+            {
+                try
+                {
+                    var gp = _ghostProp.Position;
+                    _ghostPos = new WorldPosition(gp.X, gp.Y, gp.Z);
+                    _ghostRot = _ghostProp.Heading;
+                }
+                catch { }
+            }
+            ClearWorkbenchProp();
+            var prop = TryCreateProp(new[] { "prop_toolchest_01", "prop_workbench_01", "prop_barrier_work01" }, _ghostPos, _ghostRot, true);
+            if (prop == null)
+            {
+                survival.Inventory.Add("Workbench", 1);
+                Notification.Show("Falha ao criar!");
+                CancelPlacing();
+                return;
+            }
+            _workbenchProp = prop;
+            _workbenchPos = _ghostPos;
+            _hasWorkbench = true;
+            ClearGhost();
+            _placingBuildId = null;
+            _placingWorkbench = false;
+            SaveShelter();
+            Logger.Info("Workbench placed at {0}.", _ghostPos);
+            Notification.Show("Bancada montada! E para usar");
+        }
+
         public void CancelPlacing()
         {
             if (!IsPlacing) return;
             _placingTent = false;
+            _placingWorkbench = false;
             if (_editingIndex >= 0 && _editingIndex < _pieces.Count)
             {
                 var piece = _pieces[_editingIndex];
@@ -775,6 +808,7 @@ namespace Extinction.Shelter
             ClearGhost();
             _placingBuildId = null;
             _placingTent = false;
+            _placingWorkbench = false;
             _editingIndex = -2;
         }
 
@@ -821,30 +855,6 @@ namespace Extinction.Shelter
         {
             try { if (_tentProp != null && _tentProp.Exists()) _tentProp.Delete(); } catch { }
             _tentProp = null;
-        }
-
-        private bool PlaceWorkbench(Ped player, WorldPosition playerPos)
-        {
-            var survival = Survival();
-            if (survival == null || !survival.Inventory.Consume("Workbench")) return false;
-            var forward = player.ForwardVector;
-            var pos = Extinction.WorldGeometry.GroundClamp(
-                playerPos.X + forward.X * 2f, playerPos.Y + forward.Y * 2f, playerPos.Z);
-            var prop = TryCreateProp(new[] { "prop_toolchest_01", "prop_workbench_01", "prop_barrier_work01" }, pos, player.Heading, true);
-            if (prop == null)
-            {
-                survival.Inventory.Add("Workbench", 1);
-                Notification.Show("Modelo indisponivel!");
-                return true;
-            }
-            ClearWorkbenchProp();
-            _workbenchProp = prop;
-            _workbenchPos = pos;
-            _hasWorkbench = true;
-            SaveShelter();
-            Logger.Info("Workbench placed at {0}.", pos);
-            Notification.Show("Bancada montada! E para usar");
-            return true;
         }
 
         private bool PickupWorkbench()

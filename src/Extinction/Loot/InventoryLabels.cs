@@ -1,3 +1,5 @@
+using System;
+
 namespace Extinction.Loot
 {
     public static class InventoryLabels
@@ -54,6 +56,7 @@ namespace Extinction.Loot
         public static bool IsUsable(string id)
         {
             if (string.IsNullOrEmpty(id)) return false;
+            if (id.StartsWith("BUILD_", StringComparison.OrdinalIgnoreCase)) return true;
             switch (id.ToUpperInvariant())
             {
                 case "BANDAGE":
@@ -68,6 +71,8 @@ namespace Extinction.Loot
                 case "VEST":
                 case "SALINEBAG":
                 case "IRONTABLETS":
+                case "TENT":
+                case "WORKBENCH":
                     return true;
                 default:
                     return false;

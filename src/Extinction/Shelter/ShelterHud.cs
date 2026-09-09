@@ -238,9 +238,11 @@ namespace Extinction.Shelter
             return new WorldPosition(p.X, p.Y, p.Z);
         }
 
-        private static void DrawPlacementHint()
+        private void DrawPlacementHint()
         {
-            DrawLine("Mira posiciona | Scroll gira | PgUp/PgDn altura | Setas fino | Shift mais fino | Enter confirma | E recolhe | Backspace cancela",
+            var shelter = Shelter();
+            string anchor = shelter != null && shelter.AimFollow ? "MIRA LIVRE" : "ANCORADO";
+            DrawLine($"[{anchor}] Mira posiciona | Scroll gira | PgUp/PgDn altura | R ancora | Enter confirma | E recolhe | Backspace cancela",
                 640f, 600f, 0.28f, Color.FromArgb(255, 240, 240, 240));
         }
 

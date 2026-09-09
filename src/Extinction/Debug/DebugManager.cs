@@ -211,6 +211,7 @@ namespace Extinction.Debug
             {
                 if (key == Keys.Enter) { shelterManager.ConfirmPlacing(); return true; }
                 if (key == Keys.Back) { shelterManager.CancelPlacing(); return true; }
+                if (key == Keys.R) { shelterManager.ToggleAimFollow(); return true; }
                 if (key == LootKey) { shelterManager.PickupPlacing(); return true; }
                 return false;
             }
