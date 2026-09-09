@@ -191,7 +191,6 @@ namespace Extinction.Shelter
             shelter.RestorePlacedWeapon(player);
             try
             {
-                Function.Call((Hash)0x0AFC4AFD);
                 Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)GTA.Control.WeaponWheelNext, true);
                 Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)GTA.Control.WeaponWheelPrev, true);
             }
