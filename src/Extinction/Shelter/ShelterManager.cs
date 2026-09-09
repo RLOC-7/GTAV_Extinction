@@ -435,6 +435,7 @@ namespace Extinction.Shelter
                     {
                         prop.Heading = heading;
                         if (missionFlag) Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, prop, true, true);
+                        Function.Call(Hash.FREEZE_ENTITY_POSITION, prop, true);
                     }
                     catch { }
                     return prop;
@@ -678,6 +679,16 @@ namespace Extinction.Shelter
                 CancelPlacing();
                 return;
             }
+            if (_ghostProp != null && _ghostProp.Exists())
+            {
+                try
+                {
+                    var gp = _ghostProp.Position;
+                    _ghostPos = new WorldPosition(gp.X, gp.Y, gp.Z);
+                    _ghostRot = _ghostProp.Heading;
+                }
+                catch { }
+            }
             var prop = TryCreateProp(def.PropCandidates, _ghostPos, _ghostRot, true);
             if (prop == null)
             {
@@ -704,6 +715,16 @@ namespace Extinction.Shelter
                 Notification.Show("Sem tenda!");
                 CancelPlacing();
                 return;
+            }
+            if (_ghostProp != null && _ghostProp.Exists())
+            {
+                try
+                {
+                    var gp = _ghostProp.Position;
+                    _ghostPos = new WorldPosition(gp.X, gp.Y, gp.Z);
+                    _ghostRot = _ghostProp.Heading;
+                }
+                catch { }
             }
             Position = _ghostPos;
             Level = 1;

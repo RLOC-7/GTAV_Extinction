@@ -227,7 +227,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `Z` / `X` segurados | Giram a peça (45°/s normal). | — |
 | `Shift` segurado | Ajuste fino em tudo (0.1m / 5°). | — |
 | `Enter` / `E` / `Backspace` | No modo construção: confirma / recolhe (50%) / cancela. | — |
-| `Q` (baú aberto) | Alterna quantidade: 1 → 5 → Tudo (`Enter` transfere). | — |
+| `Q` (baú aberto) | Alterna quantidade: 1 → 5 → Tudo (`Enter` transfere). Baú em 2 colunas (mochila esq / baú dir, `←/→` foco). | — |
 
 > Os atalhos de ação (F6/F7/F10/F12) mostram o resultado como **notificação na
 > tela** (funciona no Story Mode) e também gravam no log.

@@ -191,6 +191,7 @@ namespace Extinction.Shelter
             shelter.RestorePlacedWeapon(player);
             try
             {
+                Function.Call((Hash)0x0AFC4AFD);
                 Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)GTA.Control.WeaponWheelNext, true);
                 Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)GTA.Control.WeaponWheelPrev, true);
             }
@@ -274,12 +275,13 @@ namespace Extinction.Shelter
         {
             var shelter = Shelter();
             if (shelter == null || (!shelter.HasShelter && _mode != PanelMode.Workbench)) { Close(); return; }
-            float x = 1000f;
+            bool chestMode = _mode == PanelMode.Chest;
+            float w = chestMode ? 340f : 260f;
+            float x = 1260f - w;
             float y = 180f;
-            float w = 260f;
             float lineH = 24f;
             int rows = RowCount();
-            float h = lineH * (rows + 3) + 12f;
+            float h = lineH * (rows + (chestMode ? 4 : 3)) + 12f;
 
             try
             {
@@ -289,9 +291,17 @@ namespace Extinction.Shelter
             catch { }
 
             string title = _mode == PanelMode.Main ? $"ABRIGO nv.{shelter.Level} (I fecha)"
-                : _mode == PanelMode.Chest ? "BAU (Enter transfere)" : "BANCADA (Enter fabrica)";
+                : _mode == PanelMode.Chest ? "BAU" : "BANCADA (Enter fabrica)";
             DrawLine(title, x + w / 2f, y + 8f, 0.28f, Color.FromArgb(255, 240, 240, 240));
-            DrawLine("Voltar: Backspace", x + w / 2f, y + 8f + lineH, 0.2f, Color.FromArgb(255, 180, 180, 180));
+            if (_mode == PanelMode.Chest)
+            {
+                DrawLine("MOCHILA            BAU", x + w / 2f, y + 8f + lineH, 0.2f, Color.FromArgb(255, 200, 200, 200));
+                DrawLine($"Qtd: {_chestView.QuantityLabel} (Q) | Enter transfere | Backspace volta", x + w / 2f, y + 8f + lineH * 2, 0.2f, Color.FromArgb(255, 180, 180, 180));
+            }
+            else
+            {
+                DrawLine("Voltar: Backspace", x + w / 2f, y + 8f + lineH, 0.2f, Color.FromArgb(255, 180, 180, 180));
+            }
 
             if (_mode == PanelMode.Main)
             {
@@ -311,7 +321,7 @@ namespace Extinction.Shelter
                 int both = Math.Max(_chestRows.Count, _stashRows.Count);
                 if (both == 0)
                 {
-                    DrawLine("Vazio", x + w / 2f, y + 8f + lineH * 2, 0.24f, Color.FromArgb(255, 180, 180, 180));
+                    DrawLine("Vazio", x + w / 2f, y + 8f + lineH * 3, 0.24f, Color.FromArgb(255, 180, 180, 180));
                     return;
                 }
                 float midX = x + w / 2f;
@@ -322,7 +332,7 @@ namespace Extinction.Shelter
                         var row = _chestRows[i];
                         bool selected = !_chestView.RightFocus && i == _chestView.LeftCursor;
                         string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(row.Id) + " x" + row.Count;
-                        DrawLine(line, x + 12f, y + 8f + lineH * (i + 2), 0.22f,
+                        DrawLine(line, x + 12f, y + 8f + lineH * (i + 3), 0.2f,
                             selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240), Alignment.Left);
                     }
                     if (i < _stashRows.Count)
@@ -330,7 +340,7 @@ namespace Extinction.Shelter
                         var row = _stashRows[i];
                         bool selected = _chestView.RightFocus && i == _chestView.RightCursor;
                         string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(row.Id) + " x" + row.Count;
-                        DrawLine(line, midX + 6f, y + 8f + lineH * (i + 2), 0.22f,
+                        DrawLine(line, midX + 6f, y + 8f + lineH * (i + 3), 0.2f,
                             selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240), Alignment.Left);
                     }
                 }
