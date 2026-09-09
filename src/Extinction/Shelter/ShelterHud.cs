@@ -25,7 +25,29 @@ namespace Extinction.Shelter
         private PanelMode _mode = PanelMode.Main;
         private int _cursor;
         private readonly List<ChestRow> _chestRows = new List<ChestRow>();
+        private readonly List<ChestRow> _stashRows = new List<ChestRow>();
+        private readonly ChestView _chestView = new ChestView();
         private readonly InventoryView _wbView = new InventoryView { PageSize = 6 };
+
+        public void CycleChestQty()
+        {
+            if (!IsOpen || _mode != PanelMode.Chest) return;
+            _chestView.CycleQty();
+        }
+
+        public void SwitchChestFocus()
+        {
+            if (!IsOpen || _mode != PanelMode.Chest) return;
+            RefreshChest();
+            _chestView.SwitchFocus();
+        }
+
+        public void PageLeftRight(int delta)
+        {
+            if (!IsOpen) return;
+            if (_mode == PanelMode.Chest) SwitchChestFocus();
+            else ChangePage(delta);
+        }
 
         public ShelterHud(GameContext context) { _context = context; }
 
@@ -69,6 +91,12 @@ namespace Extinction.Shelter
                 _wbView.MoveCursor(delta, shelter.Recipes.Count);
                 return;
             }
+            if (_mode == PanelMode.Chest)
+            {
+                RefreshChest();
+                _chestView.Move(delta, _chestRows.Count, _stashRows.Count);
+                return;
+            }
             int count = RowCount();
             if (count <= 0) return;
             _cursor = Math.Max(0, Math.Min(count - 1, _cursor + delta));
@@ -93,7 +121,7 @@ namespace Extinction.Shelter
                 switch (_cursor)
                 {
                     case 0: shelter.Sleep(); break;
-                    case 1: _mode = PanelMode.Chest; _cursor = 0; break;
+                    case 1: _mode = PanelMode.Chest; _cursor = 0; _chestView.Reset(); break;
                     case 2: _mode = PanelMode.Workbench; _cursor = 0; _wbView.Reset(); break;
                     case 3: shelter.Upgrade(); break;
                     case 4: if (shelter.PickupTent()) Close(); break;
@@ -103,10 +131,18 @@ namespace Extinction.Shelter
             if (_mode == PanelMode.Chest)
             {
                 RefreshChest();
-                if (_cursor < 0 || _cursor >= _chestRows.Count) return;
-                var row = _chestRows[_cursor];
-                if (row.FromStorage) shelter.Withdraw(row.Id);
-                else shelter.Deposit(row.Id);
+                int qty = _chestView.Quantity;
+                if (_chestView.RightFocus)
+                {
+                    if (_chestView.RightCursor < 0 || _chestView.RightCursor >= _stashRows.Count) return;
+                    shelter.Withdraw(_stashRows[_chestView.RightCursor].Id, qty);
+                }
+                else
+                {
+                    if (_chestView.LeftCursor < 0 || _chestView.LeftCursor >= _chestRows.Count) return;
+                    shelter.Deposit(_chestRows[_chestView.LeftCursor].Id, qty);
+                }
+                RefreshChest();
                 return;
             }
             if (_mode == PanelMode.Workbench)
@@ -153,6 +189,12 @@ namespace Extinction.Shelter
             _lastGhostMs = nowMs;
 
             shelter.RestorePlacedWeapon(player);
+            try
+            {
+                Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)GTA.Control.WeaponWheelNext, true);
+                Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)GTA.Control.WeaponWheelPrev, true);
+            }
+            catch { }
             shelter.UpdateAimGhost(player, ToPlayerPos(player));
 
             bool fine = IsDown(System.Windows.Forms.Keys.ShiftKey);
@@ -207,7 +249,7 @@ namespace Extinction.Shelter
             var shelter = Shelter();
             if (shelter == null) return 0;
             if (_mode == PanelMode.Main) return 5;
-            if (_mode == PanelMode.Chest) { RefreshChest(); return Math.Max(1, _chestRows.Count); }
+            if (_mode == PanelMode.Chest) { RefreshChest(); return Math.Max(1, Math.Max(_chestRows.Count, _stashRows.Count)) + 1; }
             _wbView.Clamp(shelter.Recipes.Count);
             return Math.Max(1, Math.Min(6, shelter.Recipes.Count - _wbView.Page * 6)) + 1;
         }
@@ -215,6 +257,7 @@ namespace Extinction.Shelter
         private void RefreshChest()
         {
             _chestRows.Clear();
+            _stashRows.Clear();
             var shelter = Shelter();
             var survival = Survival();
             if (shelter == null || survival == null) return;
@@ -223,8 +266,8 @@ namespace Extinction.Shelter
             foreach (var kv in inv) _chestRows.Add(new ChestRow { Id = kv.Key, Count = kv.Value, FromStorage = false });
             var stored = new List<KeyValuePair<string, int>>(shelter.Storage);
             stored.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
-            foreach (var kv in stored) _chestRows.Add(new ChestRow { Id = kv.Key, Count = kv.Value, FromStorage = true });
-            if (_cursor >= _chestRows.Count) _cursor = Math.Max(0, _chestRows.Count - 1);
+            foreach (var kv in stored) _stashRows.Add(new ChestRow { Id = kv.Key, Count = kv.Value, FromStorage = true });
+            _chestView.Clamp(_chestRows.Count, _stashRows.Count);
         }
 
         private void Draw()
@@ -264,19 +307,32 @@ namespace Extinction.Shelter
 
             if (_mode == PanelMode.Chest)
             {
-                if (_chestRows.Count == 0)
+                DrawLine($"TU x{_chestRows.Count} | BAU x{_stashRows.Count} | Qtd: {_chestView.QuantityLabel} (Q troca)", x + w / 2f, y + 8f + lineH, 0.2f, Color.FromArgb(255, 180, 180, 180));
+                int both = Math.Max(_chestRows.Count, _stashRows.Count);
+                if (both == 0)
                 {
                     DrawLine("Vazio", x + w / 2f, y + 8f + lineH * 2, 0.24f, Color.FromArgb(255, 180, 180, 180));
                     return;
                 }
-                for (int i = 0; i < _chestRows.Count; i++)
+                float midX = x + w / 2f;
+                for (int i = 0; i < both; i++)
                 {
-                    var row = _chestRows[i];
-                    bool selected = i == _cursor;
-                    string line = (selected ? "> " : "  ") + (row.FromStorage ? "[bau] " : "[tu] ")
-                        + InventoryLabels.DisplayName(row.Id) + " x" + row.Count;
-                    DrawLine(line, x + 12f, y + 8f + lineH * (i + 2), 0.24f,
-                        selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240), Alignment.Left);
+                    if (i < _chestRows.Count)
+                    {
+                        var row = _chestRows[i];
+                        bool selected = !_chestView.RightFocus && i == _chestView.LeftCursor;
+                        string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(row.Id) + " x" + row.Count;
+                        DrawLine(line, x + 12f, y + 8f + lineH * (i + 2), 0.22f,
+                            selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240), Alignment.Left);
+                    }
+                    if (i < _stashRows.Count)
+                    {
+                        var row = _stashRows[i];
+                        bool selected = _chestView.RightFocus && i == _chestView.RightCursor;
+                        string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(row.Id) + " x" + row.Count;
+                        DrawLine(line, midX + 6f, y + 8f + lineH * (i + 2), 0.22f,
+                            selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240), Alignment.Left);
+                    }
                 }
                 return;
             }

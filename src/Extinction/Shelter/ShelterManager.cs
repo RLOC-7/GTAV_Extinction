@@ -267,23 +267,24 @@ namespace Extinction.Shelter
             Notification.Show("Descansado! HP e vitais cheios");
         }
 
-        public bool Deposit(string id)
+        public bool Deposit(string id, int qty = int.MaxValue)
         {
             var survival = Survival();
             if (survival == null || string.IsNullOrEmpty(id)) return false;
             int have = survival.Inventory.Get(id);
             if (have <= 0) return false;
+            int want = qty <= 0 ? have : Math.Min(have, qty);
             int stored = _storage.TryGetValue(id, out var s) ? s : 0;
             int space = StorageCapPerItem - stored;
             if (space <= 0) { Notification.Show("Bau cheio!"); return true; }
-            int move = Math.Min(have, space);
+            int move = Math.Min(want, space);
             if (!survival.Inventory.Consume(id, move)) return false;
             _storage[id] = stored + move;
             SaveShelter();
             return true;
         }
 
-        public bool Withdraw(string id)
+        public bool Withdraw(string id, int qty = int.MaxValue)
         {
             var survival = Survival();
             if (survival == null || string.IsNullOrEmpty(id)) return false;
@@ -293,7 +294,9 @@ namespace Extinction.Shelter
                 Notification.Show("Mochila cheia!");
                 return true;
             }
-            int move = Math.Min(stored, survival.Inventory.MaxPerItem - survival.Inventory.Get(id));
+            int want = qty <= 0 ? stored : Math.Min(stored, qty);
+            int move = Math.Min(want, survival.Inventory.MaxPerItem - survival.Inventory.Get(id));
+            if (move <= 0) return false;
             _storage[id] = stored - move;
             if (_storage[id] <= 0) _storage.Remove(id);
             survival.Inventory.Add(id, move);
@@ -569,7 +572,7 @@ namespace Extinction.Shelter
             float y = aim.Value.Y + _ghostOffY;
             var ground = Extinction.WorldGeometry.TryGetGround(x, y, aim.Value.Z);
             float groundZ = ground != null ? ground.Value.Z : aim.Value.Z;
-            float z = PlacementPolicy.ClampGhostZ(groundZ, aim.Value.Z + _ghostOffZ);
+            float z = PlacementPolicy.ClampGhostZ(groundZ, groundZ + _ghostOffZ);
             _ghostPos = new WorldPosition(x, y, z);
             if (_ghostProp != null && _ghostProp.Exists())
             {

@@ -220,10 +220,11 @@ namespace Extinction.Debug
             if (shelter != null && shelter.IsOpen)
             {
                 if (key == InventoryCloseKey || key == InventoryKey) { shelter.Close(); return true; }
+                if (key == Keys.Q) { shelter.CycleChestQty(); return true; }
                 if (key == Keys.Up) { shelter.MoveCursor(-1); return true; }
                 if (key == Keys.Down) { shelter.MoveCursor(1); return true; }
-                if (key == Keys.Left) { shelter.ChangePage(-1); return true; }
-                if (key == Keys.Right) { shelter.ChangePage(1); return true; }
+                if (key == Keys.Left) { shelter.PageLeftRight(-1); return true; }
+                if (key == Keys.Right) { shelter.PageLeftRight(1); return true; }
                 if (key == Keys.Enter) { shelter.Select(); return true; }
                 return false;
             }
