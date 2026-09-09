@@ -202,7 +202,20 @@ namespace Extinction.World
             return "Military";
         }
 
-        private void UpdateSupplyDrop(ActiveEvent active, long nowMs)
+        private void ThrowFlare(Ped player, WorldPosition pos)
+        {
+            if (player == null || !player.Exists()) return;
+            try
+            {
+                uint flareHash = (uint)WeaponHash.Flare;
+                Function.Call(Hash.SHOOT_SINGLE_BULLET_BETWEEN_COORDS,
+                    pos.X, pos.Y, pos.Z + 0.5f, pos.X, pos.Y, pos.Z + 3f,
+                    0, true, flareHash, player, false, false, 10f);
+            }
+            catch (Exception ex) { Logger.Debug("Supply flare throw failed: {0}", ex.Message); }
+        }
+
+        private void UpdateSupplyDrop(ActiveEvent active, Ped player, long nowMs)
         {
             var loot = Loot();
             if (active.Phase == 0)
@@ -229,16 +242,19 @@ namespace Extinction.World
                         try { if (active.Chute.Exists()) active.Chute.Delete(); } catch { }
                         active.Chute = null;
                     }
-                    int flare = StartFlare(new WorldPosition(active.Target.X + 1.5f, active.Target.Y, active.Target.Z));
-                    if (active.FlareHandle < 0) active.FlareHandle = flare;
-                    int smoke = StartFlare(new WorldPosition(active.Target.X - 1.5f, active.Target.Y, active.Target.Z));
-                    if (active.FlareHandle2 < 0) active.FlareHandle2 = smoke;
+                    ThrowFlare(player, active.Target);
+                    active.LastFlareMs = nowMs;
                     Noise()?.Emit(NoiseType.Gunshot, active.Target, 150f);
                     try { Function.Call(Hash.SHAKE_GAMEPLAY_CAM, "SMALL_EXPLOSION_SHAKE", 0.3f); } catch { }
                     Logger.Info("Event: supply drop ({0}) landed.", active.TierTable);
                     Notification.Show("Caixa no solo! Corra!");
                 }
                 return;
+            }
+            if (nowMs - active.LastFlareMs > 25000)
+            {
+                ThrowFlare(player, active.Target);
+                active.LastFlareMs = nowMs;
             }
             if (!active.Warned60 && nowMs > active.ExpireMs - 60000)
             {
@@ -480,7 +496,7 @@ namespace Extinction.World
                     }
                     else if (active.Type == WorldEventType.SupplyDrop)
                     {
-                        UpdateSupplyDrop(active, nowMs);
+                        UpdateSupplyDrop(active, player, nowMs);
                         if (!_active.Contains(active)) continue;
                     }
                 }
@@ -731,6 +747,7 @@ namespace Extinction.World
             public int FlareHandle2 = -1;
             public long FallStartMs;
             public long LandAtMs;
+            public long LastFlareMs;
             public string TierTable;
             public bool Warned60;
             public List<Ped> Peds = new List<Ped>();
