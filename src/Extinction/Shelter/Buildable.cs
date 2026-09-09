@@ -39,7 +39,7 @@ namespace Extinction.Shelter
             new Buildable("BUILD_IRONGRILLE", "Grade de ferro", false, 30f, "prop_fncsec_01", "prop_fncsec_04", "prop_barrier_work01"),
             new Buildable("BUILD_WEAPONCRATE", "Caixa de armas", false, 30f, "prop_box_wood05a", "prop_crate_01a", "prop_barrier_work01"),
             new Buildable("BUILD_CAMPFIRE", "Fogueira", false, 30f, "prop_beach_fire", "prop_barrier_work01"),
-            new Buildable("BUILD_WOODENBARRICADE", "Barricada de madeira", false, 30f, "prop_fnc_wood_01", "prop_barrier_work01"),
+            new Buildable("BUILD_WOODENBARRICADE", "Barricada de madeira", false, 30f, "prop_fncwood_16b", "prop_fncwood_01a", "prop_barrier_work01"),
             new Buildable("BUILD_WOODENDOOR", "Porta de madeira", true, 30f, "prop_ld_garaged_01", "prop_barrier_work01")
         };
 
@@ -84,6 +84,13 @@ namespace Extinction.Shelter
             float next = (heading + delta) % 360f;
             if (next < 0) next += 360f;
             return next;
+        }
+
+        public static float ClampGhostZ(float groundZ, float z, float maxAbove = 10f)
+        {
+            if (z < groundZ) return groundZ;
+            float top = groundZ + maxAbove;
+            return z > top ? top : z;
         }
 
         public static Dictionary<string, int> PickupRefund(Dictionary<string, int> cost)

@@ -5,6 +5,7 @@ using Extinction.Core;
 using Extinction.Loot;
 using Extinction.Survival;
 using GTA;
+using GTA.Native;
 using GTA.UI;
 
 namespace Extinction.Shelter
@@ -151,12 +152,16 @@ namespace Extinction.Shelter
             float dt = _lastGhostMs <= 0 ? 0.016f : Math.Min(0.1f, (nowMs - _lastGhostMs) / 1000f);
             _lastGhostMs = nowMs;
 
+            shelter.RestorePlacedWeapon(player);
+            shelter.UpdateAimGhost(player, ToPlayerPos(player));
+
             bool fine = IsDown(System.Windows.Forms.Keys.ShiftKey);
             float moveSpeed = fine ? 0.2f : 1.0f;
             float rotSpeed = fine ? 10f : 45f;
 
             float dx = 0f;
             float dy = 0f;
+            float dz = 0f;
             float rot = 0f;
             try
             {
@@ -167,17 +172,34 @@ namespace Extinction.Shelter
                 if (IsDown(System.Windows.Forms.Keys.Down)) { dx -= fwd.X * step; dy -= fwd.Y * step; }
                 if (IsDown(System.Windows.Forms.Keys.Left)) { dx -= right.X * step; dy -= right.Y * step; }
                 if (IsDown(System.Windows.Forms.Keys.Right)) { dx += right.X * step; dy += right.Y * step; }
+                if (IsDown(System.Windows.Forms.Keys.PageUp)) dz += (fine ? 0.2f : 1.0f) * dt;
+                if (IsDown(System.Windows.Forms.Keys.PageDown)) dz -= (fine ? 0.2f : 1.0f) * dt;
                 if (IsDown(System.Windows.Forms.Keys.Z)) rot -= rotSpeed * dt;
                 if (IsDown(System.Windows.Forms.Keys.X)) rot += rotSpeed * dt;
+                if (IsWheel(GTA.Control.WeaponWheelNext)) rot += fine ? 5f : 15f;
+                if (IsWheel(GTA.Control.WeaponWheelPrev)) rot -= fine ? 5f : 15f;
             }
             catch { }
             if (dx != 0f || dy != 0f || rot != 0f) shelter.UpdateGhost(dx, dy, rot);
+            if (dz != 0f) shelter.UpdateGhostHeight(dz);
+        }
+
+        private static bool IsWheel(GTA.Control control)
+        {
+            try { return Function.Call<bool>(Hash.IS_CONTROL_JUST_PRESSED, 0, (int)control); }
+            catch { return false; }
+        }
+
+        private static WorldPosition ToPlayerPos(Ped player)
+        {
+            var p = player.Position;
+            return new WorldPosition(p.X, p.Y, p.Z);
         }
 
         private static void DrawPlacementHint()
         {
-            DrawLine("Setas movem | Z/X gira | Shift fino | Enter confirma | E recolhe | Backspace cancela",
-                640f, 600f, 0.3f, Color.FromArgb(255, 240, 240, 240));
+            DrawLine("Mira posiciona | Scroll gira | PgUp/PgDn altura | Setas fino | Shift mais fino | Enter confirma | E recolhe | Backspace cancela",
+                640f, 600f, 0.28f, Color.FromArgb(255, 240, 240, 240));
         }
 
         private int RowCount()

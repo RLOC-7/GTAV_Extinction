@@ -220,9 +220,12 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |
 | `C` (mochila aberta) | Alterna para a aba Fabricar (receitas básicas: Bandage, comida, água, purificar, madeira, barricada de ferro, fogueira, tenda, supressor). Use `←/→` para as páginas. | — |
 | `recipes` | Lista as receitas carregadas (`[Basic]` = aba `C`). Diagnóstico se algo não aparece. | — |
-| `↑/↓/←/→` seguradas | No modo construção: movem a peça (0.5m normal). | — |
-| `Z` / `X` segurados | No modo construção: giram a peça (45°/s normal). | — |
-| `Shift` segurado | No modo construção: ajuste fino (0.1m / 5°). | — |
+| Mira | No modo construção (tenda e peças): o fantasma segue a mira. | — |
+| Scroll do mouse | Gira a peça (15° por notch, 5° com `Shift`); a arma é restaurada. | — |
+| `PgUp` / `PgDn` | Sobe/desce a peça (1.0m/s, 0.2m/s com `Shift`). | — |
+| `↑/↓/←/→` seguradas | Ajuste fino relativo (0.5m normal). | — |
+| `Z` / `X` segurados | Giram a peça (45°/s normal). | — |
+| `Shift` segurado | Ajuste fino em tudo (0.1m / 5°). | — |
 | `Enter` / `E` / `Backspace` | No modo construção: confirma / recolhe (50%) / cancela. | — |
 
 > Os atalhos de ação (F6/F7/F10/F12) mostram o resultado como **notificação na

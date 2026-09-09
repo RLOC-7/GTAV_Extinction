@@ -40,6 +40,14 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void GhostHeightClampsToGroundBand()
+        {
+            Assert.Equal(10f, PlacementPolicy.ClampGhostZ(10f, 5f));
+            Assert.Equal(15f, PlacementPolicy.ClampGhostZ(10f, 15f));
+            Assert.Equal(20f, PlacementPolicy.ClampGhostZ(10f, 99f));
+        }
+
+        [Fact]
         public void PickupRefundsHalfMinOne()
         {
             var refund = PlacementPolicy.PickupRefund(new Dictionary<string, int> { { "Cloth", 6 }, { "Scrap", 4 } });
