@@ -121,6 +121,22 @@ namespace Extinction.Survival
             var player = GamePlayer.TryGetPed(_context.Logger);
             if (player == null || !player.Exists()) return;
 
+            try
+            {
+                if (player.IsDead) { _wasDead = true; return; }
+            }
+            catch { return; }
+            if (_wasDead)
+            {
+                _wasDead = false;
+                CureAll();
+                _ironUntilMs = 0;
+                _ivTargetBlood = -1;
+                SaveNow(nowMs);
+                Logger.Info("Respawned: vitals, bleeding and infection reset.");
+                try { GTA.UI.Notification.Show("Voce morreu - status resetados"); } catch { }
+            }
+
             bool isMoving = false;
             bool isSprinting = false;
             bool isWalking = false;
@@ -204,6 +220,10 @@ namespace Extinction.Survival
             {
                 if (_stats.Blood >= _ivTargetBlood) _ivTargetBlood = -1;
                 else _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 3.0 * deltaSec);
+            }
+            if (!isMoving && !isSprinting && _stats.Blood < 100)
+            {
+                _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 1.0 * deltaSec);
             }
 
             bool grabbedNow = nowMs < _grabLockUntilMs;
@@ -527,6 +547,7 @@ namespace Extinction.Survival
         public bool IronActive => System.Environment.TickCount < _ironUntilMs;
 
         private long _grabLockUntilMs;
+        private bool _wasDead;
         private readonly List<ScentDrop> _scentTrail = new List<ScentDrop>();
         private long _lastScentMs;
 
