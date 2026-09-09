@@ -94,6 +94,16 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void CorpseBeyond100mDespawns()
+        {
+            var config = Config();
+            var zombie = DeadStatus(P(150, 0), deathTimeMs: 1000);
+
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, 2000, zombie, P(0, 0), false, false, false, 0, 0));
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, 2000, DeadStatus(P(50, 0), 1000), P(0, 0), false, false, false, 0, 0));
+        }
+
+        [Fact]
         public void RecentlyLootedCorpseWaitsWithHardCap()
         {
             var config = Config();

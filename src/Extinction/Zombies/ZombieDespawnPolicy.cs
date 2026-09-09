@@ -45,6 +45,7 @@ namespace Extinction.Zombies
 
             if (zombie.State == ZombieState.Dead)
             {
+                if (zombie.Position.DistanceTo(playerPosition) > config.CorpseCullDistance) return true;
                 long deadFor = nowMs - zombie.DeathTimeMs;
                 if (deadFor < config.DeadDespawnDelayMs) return false;
                 if (isVisible) return false;

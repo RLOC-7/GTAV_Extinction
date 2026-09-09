@@ -29,6 +29,11 @@ namespace Extinction.Zombies
         public long CorpseLootCapMs = 300000;
 
         /// <summary>
+        /// Corpses farther than this from the player despawn regardless.
+        /// </summary>
+        public float CorpseCullDistance = 100f;
+
+        /// <summary>
         /// Alive zombies seen within this window are never culled.
         /// </summary>
         public long SeenGraceMs = 10000;
