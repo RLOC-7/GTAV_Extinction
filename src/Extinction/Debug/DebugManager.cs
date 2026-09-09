@@ -38,23 +38,8 @@ namespace Extinction.Debug
         /// <summary>Whether the in-game overlay is visible.</summary>
         public bool OverlayVisible { get; set; }
 
-        /// <summary>Key toggling the status overlay (default: F9, configurable).</summary>
-        public Keys OverlayToggleKey { get; set; } = Keys.F9;
-
-        /// <summary>Key toggling debug mode (default: F11, configurable).</summary>
-        public Keys DebugToggleKey { get; set; } = Keys.F11;
-
-        /// <summary>Key spawning zombies near the player (default: F6, configurable).</summary>
-        public Keys SpawnZombieKey { get; set; } = Keys.F6;
-
-        /// <summary>Key forming a horde near the player (default: F7, configurable).</summary>
-        public Keys SpawnHordeKey { get; set; } = Keys.F7;
-
-        /// <summary>Key clearing all zombies (default: F10, configurable).</summary>
-        public Keys ClearZombiesKey { get; set; } = Keys.F10;
-
-        /// <summary>Key emitting a loud noise burst at the player (default: F12, configurable).</summary>
-        public Keys NoiseBurstKey { get; set; } = Keys.F12;
+        /// <summary>Key toggling the admin menu (default: F9, configurable).</summary>
+        public Keys MenuKey { get; set; } = Keys.F9;
 
         /// <summary>Key looting a nearby corpse/vehicle/spot (default: E, configurable).</summary>
         public Keys LootKey { get; set; } = Keys.E;
@@ -77,12 +62,7 @@ namespace Extinction.Debug
             IsDebugEnabled = _context.Configuration.GetBool("General", "Debug", false);
             OverlayVisible = _context.Configuration.GetBool("Debug", "DrawOverlay", false);
 
-            OverlayToggleKey = ReadKey("Debug", "OverlayKey", OverlayToggleKey);
-            DebugToggleKey = ReadKey("Debug", "DebugKey", DebugToggleKey);
-            SpawnZombieKey = ReadKey("Debug", "SpawnZombieKey", SpawnZombieKey);
-            SpawnHordeKey = ReadKey("Debug", "SpawnHordeKey", SpawnHordeKey);
-            ClearZombiesKey = ReadKey("Debug", "ClearZombiesKey", ClearZombiesKey);
-            NoiseBurstKey = ReadKey("Debug", "NoiseBurstKey", NoiseBurstKey);
+            MenuKey = ReadKey("Debug", "MenuKey", ReadKey("Debug", "OverlayKey", MenuKey));
             LootKey = ReadKey("Loot", "LootKey", LootKey);
             InventoryKey = ReadKey("Loot", "InventoryKey", InventoryKey);
             InventoryCloseKey = ReadKey("Loot", "InventoryCloseKey", InventoryCloseKey);
@@ -98,14 +78,9 @@ namespace Extinction.Debug
             if (_zoneManager != null) _zoneManager.ZoneChanged += OnZoneChanged;
 
             _context.Logger.Info(
-                "Debug system initialized (enabled={0}, keys: overlay={1}, debug={2}, spawnZ={3}, spawnH={4}, clear={5}, noise={6}).",
+                "Debug system initialized (enabled={0}, menuKey={1}).",
                 IsDebugEnabled,
-                OverlayToggleKey,
-                DebugToggleKey,
-                SpawnZombieKey,
-                SpawnHordeKey,
-                ClearZombiesKey,
-                NoiseBurstKey);
+                MenuKey);
         }
 
         private Keys ReadKey(string section, string key, Keys fallback)
@@ -153,41 +128,14 @@ namespace Extinction.Debug
         /// </summary>
         public void HandleKey(KeyEventArgs e)
         {
-            if (e.KeyCode == OverlayToggleKey)
+            if (e.KeyCode == MenuKey)
             {
-                OverlayVisible = !OverlayVisible;
-                _context.Logger.Info($"Debug overlay {(OverlayVisible ? "shown" : "hidden")}.");
+                ToggleAdminMenu();
                 return;
             }
 
-            if (e.KeyCode == DebugToggleKey)
+            if (HandleAdminMenuKey(e.KeyCode))
             {
-                IsDebugEnabled = !IsDebugEnabled;
-                _context.Logger.Info($"Debug mode {(IsDebugEnabled ? "enabled" : "disabled")}.");
-                return;
-            }
-
-            if (e.KeyCode == SpawnZombieKey)
-            {
-                SpawnZombiesNearPlayer(5);
-                return;
-            }
-
-            if (e.KeyCode == SpawnHordeKey)
-            {
-                SpawnHordeNearPlayer();
-                return;
-            }
-
-            if (e.KeyCode == ClearZombiesKey)
-            {
-                ClearZombies();
-                return;
-            }
-
-            if (e.KeyCode == NoiseBurstKey)
-            {
-                NoiseBurst();
                 return;
             }
 
@@ -295,6 +243,138 @@ namespace Extinction.Debug
             if (key == Keys.PageDown) { hud.ChangePage(1); return true; }
             if (key == Keys.Enter) { hud.UseSelected(); return true; }
             return false;
+        }
+
+        public void ToggleAdminMenu()
+        {
+            try
+            {
+                var menu = _context.Services.Resolve<DebugMenuHud>();
+                menu?.Toggle();
+            }
+            catch (Exception ex)
+            {
+                _context.Logger.Debug("Admin menu failed: {0}", ex.Message);
+            }
+        }
+
+        public bool HandleAdminMenuKey(Keys key)
+        {
+            DebugMenuHud menu = null;
+            try { menu = _context.Services.Resolve<DebugMenuHud>(); } catch { }
+            if (menu == null || !menu.IsOpen) return false;
+            if (key == MenuKey) { menu.Close(); return true; }
+            if (key == Keys.Up) { menu.MoveCursor(-1); return true; }
+            if (key == Keys.Down) { menu.MoveCursor(1); return true; }
+            if (key == Keys.Left) { menu.ChangeTab(-1); return true; }
+            if (key == Keys.Right) { menu.ChangeTab(1); return true; }
+            if (key == Keys.Enter) { menu.Activate(); return true; }
+            return false;
+        }
+
+        public void SpawnZombies(int count)
+        {
+            SpawnZombiesNearPlayer(count);
+        }
+
+        public void SpawnHorde()
+        {
+            SpawnHordeNearPlayer();
+        }
+
+        public void ClearAllZombies()
+        {
+            ClearZombies();
+        }
+
+        public void LogZombies()
+        {
+            ShowZombies();
+        }
+
+        public void LogZone()
+        {
+            ShowZone();
+        }
+
+        public void LogStatus()
+        {
+            ShowStatus();
+        }
+
+        public void BurstNoise()
+        {
+            NoiseBurst();
+        }
+
+        public void ToggleDebug()
+        {
+            IsDebugEnabled = !IsDebugEnabled;
+            _context.Logger.Info($"Debug mode {(IsDebugEnabled ? "enabled" : "disabled")}.");
+            Notify($"Debug {(IsDebugEnabled ? "ON" : "OFF")}");
+        }
+
+        public void ToggleOverlay()
+        {
+            OverlayVisible = !OverlayVisible;
+            _context.Logger.Info($"Debug overlay {(OverlayVisible ? "shown" : "hidden")}.");
+            Notify($"Overlay {(OverlayVisible ? "ON" : "OFF")}");
+        }
+
+        public void FireEvent(string name)
+        {
+            World.EventManager eventsManager = null;
+            try { eventsManager = _context.Services.Resolve<World.EventManager>(); } catch { }
+            if (eventsManager == null) { Notify("Sem eventos"); return; }
+            string key = name.ToLowerInvariant() == "supplydrop" ? "SupplyDrop" : name;
+            if (eventsManager.ForceEvent(key)) Notify("Evento: " + name);
+            else Notify("Falhou");
+        }
+
+        public void CheatHeal()
+        {
+            if (_survivalManager == null) return;
+            _survivalManager.HealAll();
+            Notify("Healed");
+        }
+
+        public void CheatCure()
+        {
+            if (_survivalManager == null) return;
+            _survivalManager.CureAll();
+            Notify("Cured");
+        }
+
+        public void CheatEat()
+        {
+            if (_survivalManager == null) return;
+            _survivalManager.RestoreHunger(100);
+            Notify("Ate");
+        }
+
+        public void CheatDrink()
+        {
+            if (_survivalManager == null) return;
+            _survivalManager.RestoreThirst(100);
+            Notify("Drank");
+        }
+
+        public void CheatXp(int amount)
+        {
+            try
+            {
+                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (progression != null && progression.AddDebugXp(amount)) Notify($"+{amount} XP");
+            }
+            catch { }
+        }
+
+        public void GiveItem(string id, int count)
+        {
+            if (_survivalManager == null || string.IsNullOrEmpty(id) || count <= 0) return;
+            _survivalManager.Inventory.Add(id, count);
+            _context.Logger.Info("Admin gave {0} x{1}.", id, count);
+            Notify($"+{count} {id}");
         }
 
         private void TryLootNearby(bool shift)

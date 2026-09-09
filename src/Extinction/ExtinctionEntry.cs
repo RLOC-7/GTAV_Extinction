@@ -155,6 +155,10 @@ namespace Extinction
                 _debugManager = new DebugManager(_context);
                 _context.RegisterSystem(_debugManager);
 
+                var debugMenuHud = new DebugMenuHud(_context, _debugManager);
+                _context.RegisterSystem(debugMenuHud);
+                _context.Services.Register(debugMenuHud);
+
                 _noiseManager = new NoiseManager(_context);
                 _context.RegisterSystem(_noiseManager);
                 _context.Services.Register(_noiseManager);

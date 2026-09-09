@@ -212,12 +212,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 
 | Tecla | Ação | Chave no `.ini` |
 | --- | --- | --- |
-| `F9` | Liga / desliga o overlay de status na tela. | `OverlayKey` |
-| `F11` | Habilita / desabilita o modo debug globalmente. | `DebugKey` |
-| `F6` | Gera 5 zumbis ao redor do jogador. | `SpawnZombieKey` |
-| `F7` | Forma uma horda perto do jogador. | `SpawnHordeKey` |
-| `F10` | Remove todos os zumbis do mundo. | `ClearZombiesKey` |
-| `F12` | Emite um barulho forte (tiro) no jogador — atrai zumbis. | `NoiseBurstKey` |
+| `F9` | Abre / fecha o menu admin (Zumbis, Eventos, Player, Itens, Mundo). | `MenuKey` |
 | `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). Posicionar nunca mais bloqueia o loot. | `LootKey` (`[Loot]`) |
 | `Shift+E` (perto de veículo) | Repara 33% com 1 `RepairKit` (3 usos = 100%). | — |
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
@@ -237,13 +232,13 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | Peças sólidas | Tenda, bancada e peças colidem (só porta/portão destrancados atravessam); posição cravada no fantasma + correção de deriva. | — |
 | `Q` (baú aberto) | Alterna quantidade: 1 → 5 → Tudo (`Enter` transfere). Baú em 2 colunas (mochila esq / baú dir, `←/→` foco). | — |
 
-> Os atalhos de ação (F6/F7/F10/F12) mostram o resultado como **notificação na
+> As ações do menu admin mostram o resultado como **notificação na
 > tela** (funciona no Story Mode) e também gravam no log.
 >
 > As teclas `F8` e `F4` foram **evitadas por padrão**: `F8` conflita com mod
 > menus como o **Menyoo**, e `F4` abre o console do ScriptHookVDotNet.
 > Qualquer tecla válida (nome de `System.Windows.Forms.Keys`, ex.: `Home`,
-> `NumPad1`) pode ser usada editando o `.ini`.
+> `NumPad1`) pode ser usada editando o `.ini` (`[Debug] MenuKey`).
 
 ### O que o overlay mostra
 
@@ -323,12 +318,7 @@ RegularTickIntervalMs=5000
 DrawOverlay=false
 ShowMetrics=true
 ShowFps=true
-OverlayKey=F9
-DebugKey=F11
-SpawnZombieKey=F6
-SpawnHordeKey=F7
-ClearZombiesKey=F10
-NoiseBurstKey=F12
+MenuKey=F9
 
 [Zombie]
 MaxHealth=100
@@ -468,17 +458,11 @@ Usado principalmente para desenvolvimento/performance.
 | `DrawOverlay` | `true` / `false` | `false` | Mostra o overlay na inicialização. |
 | `ShowMetrics` | `true` / `false` | `true` | (reservado) mostra métricas futuras. |
 | `ShowFps` | `true` / `false` | `true` | (reservado) mostra o FPS no overlay. |
-| `OverlayKey` | Nome de `System.Windows.Forms.Keys` | `F9` | Tecla que liga/desliga o overlay. |
-| `DebugKey` | Nome de `System.Windows.Forms.Keys` | `F11` | Tecla que liga/desliga o modo debug. |
-| `SpawnZombieKey` | Nome de `System.Windows.Forms.Keys` | `F6` | Gera 5 zumbis perto do jogador. |
-| `SpawnHordeKey` | Nome de `System.Windows.Forms.Keys` | `F7` | Forma uma horda perto do jogador. |
-| `ClearZombiesKey` | Nome de `System.Windows.Forms.Keys` | `F10` | Remove todos os zumbis. |
-| `NoiseBurstKey` | Nome de `System.Windows.Forms.Keys` | `F12` | Emite um barulho forte no jogador. |
+| `MenuKey` | Nome de `System.Windows.Forms.Keys` | `F9` | Abre/fecha o menu admin (debug/overlay ligam por lá). |
 
 > Evite `F8` (conflito com mod menus como o Menyoo) e `F4` (console do SHVDN).
 
-> O Story Mode não tem chat: use `SpawnZombieKey` / `SpawnHordeKey` /
-> `ClearZombiesKey` / `NoiseBurstKey` no lugar dos comandos de chat quando estiver
+> O Story Mode não tem chat: use o menu admin (`F9`) no lugar dos comandos de chat quando estiver
 > no modo história. O resultado aparece como notificação na tela.
 
 > As opções `ShowMetrics` e `ShowFps` ainda são **reservadas** — nesta versão
@@ -658,11 +642,11 @@ vista para o ambiente nunca ficar vazio.
 | `Extinction.dll` não aparece nas DLLs carregadas | Verifique se a DLL está em `scripts\` e se os runtimes do SHVDN estão presentes. |
 | Não encontra o arquivo de log | Verifique se `LogToFile=true`. O diretório `scripts\logs\` é criado automaticamente e o log é gravado em `scripts\logs\extinction.log` (o mod resolve a pasta real do script mesmo quando o SHVDN usa shadow copy). |
 | Comando não faz nada | No Story Mode não existe chat (`T`): use os atalhos F6/F7/F10/F12 (configuráveis em `[Debug]`). Os comandos de chat só funcionam com chat/console habilitado. |
-| Overlay não aparece | Pressione `F9` (ou `/extinction overlay on`) para ligar o overlay. |
+| Overlay não aparece | Abra o menu admin (`F9`) e ligue o overlay por lá (ou `/extinction overlay on`). |
 | Zumbis ficam em `0/0` e nada surge | Confira o log (`scripts\logs\extinction.log`). Com a infecção ativa (v0.2.2+), a população ambiente vem da **conversão de civis**; desde a v0.2.3, quando a varredura não acha civil (área vazia) a infecção **planta zumbis novos** pelo anel de spawn a cada `SeedIntervalMs`. Spawns/hotkeys precisam do jogador fora do menu/pausa. |
 | Zumbis ficam **parados** e não atacam | Bug crítico da v0.2.3: o `GameLoop` deixava `ZombieManager`/`HordeManager` sem tickar (corrigido na **v0.2.4**). Atualize para 0.2.4 e confira `Zombie telemetry` no log a cada 20s — deve mostrar `chasing/attacking > 0`. Se ainda zerar, confira `VisionDistance`/`AttackRange` no `.ini`. |
-| `F7` forma horda mas **nenhum zumbi aparece** | A horda surge a 80–160m e **marcha até você**; os membros levam ~1s para materializar (carga de modelo). Se mesmo assim nada surgir, veja o log em `scripts\logs\extinction.log`. |
-| `F9`/`F11` param de funcionar | Algum outro mod pode estar capturando a tecla; troque para outra tecla em `[Debug] OverlayKey`/`DebugKey` no `.ini`. |
+| Horda formada mas **nenhum zumbi aparece** | A horda surge a 80–160m e **marcha até você**; os membros levam ~1s para materializar (carga de modelo). Se mesmo assim nada surgir, veja o log em `scripts\logs\extinction.log`. |
+| `F9` para de funcionar | Algum outro mod pode estar capturando a tecla; troque para outra tecla em `[Debug] MenuKey` no `.ini`. |
 | Quero nível de log mais detalhado | Ajuste `[General] LogLevel` para `Debug` ou `Trace`. |
 
 Se ainda houver problemas, confira o arquivo de log
@@ -703,8 +687,7 @@ em tempo de execução.
   culling;
 - comandos `spawn horde`, `types`, `noise` e overlay com `Spawn Queue`,
   `Hordes`, `Noise` e `Time (Day/Night)`;
-- atalhos de ação por teclado (F6 zumbis, F7 horda, F10 limpar, F12 ruído) com
-  notificação na tela — o Story Mode não tem chat;
+- menu admin (`F9`) com abas Zumbis/Eventos/Player/Itens/Mundo e notificação na tela — o Story Mode não tem chat;
 - seções `[Type.*]`, `[Noise]`, `[Horde]`, `[Director]` no `.ini`.
 
 **Correções da v0.2.1:**
@@ -714,7 +697,7 @@ em tempo de execução.
   ficar congelados;
 - spawn ambiente funciona sozinho (fallback para locais à vista em áreas
   abertas, raio 25–90m, sanidade de chão `WorldGeometry`);
-- hordas do `F7` aparecem de verdade (raio 80–160m, pipeline de spawn
+- hordas aparecem de verdade (raio 80–160m, pipeline de spawn
   unificado, membros materializam) e **marcham até o jogador**;
 - civis/veículos não bloqueiam mais a visão do zumbi (só geometria sólida).
 
