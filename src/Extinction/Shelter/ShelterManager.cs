@@ -669,13 +669,12 @@ namespace Extinction.Shelter
                 CancelPlacing();
                 return;
             }
-            var placed = new PlacedPiece { BuildId = def.Id, Prop = prop, Pos = _ghostPos, Heading = _ghostRot, Locked = def.IsDoor };
+            var placed = new PlacedPiece { BuildId = def.Id, Prop = prop, Pos = _ghostPos, Heading = _ghostRot, Locked = false };
             _pieces.Add(placed);
-            ApplyCollision(placed);
             ClearGhost();
             _placingBuildId = null;
             SaveShelter();
-            Logger.Info("Placed {0} at {1}.", def.Id, _ghostPos);
+            Logger.Info("Placed {0} at {1} (ghost matched).", def.Id, _ghostPos);
             Notification.Show($"{def.Label} colocada!");
         }
 
@@ -819,8 +818,8 @@ namespace Extinction.Shelter
         {
             if (piece.Prop == null || !piece.Prop.Exists()) return;
             var def = Buildables.ById(piece.BuildId);
-            bool locked = def != null && def.IsDoor ? piece.Locked : true;
-            try { Function.Call(Hash.SET_ENTITY_COLLISION, piece.Prop, locked, false); } catch { }
+            bool locked = def != null && def.IsDoor && piece.Locked;
+            try { Function.Call(Hash.SET_ENTITY_COLLISION, piece.Prop, locked, true); } catch { }
         }
 
         private void ClearGhost()
