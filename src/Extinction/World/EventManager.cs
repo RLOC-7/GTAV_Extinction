@@ -663,9 +663,18 @@ namespace Extinction.World
                 {
                     try { Loot()?.RemoveSpot(active.SpotName); } catch { }
                 }
+                Survivors.SurvivorManager survivors = null;
+                try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
                 foreach (var ped in active.Peds)
                 {
-                    try { if (ped != null && ped.Exists()) ped.Delete(); } catch { }
+                    try
+                    {
+                        if (ped == null) continue;
+                        int handle = ped.Handle;
+                        if (ped.Exists()) ped.Delete();
+                        survivors?.UnregisterPed(handle);
+                    }
+                    catch { }
                 }
                 foreach (var veh in active.Vehicles)
                 {
@@ -737,8 +746,9 @@ namespace Extinction.World
             try
             {
                 if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
-                if (_zoneManager == null) return false;
-                return Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones);
+                if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                return shelter != null && shelter.IsInTentSafezone(pos);
             }
             catch { return false; }
         }

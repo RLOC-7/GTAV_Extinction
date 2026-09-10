@@ -90,6 +90,31 @@ namespace Extinction.World
             catch { return null; }
         }
 
+        public bool SpawnSlot(int index)
+        {
+            if (!_slots.TryGetValue(index, out var slot)) return false;
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists()) return false;
+            try
+            {
+                var model = new Model((int)slot.ModelHash);
+                if (!model.IsValid) return false;
+                model.Request(2000);
+                if (!model.IsLoaded) return false;
+                var p = player.Position;
+                var pos = Extinction.WorldGeometry.GroundClamp(p.X + 4f, p.Y, p.Z);
+                var veh = GTA.World.CreateVehicle(model, new Vector3(pos.X, pos.Y, pos.Z), player.Heading);
+                model.MarkAsNoLongerNeeded();
+                if (veh == null || !veh.Exists()) return false;
+                veh.EngineHealth = slot.Engine;
+                veh.BodyHealth = slot.Body;
+                Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true);
+                Logger.Info("Garage slot {0} spawned near player.", index);
+                return true;
+            }
+            catch (Exception ex) { Logger.Debug("Garage spawn failed: {0}", ex.Message); return false; }
+        }
+
         private void SaveAll()
         {
             if (string.IsNullOrEmpty(_savePath)) return;

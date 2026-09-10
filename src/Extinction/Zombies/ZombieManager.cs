@@ -633,6 +633,7 @@ namespace Extinction.Zombies
             _pedHandles.Clear();
             _spawnQueue.Clear();
             ClearPending();
+            ClearHunterBlips();
 
             if (count > 0)
             {

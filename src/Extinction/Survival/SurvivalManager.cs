@@ -134,6 +134,13 @@ namespace Extinction.Survival
                 _ironUntilMs = 0;
                 _vitUntilMs = 0;
                 _ivTargetBlood = -1;
+                try
+                {
+                    player.Health = player.MaxHealth;
+                    player.Armor = 0;
+                    Game.Player.WantedLevel = 0;
+                }
+                catch { }
                 TeleportToRandomLand(player, nowMs);
                 SaveNow(nowMs);
                 Logger.Info("Respawned: vitals, bleeding and infection reset.");
@@ -278,7 +285,7 @@ namespace Extinction.Survival
             }
             catch (Exception ex) { Logger.Debug("Safe heal failed: {0}", ex.Message); }
 
-            try { Function.Call(Hash.DISPLAY_RADAR, _inventory.Get("Map") > 0); } catch { }
+            try { Function.Call(Hash.DISPLAY_RADAR, _inventory.Get("Map") > 0 || AnyPanelOpen()); } catch { }
 
             SaveIfDirty(nowMs);
         }
@@ -287,12 +294,33 @@ namespace Extinction.Survival
         {
             try
             {
-                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
-                if (_zoneManager == null) return false;
                 var p = player.Position;
-                return Zones.ZonePolicy.IsSafePosition(new WorldPosition(p.X, p.Y, p.Z), _zoneManager.Zones);
+                var pos = new WorldPosition(p.X, p.Y, p.Z);
+                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
+                if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                return shelter != null && shelter.IsInTentSafezone(pos);
             }
             catch { return false; }
+        }
+
+        private bool AnyPanelOpen()
+        {
+            try
+            {
+                var inv = _context.Services.Resolve<Loot.InventoryHud>();
+                if (inv != null && inv.IsOpen) return true;
+                var trader = _context.Services.Resolve<Survivors.TraderHud>();
+                if (trader != null && trader.IsOpen) return true;
+                var shelterHud = _context.Services.Resolve<Shelter.ShelterHud>();
+                if (shelterHud != null && shelterHud.IsOpen) return true;
+                var sysmenu = _context.Services.Resolve<Debug.SystemMenuHud>();
+                if (sysmenu != null && sysmenu.IsOpen) return true;
+                var admin = _context.Services.Resolve<Debug.DebugMenuHud>();
+                if (admin != null && admin.IsOpen) return true;
+            }
+            catch { }
+            return false;
         }
 
         public void ApplyBite()
@@ -694,8 +722,12 @@ namespace Extinction.Survival
 
         private string VitalsSnapshot()
         {
+            string spawnPart = _spawn.HasValue
+                ? "|" + Math.Round(_spawn.Value.X, 0) + "," + Math.Round(_spawn.Value.Y, 0) + "," + Math.Round(_spawn.Value.Z, 0)
+                : "|";
             return Math.Round(_stats.Hunger, 1) + "|" + Math.Round(_stats.Thirst, 1) + "|" + Math.Round(_stats.Fatigue, 1)
-                + "|" + Math.Round(_stats.Blood, 1) + "|" + _stats.BleedStacks + "|" + _stats.InfectionStage + "|" + _stats.IsImmune + "|" + _backpackBonus;
+                + "|" + Math.Round(_stats.Blood, 1) + "|" + _stats.BleedStacks + "|" + _stats.InfectionStage + "|" + _stats.IsImmune + "|" + _backpackBonus
+                + spawnPart;
         }
 
         private void MarkSaved(long nowMs)

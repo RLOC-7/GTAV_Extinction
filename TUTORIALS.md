@@ -217,6 +217,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | Tecla | Ação | Chave no `.ini` |
 | --- | --- | --- |
 | `F9` | Abre / fecha o menu admin (Zumbis, Eventos, Player, Itens, Mundo). A aba Eventos mostra status ao vivo (`[OFF]`, `ativo N`, cooldown em s) e força o spawn mesmo em Safe. | `MenuKey` |
+| `F10` | Menu sistema: infecção global, blackout (só energia), 5 vagas de veículo (`Enter` salva/chama, `Shift+Enter` libera), status na tela. | `SystemKey` (`[Debug]`) |
 | `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). Posicionar nunca mais bloqueia o loot. | `LootKey` (`[Loot]`) |
 | `F10` | Menu sistema: infecção global on/off, blackout, 5 slots de veículo, status. | — |
 | `Shift+E` (perto de veículo) | Repara 33% com 1 `RepairKit` (3 usos = 100%). | — |

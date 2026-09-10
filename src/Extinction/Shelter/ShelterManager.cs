@@ -67,6 +67,11 @@ namespace Extinction.Shelter
             return Position.DistanceTo(pos) < ProtectionRadius;
         }
 
+        public bool IsProtected(WorldPosition pos)
+        {
+            return IsInTentSafezone(pos);
+        }
+
         public ShelterManager(GameContext context) { _context = context; }
 
         public TickFrequency TickFrequency => TickFrequency.Regular;
@@ -81,12 +86,6 @@ namespace Extinction.Shelter
             _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_shelter.ini") : null;
             LoadShelter();
             Logger.Info("Shelter system initialized (hasShelter={0}, recipes={1}).", HasShelter, _recipes.Count);
-        }
-
-        public bool IsProtected(WorldPosition pos)
-        {
-            if (!HasShelter) return false;
-            return Position.DistanceTo(pos) < ProtectionRadius;
         }
 
         public bool TryShelterInteract(bool shift)

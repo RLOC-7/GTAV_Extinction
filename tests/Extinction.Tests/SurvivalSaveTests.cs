@@ -26,6 +26,11 @@ namespace Extinction.Tests
             Assert.Equal(3, data.Items["Bandage"]);
             Assert.Equal(120, data.Items["AMMO:WEAPON_PISTOL"]);
             Assert.Equal(50, data.BackpackBonus);
+            string withSpawn = text + "[Spawn]\nX=100.5\nY=-200.25\nZ=30.0\n";
+            var spawnData = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(withSpawn, spawnData));
+            Assert.True(spawnData.HasSpawn);
+            Assert.Equal(100.5f, spawnData.SpawnX);
         }
 
         [Fact]

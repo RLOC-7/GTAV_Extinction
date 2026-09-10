@@ -41,6 +41,9 @@ namespace Extinction.Debug
         /// <summary>Key toggling the admin menu (default: F9, configurable).</summary>
         public Keys MenuKey { get; set; } = Keys.F9;
 
+        /// <summary>Key toggling the system menu (default: F10, configurable).</summary>
+        public Keys SystemMenuKey { get; set; } = Keys.F10;
+
         /// <summary>Key looting a nearby corpse/vehicle/spot (default: E, configurable).</summary>
         public Keys LootKey { get; set; } = Keys.E;
 
@@ -63,6 +66,7 @@ namespace Extinction.Debug
             OverlayVisible = _context.Configuration.GetBool("Debug", "DrawOverlay", false);
 
             MenuKey = ReadKey("Debug", "MenuKey", ReadKey("Debug", "OverlayKey", MenuKey));
+            SystemMenuKey = ReadKey("Debug", "SystemKey", SystemMenuKey);
             LootKey = ReadKey("Loot", "LootKey", LootKey);
             InventoryKey = ReadKey("Loot", "InventoryKey", InventoryKey);
             InventoryCloseKey = ReadKey("Loot", "InventoryCloseKey", InventoryCloseKey);
@@ -134,13 +138,13 @@ namespace Extinction.Debug
                 return;
             }
 
-            if (e.KeyCode == Keys.F10)
+            if (e.KeyCode == SystemMenuKey)
             {
                 ToggleSystemMenu();
                 return;
             }
 
-            if (HandleSystemMenuKey(e.KeyCode))
+            if (HandleSystemMenuKey(e.KeyCode, e.Shift))
             {
                 return;
             }
@@ -282,15 +286,15 @@ namespace Extinction.Debug
             }
         }
 
-        private bool HandleSystemMenuKey(Keys key)
+        private bool HandleSystemMenuKey(Keys key, bool shift)
         {
             SystemMenuHud menu = null;
             try { menu = _context.Services.Resolve<SystemMenuHud>(); } catch { }
             if (menu == null || !menu.IsOpen) return false;
-            if (key == Keys.F10) { menu.Close(); return true; }
+            if (key == SystemMenuKey) { menu.Close(); return true; }
             if (key == Keys.Up) { menu.MoveCursor(-1); return true; }
             if (key == Keys.Down) { menu.MoveCursor(1); return true; }
-            if (key == Keys.Enter) { menu.Select(); return true; }
+            if (key == Keys.Enter) { menu.Select(shift); return true; }
             return false;
         }
 

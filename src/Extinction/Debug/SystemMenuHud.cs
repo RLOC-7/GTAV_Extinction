@@ -46,11 +46,16 @@ namespace Extinction.Debug
 
         public void Select()
         {
+            Select(false);
+        }
+
+        public void Select(bool shift)
+        {
             if (!IsOpen) return;
             int row = _cursor;
             if (row == 0) ToggleInfection();
             else if (row == 1) ToggleBlackout();
-            else if (row >= 2 && row <= 6) ToggleVehicleSlot(row - 2);
+            else if (row >= 2 && row <= 6) ToggleVehicleSlot(row - 2, shift);
             else if (row == 7) ShowStatus();
         }
 
@@ -82,6 +87,11 @@ namespace Extinction.Debug
 
         private void ToggleVehicleSlot(int index)
         {
+            ToggleVehicleSlot(index, false);
+        }
+
+        private void ToggleVehicleSlot(int index, bool shift)
+        {
             try
             {
                 var garage = _context.Services.Resolve<World.VehicleGarage>();
@@ -91,9 +101,14 @@ namespace Extinction.Debug
                     if (garage.SaveSlot(index)) Notification.Show($"Veiculo salvo [{index}]!");
                     else Notification.Show("Sem veiculo perto!");
                 }
-                else
+                else if (shift)
                 {
                     if (garage.ClearSlot(index)) Notification.Show($"Slot [{index}] livre!");
+                }
+                else
+                {
+                    if (garage.SpawnSlot(index)) Notification.Show($"Veiculo [{index}] chamado!");
+                    else Notification.Show("Falhou!");
                 }
             }
             catch { }
@@ -157,7 +172,8 @@ namespace Extinction.Debug
             float y = 140f;
             float w = 300f;
             float lineH = 24f;
-            float h = lineH * (rows.Length + 2) + 12f;
+            string statusLine = StatusLine();
+            float h = lineH * (rows.Length + 3) + 12f;
             try
             {
                 var bg = new ContainerElement(new PointF(x, y), new SizeF(w, h), Color.FromArgb(150, 0, 0, 0));
@@ -171,6 +187,21 @@ namespace Extinction.Debug
                 DrawLine((selected ? "> " : "  ") + rows[i], x + 12f, y + 8f + lineH * (i + 1), 0.24f,
                     selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240), Alignment.Left);
             }
+            DrawLine(statusLine, x + w / 2f, y + 8f + lineH * (rows.Length + 1), 0.2f, Color.FromArgb(255, 180, 180, 180));
+        }
+
+        private string StatusLine()
+        {
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                var survival = _context.Services.Resolve<Survival.SurvivalManager>();
+                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                var s = survival?.Stats;
+                var p = progression?.State;
+                return $"HP:{(player != null ? player.Health : 0)} H:{s?.Hunger ?? 0:F0} T:{s?.Thirst ?? 0:F0} Nv:{p?.Level ?? 1}";
+            }
+            catch { return string.Empty; }
         }
 
         private static void DrawLine(string text, float x, float topY, float textScale, Color color, Alignment align = Alignment.Center)
