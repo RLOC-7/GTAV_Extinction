@@ -24,16 +24,37 @@ namespace Extinction.Shelter
         private ShelterManager _shelterManager;
         private SurvivalManager _survivalManager;
         private MenuTheme _theme = MenuTheme.Default();
+        private readonly ItemIconCache _icons = new ItemIconCache();
         private PanelMode _mode = PanelMode.Main;
         private int _cursor;
         private readonly List<ChestRow> _chestRows = new List<ChestRow>();
         private readonly List<ChestRow> _stashRows = new List<ChestRow>();
+        private int _leftPage;
+        private int _rightPage;
+        private const int ChestCols = 2;
+        private const int ChestGridRows = 3;
+        private const int ChestPageSize = ChestCols * ChestGridRows;
         private readonly ChestView _chestView = new ChestView();
         private readonly InventoryView _wbView = new InventoryView { PageSize = 10 };
         private int _wbCols = 5;
+        private bool _chestDirty = true;
+        private int _seenChestInvVersion = -1;
+        private int _seenStorageVersion = -1;
 
         /// <summary>Craft-grid rows; the rest of the panel shows the detail area.</summary>
         private const int WbGridRows = 2;
+
+        private const int MainCols = 3;
+        private const int MainRows = 2;
+
+        private static readonly string[] MainIcons =
+        {
+            "shelter_sleep.png",
+            "shelter_chest.png",
+            "workbench.png",
+            "shelter_upgrade.png",
+            "tent.png"
+        };
 
         public void CycleChestQty()
         {
@@ -71,10 +92,79 @@ namespace Extinction.Shelter
                 return;
             }
 
+            if (_mode == PanelMode.Main)
+            {
+                _cursor = GridNav.MoveHorizontal(_cursor, delta, MainCols, 5);
+                return;
+            }
+
+            if (_mode == PanelMode.Chest)
+            {
+                MoveChestHorizontal(delta);
+                return;
+            }
+
             PageLeftRight(delta);
         }
 
+        /// <summary>
+        /// Chest horizontal moves: walks the row inside the focused side and
+        /// crosses to the other side at the edge, keeping the same row.
+        /// </summary>
+        private void MoveChestHorizontal(int delta)
+        {
+            RefreshChest();
+            bool right = _chestView.RightFocus;
+            int count = right ? _stashRows.Count : _chestRows.Count;
+            if (count <= 0) return;
+            int cursor = right ? _chestView.RightCursor : _chestView.LeftCursor;
+            int page = GridNav.PageFor(cursor, count, ChestPageSize);
+            if (right) _rightPage = page; else _leftPage = page;
+            int rel = cursor - page * ChestPageSize;
+            int visible = Math.Min(ChestPageSize, count - page * ChestPageSize);
+            int moved = GridNav.MoveHorizontal(rel, delta, ChestCols, visible);
+            if (moved != rel)
+            {
+                _chestView.Move(page * ChestPageSize + moved - cursor, _chestRows.Count, _stashRows.Count);
+                return;
+            }
+
+            int otherCount = right ? _chestRows.Count : _stashRows.Count;
+            if (otherCount <= 0) return;
+            int otherPage = GridNav.PageFor(right ? _chestView.LeftCursor : _chestView.RightCursor, otherCount, ChestPageSize);
+            if (right) _leftPage = otherPage; else _rightPage = otherPage;
+            int otherVisible = Math.Min(ChestPageSize, otherCount - otherPage * ChestPageSize);
+            int row = rel / ChestCols;
+            int entryCol = delta > 0 ? 0 : ChestCols - 1;
+            int targetRel = Math.Min(row * ChestCols + entryCol, Math.Max(0, otherVisible - 1));
+            _chestView.SwitchFocus();
+            int otherCursor = right ? _chestView.LeftCursor : _chestView.RightCursor;
+            _chestView.Move(otherPage * ChestPageSize + targetRel - otherCursor, _chestRows.Count, _stashRows.Count);
+        }
+
         public ShelterHud(GameContext context) { _context = context; }
+
+        private string ResolveItemsDir()
+        {
+            try
+            {
+                var cfgPath = _context.Configuration?.FilePath;
+                if (!string.IsNullOrEmpty(cfgPath))
+                {
+                    var scriptsDir = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(cfgPath));
+                    if (!string.IsNullOrEmpty(scriptsDir))
+                    {
+                        var deployed = System.IO.Path.Combine(scriptsDir, "assets", "hud", "items");
+                        if (System.IO.Directory.Exists(deployed)) return deployed;
+                    }
+                }
+
+                var local = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "hud", "items");
+                if (System.IO.Directory.Exists(local)) return local;
+            }
+            catch { }
+            return null;
+        }
 
         public TickFrequency TickFrequency => TickFrequency.EveryFrame;
 
@@ -88,22 +178,51 @@ namespace Extinction.Shelter
             _theme = MenuTheme.FromConfig(cfg);
             _wbCols = Math.Max(1, Math.Min(8, cfg.GetInt("Loot", "GridCols", 5)));
             _wbView.PageSize = _wbCols * WbGridRows;
+            _icons.SetDirectory(ResolveItemsDir());
+            _icons.InvalidFile += file => Logger.Warning("Bad HUD icon ignored: {0}.", file);
             Logger.Info("Shelter HUD initialized (workbench grid={0}x{1}).", _wbCols, WbGridRows);
         }
 
         public void Open()
         {
+            CloseOtherMenus();
             IsOpen = true;
             _mode = PanelMode.Main;
             _cursor = 0;
+            _chestDirty = true;
+            Core.GameAudio.Select(_context.Configuration);
         }
 
         public void OpenWorkbench()
         {
+            CloseOtherMenus();
             IsOpen = true;
             _mode = PanelMode.Workbench;
             _cursor = 0;
             _wbView.Reset();
+            _chestDirty = true;
+            Core.GameAudio.Select(_context.Configuration);
+        }
+
+        public void OpenChest()
+        {
+            CloseOtherMenus();
+            IsOpen = true;
+            _mode = PanelMode.Chest;
+            _cursor = 0;
+            _chestView.Reset();
+            _leftPage = 0;
+            _rightPage = 0;
+            _chestDirty = true;
+            Core.GameAudio.Select(_context.Configuration);
+        }
+
+        private void CloseOtherMenus()
+        {
+            try { var m = _context.Services.Resolve<Loot.InventoryHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = _context.Services.Resolve<Survivors.TraderHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = _context.Services.Resolve<Debug.SystemMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = _context.Services.Resolve<Debug.DebugMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
         }
 
         public void Close()
@@ -117,27 +236,41 @@ namespace Extinction.Shelter
             var shelter = Shelter();
             if (_mode == PanelMode.Workbench && shelter != null)
             {
-                _wbView.MoveCursor(delta * _wbCols, shelter.Recipes.Count);
+                var mv = GridNav.MoveVertical(_wbView.Cursor, _wbView.Page, Math.Sign(delta), _wbCols, shelter.Recipes.Count, _wbView.PageSize);
+                _wbView.SetPage(mv.Page, shelter.Recipes.Count);
+                _wbView.SetCursor(mv.Cursor, shelter.Recipes.Count);
                 return;
             }
             if (_mode == PanelMode.Chest)
             {
                 RefreshChest();
-                _chestView.Move(delta, _chestRows.Count, _stashRows.Count);
+                bool right = _chestView.RightFocus;
+                int sideCount = right ? _stashRows.Count : _chestRows.Count;
+                if (sideCount <= 0) return;
+                int page = right ? _rightPage : _leftPage;
+                int cursor = right ? _chestView.RightCursor : _chestView.LeftCursor;
+                int rel = cursor - page * ChestPageSize;
+                var mv = GridNav.MoveVertical(rel, page, Math.Sign(delta), ChestCols, sideCount, ChestPageSize);
+                if (right) _rightPage = mv.Page; else _leftPage = mv.Page;
+                int targetAbs = mv.Page * ChestPageSize + mv.Cursor;
+                _chestView.Move(targetAbs - cursor, _chestRows.Count, _stashRows.Count);
                 return;
             }
             int count = RowCount();
             if (count <= 0) return;
-            _cursor = Math.Max(0, Math.Min(count - 1, _cursor + delta));
+            _cursor = Math.Max(0, Math.Min(count - 1, _cursor + delta * MainCols));
         }
 
         public void ChangePage(int delta)
         {
-            if (!IsOpen || _mode != PanelMode.Workbench) return;
-            var shelter = Shelter();
-            if (shelter == null) return;
-            if (delta > 0) _wbView.NextPage(shelter.Recipes.Count);
-            else _wbView.PrevPage(shelter.Recipes.Count);
+            if (!IsOpen) return;
+            if (_mode == PanelMode.Workbench)
+            {
+                var shelter = Shelter();
+                if (shelter == null) return;
+                if (delta > 0) _wbView.NextPage(shelter.Recipes.Count);
+                else _wbView.PrevPage(shelter.Recipes.Count);
+            }
         }
 
         public void Select()
@@ -150,7 +283,7 @@ namespace Extinction.Shelter
                 switch (_cursor)
                 {
                     case 0: shelter.Sleep(); break;
-                    case 1: _mode = PanelMode.Chest; _cursor = 0; _chestView.Reset(); break;
+                    case 1: _mode = PanelMode.Chest; _cursor = 0; _chestView.Reset(); _leftPage = 0; _rightPage = 0; break;
                     case 2: _mode = PanelMode.Workbench; _cursor = 0; _wbView.Reset(); break;
                     case 3: shelter.Upgrade(); break;
                     case 4: if (shelter.PickupTent()) Close(); break;
@@ -172,6 +305,8 @@ namespace Extinction.Shelter
                     shelter.Deposit(_chestRows[_chestView.LeftCursor].Id, qty);
                 }
                 RefreshChest();
+                if (_chestView.RightFocus) _rightPage = GridNav.PageFor(_chestView.RightCursor, _stashRows.Count, ChestPageSize);
+                else _leftPage = GridNav.PageFor(_chestView.LeftCursor, _chestRows.Count, ChestPageSize);
                 return;
             }
             if (_mode == PanelMode.Workbench)
@@ -193,7 +328,6 @@ namespace Extinction.Shelter
             if (!IsOpen) return;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
-            try { if (player.IsInVehicle()) { Close(); return; } } catch { }
             Draw();
         }
 
@@ -208,25 +342,44 @@ namespace Extinction.Shelter
             var shelter = Shelter();
             if (shelter == null) return 0;
             if (_mode == PanelMode.Main) return 5;
-            if (_mode == PanelMode.Chest) { RefreshChest(); return Math.Max(1, Math.Max(_chestRows.Count, _stashRows.Count)) + 1; }
             _wbView.Clamp(shelter.Recipes.Count);
             return Math.Max(1, Math.Min(6, shelter.Recipes.Count - _wbView.Page * 6)) + 1;
         }
 
+        private void RefreshChestIfDirty()
+        {
+            var shelter = Shelter();
+            var survival = Survival();
+            int invVersion = survival != null ? survival.Inventory.Version : -1;
+            int storageVersion = shelter != null ? shelter.StorageVersion : -1;
+            if (!_chestDirty && invVersion == _seenChestInvVersion && storageVersion == _seenStorageVersion)
+            {
+                _chestView.Clamp(_chestRows.Count, _stashRows.Count);
+                return;
+            }
+            RefreshChest();
+        }
+
         private void RefreshChest()
         {
+            _chestDirty = false;
             _chestRows.Clear();
             _stashRows.Clear();
             var shelter = Shelter();
             var survival = Survival();
             if (shelter == null || survival == null) return;
-            var inv = new List<KeyValuePair<string, int>>(survival.Inventory.Counts);
-            inv.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
-            foreach (var kv in inv) _chestRows.Add(new ChestRow { Id = kv.Key, Count = kv.Value, FromStorage = false });
+            Dictionary<string, int> owned = null;
+            try { owned = shelter.OwnedWeapons(); } catch { }
+            foreach (var kv in ShelterPolicy.MergeWeaponRows(survival.Inventory.Counts, owned))
+            {
+                _chestRows.Add(new ChestRow { Id = kv.Key, Count = kv.Value, FromStorage = false });
+            }
             var stored = new List<KeyValuePair<string, int>>(shelter.Storage);
             stored.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
             foreach (var kv in stored) _stashRows.Add(new ChestRow { Id = kv.Key, Count = kv.Value, FromStorage = true });
             _chestView.Clamp(_chestRows.Count, _stashRows.Count);
+            _seenChestInvVersion = survival != null ? survival.Inventory.Version : -1;
+            _seenStorageVersion = shelter != null ? shelter.StorageVersion : -1;
         }
 
         private void Draw()
@@ -241,70 +394,206 @@ namespace Extinction.Shelter
                 return;
             }
 
-            bool chestMode = _mode == PanelMode.Chest;
-            float lineH = 24f * s;
-            int rows = RowCount();
-            float w = (chestMode ? 560f : 420f) * s;
-            float h = 64f * s + lineH * (rows + (chestMode ? 4 : 2)) + 44f * s;
-            var panel = new RectangleF((1280f - w) / 2f, (720f - h) / 2f, w, h);
-            float x = panel.X;
-            float y = panel.Y;
-            float y0 = y + 64f * s;
-
-            string title = _mode == PanelMode.Main ? $"ABRIGO nv.{shelter.Level}"
-                : _mode == PanelMode.Chest ? "BAU" : "BANCADA";
-            string subtitle = _mode == PanelMode.Chest ? $"Qtd: {_chestView.QuantityLabel}" : null;
-            string footer = _mode == PanelMode.Main ? "Setas navega | Enter seleciona | I fecha"
-                : _mode == PanelMode.Chest ? "Q qtd | Enter transfere | ←/→ foco | Backspace volta"
-                : "Enter fabrica | Backspace volta";
-            MenuChrome.DrawPanel(theme, panel, title, subtitle, footer);
-
             if (_mode == PanelMode.Main)
             {
-                string[] options = { "Dormir (cura total)", "Bau", "Bancada", shelter.Level >= shelter.MaxLevel ? "Nivel maximo" : "Melhorar abrigo", "Recolher tenda" };
-                for (int i = 0; i < options.Length; i++)
-                {
-                    bool selected = i == _cursor;
-                    DrawLine((selected ? "> " : "  ") + options[i], x + 12f * s, y0 + lineH * i, 0.26f * s,
-                        selected ? theme.Accent : theme.Text, Alignment.Left);
-                }
+                DrawMainGrid(shelter, theme, s);
                 return;
             }
 
             if (_mode == PanelMode.Chest)
             {
-                DrawLine("MOCHILA            BAU", x + w / 2f, y0, 0.2f * s, theme.Muted);
-                DrawLine($"TU x{_chestRows.Count} | BAU x{_stashRows.Count}", x + w / 2f, y0 + lineH, 0.2f * s, theme.Muted);
-                int both = Math.Max(_chestRows.Count, _stashRows.Count);
-                if (both == 0)
-                {
-                    DrawLine("Vazio", x + w / 2f, y0 + lineH * 2, 0.24f * s, theme.Muted);
-                    return;
-                }
-                float midX = x + w / 2f;
-                for (int i = 0; i < both; i++)
-                {
-                    if (i < _chestRows.Count)
-                    {
-                        var row = _chestRows[i];
-                        bool selected = !_chestView.RightFocus && i == _chestView.LeftCursor;
-                        string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(row.Id) + " x" + row.Count;
-                        DrawLine(line, x + 12f * s, y0 + lineH * (i + 2), 0.2f * s,
-                            selected ? theme.Accent : theme.Text, Alignment.Left);
-                    }
-                    if (i < _stashRows.Count)
-                    {
-                        var row = _stashRows[i];
-                        bool selected = _chestView.RightFocus && i == _chestView.RightCursor;
-                        string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(row.Id) + " x" + row.Count;
-                        DrawLine(line, midX + 6f * s, y0 + lineH * (i + 2), 0.2f * s,
-                            selected ? theme.Accent : theme.Text, Alignment.Left);
-                    }
-                }
+                DrawChestGrid(shelter, theme, s);
+            }
+        }
+
+        private void DrawChestGrid(ShelterManager shelter, MenuTheme theme, float s)
+        {
+            float gap = 15f * s;
+            float w = 560f * s;
+            float halfW = (w - 50f * s - gap) / 2f;
+            float slot = (halfW - gap) / 2f;
+            if (slot <= 0) return;
+            float gridH = ChestGridRows * slot + (ChestGridRows - 1) * gap;
+            float h = 64f * s + 2f * 24f * s + gridH + 12f * s + 44f * s;
+            var panel = new RectangleF((1280f - w) / 2f, (720f - h) / 2f, w, h);
+            float x = panel.X;
+            float y = panel.Y;
+            float y0 = y + 64f * s;
+            float lineH = 24f * s;
+
+            MenuChrome.DrawPanel(theme, panel, "BAU", $"Qtd: {_chestView.QuantityLabel}",
+                "Q qtd | Enter transfere | Setas navega | Backspace volta");
+
+            float midX = x + w / 2f;
+            DrawLine("MOCHILA", x + halfW / 2f + 12f * s, y0, 0.2f * s, theme.Muted);
+            DrawLine("BAU", midX + halfW / 2f, y0, 0.2f * s, theme.Muted);
+            DrawLine($"TU x{_chestRows.Count} | BAU x{_stashRows.Count}", x + w / 2f, y0 + lineH, 0.2f * s, theme.Muted);
+
+            float oy = y0 + 2f * lineH;
+            DrawChestSide(x + 25f * s, oy, slot, gap, false, theme, s);
+            DrawChestSide(midX + gap / 2f, oy, slot, gap, true, theme, s);
+        }
+
+        private void DrawChestSide(float ox, float oy, float slot, float gap, bool right, MenuTheme theme, float s)
+        {
+            var rows = right ? _stashRows : _chestRows;
+            int page = right ? _rightPage : _leftPage;
+            int cursor = right ? _chestView.RightCursor : _chestView.LeftCursor;
+            bool focused = right == _chestView.RightFocus;
+            int start = page * ChestPageSize;
+            int visible = Math.Min(ChestPageSize, rows.Count - start);
+            if (visible < 0) visible = 0;
+
+            var cells = MenuGeometry.GridCells(ox, oy, ChestCols, ChestGridRows, slot, gap);
+            SlotGrid.Draw(theme, cells, focused && visible > 0 ? cursor - start : -1);
+
+            if (rows.Count == 0)
+            {
+                DrawLine("Vazio", ox + (2f * slot + gap) / 2f, oy + 20f * s, 0.24f * s, theme.Muted);
                 return;
             }
 
-            DrawWorkbenchGrid(shelter, theme, s);
+            float iconSize = slot - 54f * s;
+            for (int i = 0; i < visible; i++)
+            {
+                var row = rows[start + i];
+                var cell = cells[i];
+                bool selected = focused && (start + i) == cursor;
+                var nameColor = selected ? theme.Accent : theme.Text;
+                if (iconSize > 0)
+                {
+                    var icon = ItemIcons.Resolve(row.Id);
+                    if (icon != null)
+                    {
+                        _icons.Draw(icon,
+                            cell.X + (slot - iconSize) / 2f, cell.Y + 6f * s,
+                            iconSize, Color.FromArgb(255, 255, 255, 255));
+                    }
+                }
+
+                try
+                {
+                    var name = new TextElement(
+                        InventoryLabels.Short(InventoryLabels.DisplayName(row.Id)),
+                        new PointF(cell.X + 8f * s, cell.Y + slot - 46f * s),
+                        0.24f * s, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                    name.Draw();
+                    var count = new TextElement(
+                        "x" + row.Count,
+                        new PointF(cell.X + 8f * s, cell.Y + slot - 24f * s),
+                        0.22f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                    count.Draw();
+                }
+                catch { }
+            }
+        }
+
+        private void DrawMainGrid(ShelterManager shelter, MenuTheme theme, float s)
+        {
+            var survival = Survival();
+            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
+
+            int stored = shelter.Storage.Count;
+            int cap = shelter.StorageCapPerItem;
+            bool maxed = shelter.Level >= shelter.MaxLevel;
+            MenuChrome.DrawPanel(theme, panel, $"ABRIGO nv.{shelter.Level}",
+                $"Nv {shelter.Level}/{shelter.MaxLevel} | Bau {stored} tipos (cap {cap})",
+                "Setas navega | Enter seleciona | I fecha");
+
+            string[] options = { "Dormir", "Bau", "Bancada", "Melhorar", "Recolher" };
+            float gap = 15f * s;
+            float ox = panel.X + 25f * s;
+            float oy = panel.Y + 64f * s;
+            float availW = panel.Width - 50f * s;
+            float availH = panel.Height - 64f * s - 44f * s;
+            float slot = MenuGeometry.FitSlot(availW, availH - 4f * 22f * s, MainCols, MainRows, gap);
+            if (slot <= 0) return;
+
+            var cells = MenuGeometry.GridCells(ox, oy, MainCols, MainRows, slot, gap);
+            SlotGrid.Draw(theme, cells, _cursor);
+
+            float iconSize = slot - 54f * s;
+            for (int i = 0; i < options.Length; i++)
+            {
+                var cell = cells[i];
+                bool selected = i == _cursor;
+                var nameColor = selected ? theme.Accent : theme.Text;
+                if (iconSize > 0)
+                {
+                    _icons.Draw(MainIcons[i],
+                        cell.X + (slot - iconSize) / 2f, cell.Y + 6f * s,
+                        iconSize, Color.FromArgb(255, 255, 255, 255));
+                }
+
+                try
+                {
+                    var name = new TextElement(
+                        options[i],
+                        new PointF(cell.X + 8f * s, cell.Y + slot - 46f * s),
+                        0.24f * s, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                    name.Draw();
+                    string sub = i == 3 ? (maxed ? "MAX" : $"Nv {shelter.Level}->{shelter.Level + 1}") : string.Empty;
+                    if (!string.IsNullOrEmpty(sub))
+                    {
+                        var subText = new TextElement(
+                            sub,
+                            new PointF(cell.X + 8f * s, cell.Y + slot - 24f * s),
+                            0.22f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                        subText.Draw();
+                    }
+                }
+                catch { }
+            }
+
+            DrawMainDetail(theme, panel, oy + MainRows * slot + (MainRows - 1) * gap + 10f * s, s, shelter, survival);
+        }
+
+        private void DrawMainDetail(MenuTheme theme, RectangleF panel, float topY, float s, ShelterManager shelter, SurvivalManager survival)
+        {
+            float lineH = 20f * s;
+            float maxY = panel.Y + panel.Height - 44f * s;
+            float y = topY;
+
+            if (_cursor == 3 && shelter.Level < shelter.MaxLevel)
+            {
+                var counts = survival != null ? survival.Inventory.Counts : null;
+                foreach (var kv in ShelterManager.UpgradeCost(shelter.Level + 1))
+                {
+                    if (y + lineH > maxY) break;
+                    int have = 0;
+                    if (counts != null) counts.TryGetValue(kv.Key, out have);
+                    bool ok = have >= kv.Value;
+                    var color = ok ? theme.Accent : Color.FromArgb(255, 220, 50, 50);
+                    try
+                    {
+                        var line = new TextElement(
+                            $"{InventoryLabels.Short(InventoryLabels.DisplayName(kv.Key))} {have}/{kv.Value}",
+                            new PointF(panel.X + 25f * s, y),
+                            0.22f * s, color, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                        line.Draw();
+                    }
+                    catch { }
+                    y += lineH;
+                }
+
+                return;
+            }
+
+            string text = _cursor == 0 ? "Cura total + salva o jogo"
+                : _cursor == 1 ? $"{shelter.Storage.Count} tipos guardados | Cap {shelter.StorageCapPerItem}/item"
+                : _cursor == 2 ? $"{shelter.Recipes.Count} receitas na bancada"
+                : _cursor == 3 ? "Nivel maximo"
+                : _cursor == 4 ? "Desmonta e devolve a Tenda"
+                : "Guarda a arma atual no bau";
+            try
+            {
+                var detail = new TextElement(
+                    text,
+                    new PointF(panel.X + 25f * s, y),
+                    0.22f * s, theme.Text, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                detail.Draw();
+            }
+            catch { }
         }
 
         private void DrawWorkbenchGrid(ShelterManager shelter, MenuTheme theme, float s)
@@ -312,7 +601,7 @@ namespace Extinction.Shelter
             var survival = Survival();
             float pw = theme.PanelWidth;
             float ph = theme.PanelHeight;
-            var panel = new RectangleF((1280f - pw) / 2f, (720f - ph) / 2f, pw, ph);
+            var panel = MenuGeometry.Panel(pw / s, ph / s, s);
 
             _wbView.Clamp(shelter.Recipes.Count);
             int pages = Math.Max(1, _wbView.PageCount(shelter.Recipes.Count));
@@ -341,6 +630,7 @@ namespace Extinction.Shelter
             SlotGrid.Draw(theme, cells, _wbView.Cursor);
 
             var counts = survival != null ? survival.Inventory.Counts : null;
+            float wbIcon = slot - 54f * s;
             for (int i = 0; i < visible; i++)
             {
                 var recipe = shelter.Recipes[start + i];
@@ -348,6 +638,17 @@ namespace Extinction.Shelter
                 bool selected = i == _wbView.Cursor;
                 bool can = shelter.CanCraftWithDiscount(recipe);
                 var nameColor = selected ? theme.Accent : can ? theme.Text : theme.Muted;
+                if (wbIcon > 0)
+                {
+                    var icon = ItemIcons.Resolve(recipe.Result);
+                    if (icon != null)
+                    {
+                        _icons.Draw(icon,
+                            cell.X + (slot - wbIcon) / 2f, cell.Y + 6f * s,
+                            wbIcon, Color.FromArgb(255, 255, 255, 255));
+                    }
+                }
+
                 try
                 {
                     var name = new TextElement(

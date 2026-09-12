@@ -14,13 +14,21 @@ namespace Extinction.Shelter
 
         public bool IsDoor { get; }
 
+        public bool IsContainer { get; }
+
         public float PlacementRadius { get; }
 
         public Buildable(string id, string label, bool isDoor, float placementRadius, params string[] propCandidates)
+            : this(id, label, isDoor, false, placementRadius, propCandidates)
+        {
+        }
+
+        public Buildable(string id, string label, bool isDoor, bool isContainer, float placementRadius, params string[] propCandidates)
         {
             Id = id;
             Label = label;
             IsDoor = isDoor;
+            IsContainer = isContainer;
             PlacementRadius = placementRadius;
             PropCandidates = propCandidates ?? new string[0];
         }
@@ -37,7 +45,7 @@ namespace Extinction.Shelter
             new Buildable("BUILD_IRONGATE", "Portao de ferro", true, 30f, "prop_gate_01", "prop_fncsec_01", "prop_barrier_work01"),
             new Buildable("BUILD_FENCE", "Cerca", false, 30f, "prop_fnc_wood_01", "prop_barrier_work01"),
             new Buildable("BUILD_IRONGRILLE", "Grade de ferro", false, 30f, "prop_fncsec_01", "prop_fncsec_04", "prop_barrier_work01"),
-            new Buildable("BUILD_WEAPONCRATE", "Caixa de armas", false, 30f, "prop_box_wood05a", "prop_crate_01a", "prop_barrier_work01"),
+            new Buildable("BUILD_WEAPONCRATE", "Caixa de armas", false, true, 30f, "prop_box_wood05a", "prop_crate_01a", "prop_barrier_work01"),
             new Buildable("BUILD_CAMPFIRE", "Fogueira", false, 30f, "prop_beach_fire", "prop_barrier_work01"),
             new Buildable("BUILD_WOODENBARRICADE", "Barricada de madeira", false, 30f, "prop_fncwood_16b", "prop_fncwood_01a", "prop_barrier_work01"),
             new Buildable("BUILD_WOODENDOOR", "Porta de madeira", true, 30f, "prop_ld_garaged_01", "prop_barrier_work01"),
