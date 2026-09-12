@@ -92,5 +92,25 @@ namespace Extinction.Progression
         {
             return killerIsPlayer && !isDebugSpawn;
         }
+
+        /// <summary>Snapshot of the current level XP progress (fraction clamped 0..1).</summary>
+        public static LevelProgress GetLevelProgress(ProgressionState state, ProgressionConfig config)
+        {
+            int level = state != null ? Math.Max(1, state.Level) : 1;
+            int into = state != null ? Math.Max(0, state.XpIntoLevel) : 0;
+            int xpBase = config != null ? config.XpBase : 100;
+            double xpExponent = config != null ? config.XpExponent : 1.5;
+            int needed = XpForLevel(level, xpBase, xpExponent);
+            double fraction = needed > 0 ? Math.Max(0.0, Math.Min(1.0, (double)into / needed)) : 0.0;
+            return new LevelProgress { Level = level, Into = into, Needed = needed, Fraction = fraction };
+        }
+
+        public struct LevelProgress
+        {
+            public int Level;
+            public int Into;
+            public int Needed;
+            public double Fraction;
+        }
     }
 }

@@ -20,6 +20,29 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void LevelProgressFraction()
+        {
+            var state = new ProgressionState { Level = 1, XpIntoLevel = 50 };
+            var p = ProgressionPolicy.GetLevelProgress(state, Cfg());
+            Assert.Equal(1, p.Level);
+            Assert.Equal(50, p.Into);
+            Assert.Equal(100, p.Needed);
+            Assert.Equal(0.5, p.Fraction, 5);
+        }
+
+        [Fact]
+        public void LevelProgressClamps()
+        {
+            var over = new ProgressionState { Level = 2, XpIntoLevel = 9999 };
+            Assert.Equal(1.0, ProgressionPolicy.GetLevelProgress(over, Cfg()).Fraction, 5);
+            var empty = ProgressionPolicy.GetLevelProgress(null, null);
+            Assert.Equal(1, empty.Level);
+            Assert.Equal(0, empty.Into);
+            Assert.Equal(100, empty.Needed);
+            Assert.Equal(0.0, empty.Fraction, 5);
+        }
+
+        [Fact]
         public void LevelUpGrantsPoint()
         {
             var state = new ProgressionState();

@@ -11,9 +11,7 @@ namespace Extinction.Progression
     {
         private readonly GameContext _context;
         private ProgressionManager _progressionManager;
-        private int _cursor;
         private int _maxRank;
-        private bool _maxRankScanned;
         private float _hudScale = 1f;
         private float _hudOffsetX;
         private float _hudOffsetY;
@@ -22,8 +20,6 @@ namespace Extinction.Progression
         public ProgressionHud(GameContext context) { _context = context; }
 
         public TickFrequency TickFrequency => TickFrequency.EveryFrame;
-
-        public bool IsOpen { get; private set; }
 
         private Logger Logger => _context.Logger;
 
@@ -37,47 +33,13 @@ namespace Extinction.Progression
             Logger.Info("Progression HUD initialized.");
         }
 
-        public void Toggle()
-        {
-            IsOpen = !IsOpen;
-            _cursor = 0;
-        }
-
-        public void Close()
-        {
-            IsOpen = false;
-        }
-
-        public void MoveCursor(int delta)
-        {
-            if (!IsOpen) return;
-            _cursor = Math.Max(0, Math.Min(5, _cursor + delta));
-        }
-
-        public void SpendSelected()
-        {
-            if (!IsOpen) return;
-            var progression = Progression();
-            if (progression == null) return;
-            if (progression.SpendSkillPoint((SkillId)_cursor))
-            {
-                Logger.Info("Skill point spent on {0}.", (SkillId)_cursor);
-                Notification.Show($"{(SkillId)_cursor} +1!");
-            }
-        }
-
         public void Tick()
         {
             var progression = Progression();
             if (progression == null) return;
             var player = GamePlayer.TryGetPed();
-            if (player == null || !player.Exists() || player.IsDead)
-            {
-                if (IsOpen) Close();
-                return;
-            }
+            if (player == null || !player.Exists() || player.IsDead) return;
             DrawRankBar(progression);
-            if (IsOpen) DrawSkillPanel(progression);
         }
 
         private void DrawRankBar(ProgressionManager progression)
@@ -103,65 +65,38 @@ namespace Extinction.Progression
             catch { }
         }
 
-        private void DrawSkillPanel(ProgressionManager progression)
-        {
-            var state = progression.State;
-            var config = progression.Config;
-            float x = 20f;
-            float y = 180f;
-            float w = 260f;
-            float lineH = 24f;
-            float h = lineH * 9 + 12f;
-            try
-            {
-                var bg = new ContainerElement(new PointF(x, y), new SizeF(w, h), Color.FromArgb(150, 0, 0, 0));
-                bg.Draw();
-            }
-            catch { }
-            DrawLine($"SKILLS ({state.FreePoints} pts - Enter +1)", x + w / 2f, y + 8f, 0.26f, Color.FromArgb(255, 240, 240, 240));
-            for (int i = 0; i < 6; i++)
-            {
-                var skill = (SkillId)i;
-                state.Skills.TryGetValue(skill.ToString(), out var pts);
-                bool selected = i == _cursor;
-                bool maxed = pts >= config.SkillMax;
-                string line = (selected ? "> " : "  ") + $"{skill} {pts}/{config.SkillMax} (+{pts * config.SkillStep:P0})" + (maxed ? " MAX" : string.Empty);
-                DrawLine(line, x + 12f, y + 8f + lineH * (i + 1), 0.24f,
-                    selected ? Color.FromArgb(255, 255, 220, 100) : Color.FromArgb(255, 240, 240, 240), Alignment.Left);
-            }
-        }
-
-        private static void DrawLine(string text, float x, float topY, float textScale, Color color, Alignment align = Alignment.Center)
-        {
-            try
-            {
-                var txt = new TextElement(text, new PointF(x, topY), textScale, color, GTA.UI.Font.ChaletLondon, align, false, true);
-                txt.Draw();
-            }
-            catch { }
-        }
+        private string _rankBasePath;
+        private bool _rankPathResolved;
+        private int _cachedIconLevel = -1;
+        private string _cachedIconPath;
 
         private string RankIconPath(int level)
         {
             try
             {
-                var basePath = RankAssetsPath();
-                if (string.IsNullOrEmpty(basePath)) return null;
-                if (!_maxRankScanned)
+                if (!_rankPathResolved)
                 {
-                    _maxRankScanned = true;
-                    for (int i = 30; i >= 1; i--)
+                    _rankPathResolved = true;
+                    _rankBasePath = RankAssetsPath();
+                    if (!string.IsNullOrEmpty(_rankBasePath))
                     {
-                        if (System.IO.File.Exists(System.IO.Path.Combine(basePath, "rank_" + i + ".png")))
+                        for (int i = 102; i >= 1; i--)
                         {
-                            _maxRank = i;
-                            break;
+                            if (System.IO.File.Exists(System.IO.Path.Combine(_rankBasePath, "rank_" + i + ".png")))
+                            {
+                                _maxRank = i;
+                                break;
+                            }
                         }
                     }
                 }
+                if (string.IsNullOrEmpty(_rankBasePath)) return null;
+                if (level == _cachedIconLevel) return _cachedIconPath;
+                _cachedIconLevel = level;
                 int rank = Math.Max(1, Math.Min(_maxRank > 0 ? _maxRank : level, level));
-                string candidate = System.IO.Path.Combine(basePath, "rank_" + rank + ".png");
-                return System.IO.File.Exists(candidate) ? candidate : null;
+                string candidate = System.IO.Path.Combine(_rankBasePath, "rank_" + rank + ".png");
+                _cachedIconPath = System.IO.File.Exists(candidate) ? candidate : null;
+                return _cachedIconPath;
             }
             catch { return null; }
         }

@@ -34,5 +34,19 @@ namespace Extinction.Progression
                 default: return string.Empty;
             }
         }
+
+        public static string IconFile(SkillId skill)
+        {
+            switch (skill)
+            {
+                case SkillId.Combat: return "skill_combat.png";
+                case SkillId.Survival: return "skill_survival.png";
+                case SkillId.Scavenging: return "skill_scavenging.png";
+                case SkillId.Medical: return "skill_medical.png";
+                case SkillId.Engineering: return "skill_engineering.png";
+                case SkillId.Stealth: return "skill_stealth.png";
+                default: return null;
+            }
+        }
     }
 }

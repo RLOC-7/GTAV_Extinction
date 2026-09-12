@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Extinction.Core;
+using Extinction.UI;
 using Extinction.Zombies;
 using GTA;
 using GTA.UI;
@@ -180,7 +181,8 @@ namespace Extinction.Progression
             if (gained > 0)
             {
                 Logger.Info("Level up! Level {0} (+{1} point(s)).", _state.Level, gained);
-                Notification.Show($"Nv. {_state.Level}! +{gained} ponto(s) [I]");
+                Notify.Show($"Nv. {_state.Level}! +{gained} ponto(s) [I]");
+                Core.GameAudio.RankUp(_context.Configuration);
             }
         }
 
@@ -230,7 +232,8 @@ namespace Extinction.Progression
             if (def == null) return;
             _state.Achievements[id] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             Logger.Info("Achievement: {0} ({1}).", def.Name, id);
-            Notification.Show($"Conquista: {def.Name}!");
+            Notify.Show($"Conquista: {def.Name}!");
+            Core.GameAudio.Select(_context.Configuration);
         }
 
         public void NotifyLoot()
@@ -285,16 +288,30 @@ namespace Extinction.Progression
         private void LoadSave()
         {
             if (string.IsNullOrEmpty(_savePath)) return;
-            try
+            if (Core.SaveFiles.TryReadText(_savePath, out var text) && TryLoadText(text)) return;
+            if (Core.SaveFiles.TryReadBackupText(_savePath, out var backup) && TryLoadText(backup))
             {
-                if (!System.IO.File.Exists(_savePath)) return;
-                string text = System.IO.File.ReadAllText(_savePath, System.Text.Encoding.UTF8);
-                if (ProgressionSave.TryParse(text, _state))
-                {
-                    Logger.Info("Progression loaded (level={0}, xp={1}).", _state.Level, _state.TotalXp);
-                }
+                Logger.Warning("Progression save corrupt; loaded backup.");
             }
-            catch (Exception ex) { Logger.Debug("Progression load failed: {0}", ex.Message); }
+            else if (text != null || backup != null)
+            {
+                Logger.Warning("Progression save corrupt and no backup; starting fresh.");
+            }
+        }
+
+        private bool TryLoadText(string text)
+        {
+            if (!Core.SaveFiles.IsSupportedVersion(text))
+            {
+                Logger.Warning("Progression save version unsupported; skipping.");
+                return false;
+            }
+            if (ProgressionSave.TryParse(Core.SaveMigration.Migrate(text), _state))
+            {
+                Logger.Info("Progression loaded (level={0}, xp={1}).", _state.Level, _state.TotalXp);
+                return true;
+            }
+            return false;
         }
 
         private static WorldPosition ToWorld(GTA.Math.Vector3 v)
