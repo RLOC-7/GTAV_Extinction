@@ -9,6 +9,7 @@ namespace Extinction.Zones
     {
         private readonly GameContext _context;
         private readonly List<Zone> _zones = new List<Zone>();
+        private readonly List<Zone> _blocks = new List<Zone>();
         private Zone _currentZone;
         private string _currentZoneName;
 
@@ -17,6 +18,13 @@ namespace Extinction.Zones
         public TickFrequency TickFrequency => TickFrequency.Regular;
 
         public IReadOnlyList<Zone> Zones => _zones;
+
+        public IReadOnlyList<Zone> SpawnBlocks => _blocks;
+
+        public bool IsSpawnBlocked(WorldPosition pos)
+        {
+            return ZonePolicy.IsBlockedPosition(pos, _blocks);
+        }
 
         public Zone CurrentZone => _currentZone;
 
@@ -57,7 +65,22 @@ namespace Extinction.Zones
                 _zones.Add(zone);
             }
 
-            Logger.Info("Zone system initialized ({0} zones).", _zones.Count);
+            _blocks.Clear();
+            foreach (var section in _context.Configuration.GetSectionNames())
+            {
+                if (!section.StartsWith("NoSpawn.", StringComparison.OrdinalIgnoreCase)) continue;
+                var blockName = section.Substring(8).Trim();
+                if (string.IsNullOrEmpty(blockName)) continue;
+                if (!ZonePolicy.TryParseCenter(_context.Configuration.GetString(section, "Center", "0,0,0"), out var blockCenter))
+                {
+                    Logger.Warning("NoSpawn {0}: invalid Center skipped.", blockName);
+                    continue;
+                }
+                float blockRadius = Math.Max(50f, (float)_context.Configuration.GetDouble(section, "Radius", 300.0));
+                _blocks.Add(new Zone(blockName, blockCenter, blockRadius, ZoneThreat.Safe, 0, 0, 0, 0));
+            }
+
+            Logger.Info("Zone system initialized ({0} zones, {1} spawn blocks).", _zones.Count, _blocks.Count);
             foreach (var z in _zones)
                 Logger.Debug("Zone {0}: center={1} radius={2:F0} threat={3} density={4:F2}", z.Name, z.Center, z.Radius, z.Threat, z.ZombieDensity);
 

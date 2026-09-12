@@ -30,6 +30,12 @@ namespace Extinction.World
 
         private Logger Logger => _context.Logger;
 
+        private static bool IsOnScreen(Vehicle vehicle)
+        {
+            try { return vehicle != null && vehicle.Exists() && Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, vehicle); }
+            catch { return false; }
+        }
+
         public void Initialize()
         {
             var cfg = _context.Configuration;
@@ -68,8 +74,9 @@ namespace Extinction.World
                 try
                 {
                     if (unit.Vehicle == null || !unit.Vehicle.Exists()) gone = true;
-                    else if (playerPos.DistanceTo(ToWorld(unit.Vehicle.Position)) < _despawnDistance) gone = true;
                     else if (nowMs - unit.SpawnMs > _maxLifetimeMs) gone = true;
+                    else if (playerPos.DistanceTo(ToWorld(unit.Vehicle.Position)) < _despawnDistance
+                        && !IsOnScreen(unit.Vehicle)) gone = true;
                 }
                 catch { gone = true; }
                 if (gone)

@@ -7,7 +7,8 @@ namespace Extinction.World
         Convoy = 2,
         Helicopter = 3,
         Looters = 4,
-        Rescue = 5
+        Rescue = 5,
+        Raiders = 6
     }
 
     public struct EventStatus
@@ -24,13 +25,13 @@ namespace Extinction.World
         {
             if (chance <= 0) return false;
             if (roll < 0 || roll >= chance) return false;
-            if (lastMs > 0 && nowMs - lastMs < cooldownMs) return false;
+            if (lastMs > 0 && !Core.GameClock.HasElapsed(nowMs, lastMs, cooldownMs)) return false;
             return true;
         }
 
         public static bool IsExpired(long nowMs, long expireMs)
         {
-            return expireMs > 0 && nowMs >= expireMs;
+            return expireMs > 0 && Core.GameClock.HasElapsed(nowMs, expireMs, 0);
         }
     }
 }

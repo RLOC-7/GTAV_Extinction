@@ -36,6 +36,16 @@ namespace Extinction.Zones
             return false;
         }
 
+        public static bool IsBlockedPosition(WorldPosition pos, IReadOnlyList<Zone> blocks)
+        {
+            if (blocks == null) return false;
+            foreach (var z in blocks)
+            {
+                if (z.Contains(pos)) return true;
+            }
+            return false;
+        }
+
         public static bool TryParseCenter(string raw, out WorldPosition pos)
         {
             pos = default;

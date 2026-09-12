@@ -75,6 +75,18 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void BlockedPosition()
+        {
+            var blocks = new[]
+            {
+                Zone("NoSpawn", 0, 0, 0, 100, ZoneThreat.Safe)
+            };
+            Assert.True(ZonePolicy.IsBlockedPosition(new WorldPosition(50, 0, 0), blocks));
+            Assert.False(ZonePolicy.IsBlockedPosition(new WorldPosition(150, 0, 0), blocks));
+            Assert.False(ZonePolicy.IsBlockedPosition(new WorldPosition(0, 0, 0), null));
+        }
+
+        [Fact]
         public void IsSafePositionOnlyInsideSafeZone()
         {
             var zones = new[]

@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Text;
 using Extinction.Core;
 using GTA;
 using GTA.Math;
@@ -9,35 +7,103 @@ using GTA.Native;
 
 namespace Extinction.World
 {
-    public sealed class VehicleGarage : IGameSystem
+    public sealed class VehicleGarage : IGameSystem, IFrequencyTickable
     {
-        public const int MaxSlots = 5;
+        public const int MaxSlots = 10;
+        public const string GaragePropModel = "prop_parknmeter_01";
+        private const float GarageInteractRadius = 3.5f;
+        private const float TrackMoveThreshold = 3f;
+        private const long TrackSaveIntervalMs = 5000;
 
         private readonly GameContext _context;
         private readonly Dictionary<int, GarageSlot> _slots = new Dictionary<int, GarageSlot>();
+        private readonly Dictionary<int, Vehicle> _live = new Dictionary<int, Vehicle>();
+        private readonly Dictionary<int, Blip> _blips = new Dictionary<int, Blip>();
+        private Prop _garageProp;
+        private Blip _garageBlip;
+        private GarageSpotData _garageSpot;
         private string _savePath;
+        private bool _dirty;
+        private long _lastSaveMs;
 
         public VehicleGarage(GameContext context) { _context = context; }
 
         private Logger Logger => _context.Logger;
+
+        public TickFrequency TickFrequency => TickFrequency.Regular;
 
         public void Initialize()
         {
             var configPath = _context.Configuration.FilePath;
             _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_vehicles.ini") : null;
             LoadAll();
-            Logger.Info("Vehicle garage initialized ({0}/5 slots).", _slots.Count);
+            Logger.Info("Vehicle garage initialized ({0}/{1} slots).", _slots.Count, MaxSlots);
         }
 
         public string SlotLabel(int index)
         {
-            if (_slots.TryGetValue(index, out var slot)) return slot.ModelName;
-            return "Vazio";
+            if (!_slots.TryGetValue(index, out var slot)) return "Vazio";
+            return slot.ModelName + (slot.Stored ? " [guardado]" : " [rua]");
+        }
+
+        public bool HasSlot(int index)
+        {
+            return index >= 0 && index < MaxSlots && _slots.ContainsKey(index);
+        }
+
+        public bool IsStored(int index)
+        {
+            return _slots.TryGetValue(index, out var slot) && slot.Stored;
+        }
+
+        /// <summary>True when the slot tracks a live, drivable vehicle.</summary>
+        public bool IsActiveLive(int index)
+        {
+            return TryGetLive(index, out _);
+        }
+
+        private bool TryGetLive(int index, out Vehicle veh)
+        {
+            veh = null;
+            try
+            {
+                if (!_slots.TryGetValue(index, out var slot)) return false;
+                if (!_live.TryGetValue(index, out var tracked) || tracked == null || !tracked.Exists() || tracked.IsDead) return false;
+                uint model = 0;
+                try { model = (uint)tracked.Model.Hash; } catch { return false; }
+                if (model == 0 || model != slot.ModelHash) return false;
+                veh = tracked;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private int FindSlotByHandle(int handle)
+        {
+            foreach (var kv in _slots)
+            {
+                try
+                {
+                    if (TryGetLive(kv.Key, out var veh) && veh.Handle == handle) return kv.Key;
+                }
+                catch { }
+            }
+            return -1;
+        }
+
+        private int FirstEmptySlot()
+        {
+            for (int i = 0; i < MaxSlots; i++)
+            {
+                if (!_slots.ContainsKey(i)) return i;
+            }
+            return -1;
         }
 
         public bool SaveSlot(int index)
         {
             if (index < 0 || index >= MaxSlots) return false;
+            if (_slots.ContainsKey(index)) return false;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists()) return false;
             Vehicle veh = null;
@@ -45,6 +111,7 @@ namespace Extinction.World
             {
                 veh = player.IsInVehicle() ? player.CurrentVehicle : NearestVehicle(player, 5f);
                 if (veh == null || !veh.Exists()) return false;
+                if (FindSlotByHandle(veh.Handle) >= 0) return false;
                 _slots[index] = new GarageSlot
                 {
                     ModelHash = (uint)veh.Model.Hash,
@@ -54,19 +121,145 @@ namespace Extinction.World
                     Z = veh.Position.Z,
                     Heading = veh.Heading,
                     Engine = veh.EngineHealth,
-                    Body = veh.BodyHealth
+                    Body = veh.BodyHealth,
+                    PrimaryColor = TryGetPrimaryColor(veh),
+                    SecondaryColor = TryGetSecondaryColor(veh),
+                    Tint = TryGetTint(veh),
+                    Plate = TryGetPlate(veh),
+                    Stored = false,
+                    Kind = GaragePolicy.KindFor(SafeVehicleType(veh))
                 };
+                TrackLive(index, veh);
                 SaveAll();
                 return true;
             }
             catch { return false; }
         }
 
+        private static VehicleType SafeVehicleType(Vehicle veh)
+        {
+            try { return veh.Type; } catch { return VehicleType.Automobile; }
+        }
+
         public bool ClearSlot(int index)
         {
-            if (!_slots.Remove(index)) return false;
+            if (index < 0 || index >= MaxSlots || !_slots.ContainsKey(index)) return false;
+            DeleteLive(index);
+            _slots.Remove(index);
+            DeleteSlotBlip(index);
             SaveAll();
             return true;
+        }
+
+        private void TrackLive(int index, Vehicle veh)
+        {
+            try
+            {
+                if (!_slots.TryGetValue(index, out var slot) || slot.Stored) return;
+                if (veh == null || !veh.Exists()) return;
+                _live[index] = veh;
+                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true); } catch { }
+                RefreshSlotBlip(index, veh, slot);
+            }
+            catch (Exception ex) { Logger.Debug("Garage track failed: {0}", ex.Message); }
+        }
+
+        private void DeleteLive(int index)
+        {
+            try
+            {
+                if (!_live.TryGetValue(index, out var veh) || veh == null) return;
+                _live.Remove(index);
+                try
+                {
+                    if (!veh.Exists() || veh.IsDead) return;
+                    if (_slots.TryGetValue(index, out var slot) && slot != null)
+                    {
+                        uint model = 0;
+                        try { model = (uint)veh.Model.Hash; } catch { return; }
+                        if (model == 0 || model != slot.ModelHash) return;
+                        veh.Delete();
+                    }
+                }
+                catch { }
+            }
+            catch { }
+        }
+
+        private void RefreshSlotBlip(int index, Vehicle veh, GarageSlot slot)
+        {
+            try
+            {
+                DeleteSlotBlip(index);
+                if (veh == null || !veh.Exists() || slot == null || slot.Stored) return;
+                try
+                {
+                    var attached = veh.AttachedBlips;
+                    if (attached != null)
+                    {
+                        foreach (var b in attached) { try { b?.Delete(); } catch { } }
+                    }
+                }
+                catch { }
+                Blip blip = null;
+                try { blip = veh.AddBlip(); } catch { return; }
+                if (blip == null) return;
+                try
+                {
+                    blip.Sprite = GaragePolicy.IconFor(SafeVehicleType(veh));
+                    blip.Color = BlipColor.Green;
+                    blip.Name = slot.ModelName;
+                    blip.IsShortRange = false;
+                }
+                catch { try { blip.Delete(); } catch { } return; }
+                _blips[index] = blip;
+            }
+            catch { }
+        }
+
+        private void DeleteSlotBlip(int index)
+        {
+            try
+            {
+                if (_blips.TryGetValue(index, out var blip))
+                {
+                    _blips.Remove(index);
+                    try { blip?.Delete(); } catch { }
+                }
+            }
+            catch { }
+        }
+
+        private static int TryGetPrimaryColor(Vehicle veh)
+        {
+            try { return (int)veh.Mods.PrimaryColor; } catch { return -1; }
+        }
+
+        private static int TryGetSecondaryColor(Vehicle veh)
+        {
+            try { return (int)veh.Mods.SecondaryColor; } catch { return -1; }
+        }
+
+        private static int TryGetTint(Vehicle veh)
+        {
+            try { return (int)veh.Mods.WindowTint; } catch { return -1; }
+        }
+
+        private static string TryGetPlate(Vehicle veh)
+        {
+            try { return Function.Call<string>(Hash.GET_VEHICLE_NUMBER_PLATE_TEXT, veh) ?? string.Empty; } catch { return string.Empty; }
+        }
+
+        private void ApplyLooks(Vehicle veh, GarageSlot slot)
+        {
+            try
+            {
+                if (slot.PrimaryColor >= 0) veh.Mods.PrimaryColor = (VehicleColor)slot.PrimaryColor;
+                if (slot.SecondaryColor >= 0) veh.Mods.SecondaryColor = (VehicleColor)slot.SecondaryColor;
+                if (slot.Tint >= 0) veh.Mods.WindowTint = (VehicleWindowTint)slot.Tint;
+                if (!string.IsNullOrEmpty(slot.Plate)) Function.Call(Hash.SET_VEHICLE_NUMBER_PLATE_TEXT, veh, slot.Plate);
+            }
+            catch (Exception ex) { Logger.Debug("Garage looks failed: {0}", ex.Message); }
         }
 
         private static Vehicle NearestVehicle(Ped player, float radius)
@@ -93,6 +286,7 @@ namespace Extinction.World
         public bool SpawnSlot(int index)
         {
             if (!_slots.TryGetValue(index, out var slot)) return false;
+            if (TryGetLive(index, out _)) return false;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists()) return false;
             try
@@ -101,18 +295,79 @@ namespace Extinction.World
                 if (!model.IsValid) return false;
                 model.Request(2000);
                 if (!model.IsLoaded) return false;
-                var p = player.Position;
-                var pos = Extinction.WorldGeometry.GroundClamp(p.X + 4f, p.Y, p.Z);
-                var veh = GTA.World.CreateVehicle(model, new Vector3(pos.X, pos.Y, pos.Z), player.Heading);
+                Vector3 spawn;
+                float heading = player.Heading;
+                if (slot.Kind == GarageVehicleKind.Water)
+                {
+                    spawn = new Vector3(slot.X, slot.Y, slot.Z);
+                    heading = slot.Heading;
+                }
+                else
+                {
+                    var p = player.Position;
+                    var pos = Extinction.WorldGeometry.GroundClamp(p.X + 4f, p.Y, p.Z);
+                    spawn = new Vector3(pos.X, pos.Y, pos.Z);
+                }
+                var veh = GTA.World.CreateVehicle(model, spawn, heading);
                 model.MarkAsNoLongerNeeded();
                 if (veh == null || !veh.Exists()) return false;
                 veh.EngineHealth = slot.Engine;
                 veh.BodyHealth = slot.Body;
-                Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true);
+                ApplyLooks(veh, slot);
+                slot.Stored = false;
+                slot.X = veh.Position.X;
+                slot.Y = veh.Position.Y;
+                slot.Z = veh.Position.Z;
+                slot.Heading = veh.Heading;
+                TrackLive(index, veh);
+                MarkDirty();
                 Logger.Info("Garage slot {0} spawned near player.", index);
                 return true;
             }
             catch (Exception ex) { Logger.Debug("Garage spawn failed: {0}", ex.Message); return false; }
+        }
+
+        /// <summary>Stores the live vehicle of an active slot in the garage (despawns it).</summary>
+        public bool StoreSlot(int index)
+        {
+            try
+            {
+                if (!_slots.TryGetValue(index, out var slot) || slot.Stored) return false;
+                if (!TryGetLive(index, out var veh)) return false;
+                try
+                {
+                    slot.X = veh.Position.X;
+                    slot.Y = veh.Position.Y;
+                    slot.Z = veh.Position.Z;
+                    slot.Heading = veh.Heading;
+                    try { slot.Engine = veh.EngineHealth; } catch { }
+                    try { slot.Body = veh.BodyHealth; } catch { }
+                }
+                catch { }
+                DeleteLive(index);
+                DeleteSlotBlip(index);
+                slot.Stored = true;
+                SaveAll();
+                Logger.Info("Garage slot {0} stored.", index);
+                return true;
+            }
+            catch (Exception ex) { Logger.Debug("Garage store failed: {0}", ex.Message); return false; }
+        }
+
+        /// <summary>Teleports an on-foot player next to the slot's live vehicle.</summary>
+        public bool GoToSlotVehicle(int index)
+        {
+            try
+            {
+                if (!TryGetLive(index, out var veh)) return false;
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists() || player.IsDead) return false;
+                try { if (player.IsInVehicle()) return false; } catch { return false; }
+                var p = veh.Position;
+                player.Position = new Vector3(p.X + 3f, p.Y, p.Z);
+                return true;
+            }
+            catch (Exception ex) { Logger.Debug("Garage goto failed: {0}", ex.Message); return false; }
         }
 
         private void SaveAll()
@@ -120,71 +375,166 @@ namespace Extinction.World
             if (string.IsNullOrEmpty(_savePath)) return;
             try
             {
-                var sb = new StringBuilder();
-                sb.AppendLine("SaveVersion=" + Core.SaveFiles.SaveVersion);
-                for (int i = 0; i < MaxSlots; i++)
+                var data = new Dictionary<int, GarageSlotData>();
+                foreach (var kv in _slots)
                 {
-                    if (!_slots.TryGetValue(i, out var slot)) continue;
-                    sb.AppendLine("[Vehicle." + i + "]");
-                    sb.AppendLine("Model=" + slot.ModelHash);
-                    sb.AppendLine("Name=" + slot.ModelName);
-                    sb.AppendLine("X=" + slot.X.ToString(CultureInfo.InvariantCulture));
-                    sb.AppendLine("Y=" + slot.Y.ToString(CultureInfo.InvariantCulture));
-                    sb.AppendLine("Z=" + slot.Z.ToString(CultureInfo.InvariantCulture));
-                    sb.AppendLine("Heading=" + slot.Heading.ToString(CultureInfo.InvariantCulture));
-                    sb.AppendLine("Engine=" + slot.Engine.ToString(CultureInfo.InvariantCulture));
-                    sb.AppendLine("Body=" + slot.Body.ToString(CultureInfo.InvariantCulture));
+                    var s = kv.Value;
+                    if (s == null) continue;
+                    data[kv.Key] = new GarageSlotData
+                    {
+                        ModelHash = s.ModelHash,
+                        ModelName = s.ModelName,
+                        X = s.X, Y = s.Y, Z = s.Z, Heading = s.Heading,
+                        Engine = s.Engine, Body = s.Body,
+                        PrimaryColor = s.PrimaryColor,
+                        SecondaryColor = s.SecondaryColor,
+                        Tint = s.Tint,
+                        Plate = s.Plate,
+                        Stored = s.Stored,
+                        Kind = s.Kind
+                    };
                 }
-                Core.SaveFiles.WriteAtomic(_savePath, sb.ToString());
+                GarageSpotData spot = null;
+                if (_garageSpot != null) spot = new GarageSpotData { X = _garageSpot.X, Y = _garageSpot.Y, Z = _garageSpot.Z, Heading = _garageSpot.Heading };
+                Core.SaveFiles.WriteAtomic(_savePath, VehicleGarageSave.Format(data, spot));
+                _dirty = false;
+                _lastSaveMs = Environment.TickCount;
             }
             catch (Exception ex) { Logger.Debug("Garage save failed: {0}", ex.Message); }
+        }
+
+        private void MarkDirty()
+        {
+            _dirty = true;
         }
 
         private void LoadAll()
         {
             _slots.Clear();
+            _live.Clear();
+            _blips.Clear();
+            _garageSpot = null;
             if (string.IsNullOrEmpty(_savePath)) return;
-            string[] lines;
-            try
+            string text = null;
+            if (Core.SaveFiles.TryReadText(_savePath, out var main)
+                && Core.SaveFiles.IsSupportedVersion(main)) text = main;
+            else if (Core.SaveFiles.TryReadBackupText(_savePath, out var backup)
+                && Core.SaveFiles.IsSupportedVersion(backup)) text = backup;
+            if (text == null) return;
+            text = Core.SaveMigration.Migrate(text);
+            if (!VehicleGarageSave.TryParse(text, out var data, out var spot)) return;
+            foreach (var kv in data)
             {
-                if (!System.IO.File.Exists(_savePath)) return;
-                lines = System.IO.File.ReadAllLines(_savePath, Encoding.UTF8);
-            }
-            catch { return; }
-            string section = string.Empty;
-            var values = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var rawLine in lines)
-            {
-                var line = rawLine.Trim();
-                if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";")) continue;
-                if (line.StartsWith("[") && line.EndsWith("]")) { section = line.Substring(1, line.Length - 2).Trim(); continue; }
-                int eq = line.IndexOf('=');
-                if (eq <= 0) continue;
-                if (!values.TryGetValue(section, out var sec)) { sec = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); values[section] = sec; }
-                sec[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
-            }
-            for (int i = 0; i < MaxSlots; i++)
-            {
-                if (!values.TryGetValue("Vehicle." + i, out var sec)) continue;
-                if (!sec.TryGetValue("Model", out var modelRaw) || !uint.TryParse(modelRaw, out var hash) || hash == 0) continue;
-                if (!TryFloat(sec, "X", out var x) || !TryFloat(sec, "Y", out var y) || !TryFloat(sec, "Z", out var z)) continue;
-                TryFloat(sec, "Heading", out var heading);
-                TryFloat(sec, "Engine", out var engine);
-                TryFloat(sec, "Body", out var body);
-                sec.TryGetValue("Name", out var name);
-                _slots[i] = new GarageSlot
+                if (kv.Key < 0 || kv.Key >= MaxSlots) continue;
+                var d = kv.Value;
+                if (d == null) continue;
+                _slots[kv.Key] = new GarageSlot
                 {
-                    ModelHash = hash,
-                    ModelName = string.IsNullOrEmpty(name) ? hash.ToString() : name,
-                    X = x, Y = y, Z = z, Heading = heading,
-                    Engine = engine <= 0 ? 1000f : engine,
-                    Body = body <= 0 ? 1000f : body
+                    ModelHash = d.ModelHash,
+                    ModelName = string.IsNullOrEmpty(d.ModelName) ? d.ModelHash.ToString() : d.ModelName,
+                    X = d.X, Y = d.Y, Z = d.Z, Heading = d.Heading,
+                    Engine = d.Engine <= 0 ? 1000f : d.Engine,
+                    Body = d.Body <= 0 ? 1000f : d.Body,
+                    PrimaryColor = d.PrimaryColor,
+                    SecondaryColor = d.SecondaryColor,
+                    Tint = d.Tint,
+                    Plate = d.Plate ?? string.Empty,
+                    Stored = d.Stored,
+                    Kind = d.Kind
                 };
+            }
+            _garageSpot = spot;
+            SpawnGarageProp();
+            var world = SnapshotWorldVehicles();
+            Logger.Info("Garage load: {0} mission vehicle(s) in world snapshot.", world.Count);
+            if (world.Count == 0 && _slots.Count > 0)
+            {
+                Logger.Info("Garage load: empty snapshot with saved slots (fresh session or streaming); respawning.");
             }
             foreach (var kv in _slots)
             {
+                if (kv.Value == null || kv.Value.Stored) continue;
+                int handle = GaragePolicy.ChooseReattach(world, kv.Value.ModelHash, kv.Value.Plate, kv.Value.X, kv.Value.Y, kv.Value.Z);
+                if (handle >= 0)
+                {
+                    world.RemoveAll(c => c != null && c.Handle == handle);
+                    if (Reattach(kv.Key, kv.Value, handle)) continue;
+                }
                 Respawn(kv.Key, kv.Value);
             }
+            if (_dirty) SaveAll();
+        }
+
+        /// <summary>
+        /// Snapshots live mission vehicles once per load so every active
+        /// slot can re-attach to its real car instead of spawning a dupe.
+        /// </summary>
+        private List<GaragePolicy.GarageWorldVehicle> SnapshotWorldVehicles()
+        {
+            var list = new List<GaragePolicy.GarageWorldVehicle>();
+            try
+            {
+                Vehicle[] all = null;
+                try { all = GTA.World.GetAllVehicles(); } catch { return list; }
+                if (all == null) return list;
+                foreach (var v in all)
+                {
+                    try
+                    {
+                        if (v == null || !v.Exists() || v.IsDead) continue;
+                        bool mission = false;
+                        try { mission = Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, v); } catch { continue; }
+                        if (!mission) continue;
+                        uint model = 0;
+                        try { model = (uint)v.Model.Hash; } catch { continue; }
+                        if (model == 0) continue;
+                        string plate = string.Empty;
+                        try { plate = Function.Call<string>(Hash.GET_VEHICLE_NUMBER_PLATE_TEXT, v) ?? string.Empty; } catch { }
+                        var p = v.Position;
+                        list.Add(new GaragePolicy.GarageWorldVehicle
+                        {
+                            Handle = v.Handle,
+                            ModelHash = model,
+                            Plate = plate,
+                            X = p.X, Y = p.Y, Z = p.Z,
+                            IsMission = true,
+                            IsDead = false
+                        });
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception ex) { Logger.Debug("Garage world snapshot failed: {0}", ex.Message); }
+            return list;
+        }
+
+        /// <summary>
+        /// Re-attaches a slot to its live world vehicle (no spawn, no move,
+        /// safe with the player inside): snaps the slot to the real car.
+        /// </summary>
+        private bool Reattach(int index, GarageSlot slot, int handle)
+        {
+            try
+            {
+                var veh = Entity.FromHandle(handle) as Vehicle;
+                if (veh == null || !veh.Exists() || veh.IsDead) return false;
+                try
+                {
+                    var p = veh.Position;
+                    slot.X = p.X;
+                    slot.Y = p.Y;
+                    slot.Z = p.Z;
+                    try { slot.Heading = veh.Heading; } catch { }
+                    try { slot.Engine = veh.EngineHealth; } catch { }
+                    try { slot.Body = veh.BodyHealth; } catch { }
+                }
+                catch { }
+                TrackLive(index, veh);
+                MarkDirty();
+                Logger.Info("Garage slot {0} re-attached to live vehicle ({1}).", index, slot.ModelName);
+                return true;
+            }
+            catch (Exception ex) { Logger.Debug("Garage re-attach failed: {0}", ex.Message); return false; }
         }
 
         private void Respawn(int index, GarageSlot slot)
@@ -195,27 +545,263 @@ namespace Extinction.World
                 if (!model.IsValid) return;
                 model.Request(2000);
                 if (!model.IsLoaded) return;
-                var veh = GTA.World.CreateVehicle(model, new Vector3(slot.X, slot.Y, slot.Z), slot.Heading);
+                Vector3 spawn;
+                if (slot.Kind == GarageVehicleKind.Water)
+                {
+                    spawn = new Vector3(slot.X, slot.Y, slot.Z);
+                }
+                else
+                {
+                    var pos = Extinction.WorldGeometry.GroundClamp(slot.X, slot.Y, slot.Z);
+                    spawn = new Vector3(pos.X, pos.Y, pos.Z);
+                }
+                var veh = GTA.World.CreateVehicle(model, spawn, slot.Heading);
                 model.MarkAsNoLongerNeeded();
                 if (veh == null || !veh.Exists()) return;
                 veh.EngineHealth = slot.Engine;
                 veh.BodyHealth = slot.Body;
-                Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true);
+                ApplyLooks(veh, slot);
+                TrackLive(index, veh);
                 Logger.Info("Garage slot {0} respawned ({1}).", index, slot.ModelName);
             }
             catch (Exception ex) { Logger.Debug("Garage respawn failed: {0}", ex.Message); }
         }
 
-        private static bool TryFloat(Dictionary<string, string> sec, string key, out float value)
+        public void Tick()
         {
-            value = 0f;
-            return sec.TryGetValue(key, out var raw)
-                && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+            try
+            {
+                TickDestroyed();
+                TickPositions();
+                TickGarageProp();
+            }
+            catch (Exception ex) { Logger.Debug("Garage tick failed: {0}", ex.Message); }
         }
 
-        public void Tick() { }
+        private void TickDestroyed()
+        {
+            List<int> dead = null;
+            foreach (var kv in _slots)
+            {
+                try
+                {
+                    if (kv.Value == null || kv.Value.Stored) continue;
+                    if (!_live.TryGetValue(kv.Key, out var veh) || veh == null) continue;
+                    bool gone = false;
+                    bool mismatch = false;
+                    try
+                    {
+                        if (!veh.Exists() || veh.IsDead) gone = true;
+                        else
+                        {
+                            uint model = 0;
+                            try { model = (uint)veh.Model.Hash; } catch { }
+                            if (model == 0 || model != kv.Value.ModelHash) mismatch = true;
+                        }
+                    }
+                    catch { gone = true; }
+                    if (mismatch)
+                    {
+                        _live.Remove(kv.Key);
+                        DeleteSlotBlip(kv.Key);
+                        Logger.Info("Garage slot {0} untracked stale handle ({1}).", kv.Key, kv.Value.ModelName);
+                        continue;
+                    }
+                    if (gone)
+                    {
+                        if (dead == null) dead = new List<int>();
+                        dead.Add(kv.Key);
+                    }
+                }
+                catch { }
+            }
+            if (dead == null) return;
+            foreach (var index in dead)
+            {
+                try
+                {
+                    string name = _slots.TryGetValue(index, out var s) ? s.ModelName : "?";
+                    _slots.Remove(index);
+                    _live.Remove(index);
+                    DeleteSlotBlip(index);
+                    Logger.Info("Garage slot {0} destroyed, removed ({1}).", index, name);
+                    GTA.UI.Notification.Show("Veiculo destruido - removido!");
+                }
+                catch { }
+            }
+            if (dead.Count > 0) SaveAll();
+        }
 
-        public void Shutdown() { }
+        private void TickPositions()
+        {
+            bool moved = false;
+            foreach (var kv in _slots)
+            {
+                try
+                {
+                    if (kv.Value == null || kv.Value.Stored) continue;
+                    if (!TryGetLive(kv.Key, out var veh)) continue;
+                    var p = veh.Position;
+                    float dx = p.X - kv.Value.X;
+                    float dy = p.Y - kv.Value.Y;
+                    float dz = p.Z - kv.Value.Z;
+                    if (dx * dx + dy * dy + dz * dz < TrackMoveThreshold * TrackMoveThreshold) continue;
+                    kv.Value.X = p.X;
+                    kv.Value.Y = p.Y;
+                    kv.Value.Z = p.Z;
+                    try { kv.Value.Heading = veh.Heading; } catch { }
+                    try { kv.Value.Engine = veh.EngineHealth; } catch { }
+                    try { kv.Value.Body = veh.BodyHealth; } catch { }
+                    moved = true;
+                }
+                catch { }
+            }
+            if (moved) MarkDirty();
+            if (_dirty && Core.GameClock.ElapsedMs(Environment.TickCount, _lastSaveMs) >= TrackSaveIntervalMs)
+            {
+                SaveAll();
+            }
+        }
+
+        public void Shutdown()
+        {
+            try
+            {
+                foreach (var kv in _blips)
+                {
+                    try { kv.Value?.Delete(); } catch { }
+                }
+                _blips.Clear();
+                try { _garageBlip?.Delete(); } catch { }
+                _garageBlip = null;
+                if (_dirty) SaveAll();
+            }
+            catch { }
+        }
+
+        public bool HasGarage => _garageSpot != null;
+
+        /// <summary>Places (or moves) the garage meter at the player's position.</summary>
+        public bool PlaceGarage()
+        {
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists() || player.IsDead) return false;
+                var p = player.Position;
+                var pos = Extinction.WorldGeometry.GroundClamp(p.X, p.Y, p.Z);
+                _garageSpot = new GarageSpotData { X = pos.X, Y = pos.Y, Z = pos.Z, Heading = player.Heading };
+                SpawnGarageProp();
+                SaveAll();
+                Logger.Info("Garage placed at {0}.", _garageSpot);
+                return true;
+            }
+            catch (Exception ex) { Logger.Debug("Garage place failed: {0}", ex.Message); return false; }
+        }
+
+        private void SpawnGarageProp()
+        {
+            try { _garageBlip?.Delete(); } catch { }
+            _garageBlip = null;
+            try
+            {
+                if (_garageProp != null && _garageProp.Exists()) _garageProp.Delete();
+            }
+            catch { }
+            _garageProp = null;
+            if (_garageSpot == null) return;
+            try
+            {
+                var model = new Model(GaragePropModel);
+                if (!model.IsValid) return;
+                model.Request(2000);
+                if (!model.IsLoaded) return;
+                var prop = GTA.World.CreateProp(model, new Vector3(_garageSpot.X, _garageSpot.Y, _garageSpot.Z), false, false);
+                model.MarkAsNoLongerNeeded();
+                if (prop == null || !prop.Exists()) return;
+                try
+                {
+                    prop.Heading = _garageSpot.Heading;
+                    Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, prop, true, true);
+                    Function.Call(Hash.FREEZE_ENTITY_POSITION, prop, true);
+                }
+                catch { }
+                _garageProp = prop;
+                try
+                {
+                    Blip blip = null;
+                    try { blip = prop.AddBlip(); } catch { return; }
+                    if (blip == null) return;
+                    blip.Sprite = BlipSprite.Garage;
+                    blip.Color = BlipColor.Yellow;
+                    blip.Name = "Garagem";
+                    blip.IsShortRange = false;
+                    _garageBlip = blip;
+                }
+                catch { }
+            }
+            catch (Exception ex) { Logger.Debug("Garage prop failed: {0}", ex.Message); }
+        }
+
+        private void TickGarageProp()
+        {
+            try
+            {
+                if (_garageSpot == null) return;
+                bool ok = false;
+                try { ok = _garageProp != null && _garageProp.Exists(); } catch { }
+                if (!ok) SpawnGarageProp();
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// E interaction at the garage meter: with a vehicle stores it,
+        /// on foot returns false so the caller can open the F10 menu.
+        /// Returns true when the key press was consumed.
+        /// </summary>
+        public bool TryGarageInteract()
+        {
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists() || player.IsDead) return false;
+                if (_garageSpot == null || _garageProp == null || !_garageProp.Exists()) return false;
+                var gp = new Vector3(_garageSpot.X, _garageSpot.Y, _garageSpot.Z);
+                if (player.Position.DistanceTo(gp) > GarageInteractRadius) return false;
+                Vehicle veh = null;
+                try { veh = player.IsInVehicle() ? player.CurrentVehicle : NearestVehicle(player, 5f); } catch { }
+                if (veh == null || !veh.Exists())
+                {
+                    try
+                    {
+                        var menu = _context.Services.Resolve<Debug.SystemMenuHud>();
+                        if (menu == null) return false;
+                        menu.Toggle();
+                        return true;
+                    }
+                    catch { return false; }
+                }
+                int index = FindSlotByHandle(veh.Handle);
+                if (index < 0) index = FirstEmptySlot();
+                if (index < 0)
+                {
+                    GTA.UI.Notification.Show("Garagem cheia (10/10)!");
+                    return true;
+                }
+                if (!_slots.ContainsKey(index))
+                {
+                    if (!SaveSlot(index)) return false;
+                }
+                if (StoreSlot(index))
+                {
+                    GTA.UI.Notification.Show($"Veiculo guardado [{index}]!");
+                    return true;
+                }
+                return false;
+            }
+            catch (Exception ex) { Logger.Debug("Garage interact failed: {0}", ex.Message); return false; }
+        }
 
         private sealed class GarageSlot
         {
@@ -227,6 +813,12 @@ namespace Extinction.World
             public float Heading;
             public float Engine;
             public float Body;
+            public int PrimaryColor = -1;
+            public int SecondaryColor = -1;
+            public int Tint = -1;
+            public string Plate = string.Empty;
+            public bool Stored;
+            public GarageVehicleKind Kind = GarageVehicleKind.Land;
         }
     }
 }
