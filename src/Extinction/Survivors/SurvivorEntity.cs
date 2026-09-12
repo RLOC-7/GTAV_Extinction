@@ -18,12 +18,16 @@ namespace Extinction.Survivors
 
         public SurvivorStatus Status { get; private set; }
 
+        public int OriginalPedHandle { get; }
+
         public SurvivorEntity(Ped ped, SurvivorStatus status, SurvivorAIConfig aiConfig, Logger logger)
         {
             Ped = ped;
             Status = status;
             _aiConfig = aiConfig;
             _logger = logger;
+            try { OriginalPedHandle = ped != null && ped.Exists() ? ped.Handle : -1; }
+            catch { OriginalPedHandle = -1; }
         }
 
         public bool IsValid => Ped != null && Ped.Exists();
@@ -87,6 +91,10 @@ namespace Extinction.Survivors
 
                 case SurvivorState.Guard:
                     GoToGuardPoint();
+                    break;
+
+                case SurvivorState.Hold:
+                    StandStill();
                     break;
 
                 case SurvivorState.Combat:
@@ -173,6 +181,7 @@ namespace Extinction.Survivors
             try
             {
                 ClearTasks();
+                EquipWeapon();
                 Function.Call(Hash.TASK_COMBAT_PED, Ped, threat, 0, 16);
             }
             catch (Exception ex)
@@ -180,6 +189,22 @@ namespace Extinction.Survivors
                 _logger.Debug("Combat task failed for survivor {0}: {1}", Status.Id, ex.Message);
                 StandStill();
             }
+        }
+
+        private void EquipWeapon()
+        {
+            try
+            {
+                var name = Status.WeaponName;
+                if (string.IsNullOrEmpty(name)) return;
+                if (!System.Enum.TryParse<WeaponHash>(name, true, out var hash))
+                {
+                    if (!uint.TryParse(name, out var raw)) return;
+                    hash = (WeaponHash)raw;
+                }
+                Function.Call(Hash.SET_CURRENT_PED_WEAPON, Ped, (uint)hash, true);
+            }
+            catch (Exception ex) { _logger.Debug("Equip failed for survivor {0}: {1}", Status.Id, ex.Message); }
         }
 
         private void FleeFrom(Ped threat)

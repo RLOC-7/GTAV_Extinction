@@ -56,6 +56,42 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void HoldStaysPassiveUnderThreat()
+        {
+            var ai = new SurvivorAI(new SurvivorAIConfig());
+            var s = Survivor(SurvivorType.Civilian, SurvivorFaction.Friendly);
+            s.IsFollower = true;
+            s.HoldPosition = true;
+            s.State = SurvivorState.Hold;
+            ai.Update(s, Threat(20f), 100);
+            Assert.Equal(SurvivorState.Hold, s.State);
+        }
+
+        [Fact]
+        public void HoldFleesPointBlankThreat()
+        {
+            var ai = new SurvivorAI(new SurvivorAIConfig());
+            var s = Survivor(SurvivorType.Civilian, SurvivorFaction.Friendly);
+            s.IsFollower = true;
+            s.HoldPosition = true;
+            s.State = SurvivorState.Hold;
+            ai.Update(s, Threat(1f), 100);
+            Assert.Equal(SurvivorState.Flee, s.State);
+        }
+
+        [Fact]
+        public void OrderedGuardKeepsPostWithLeaderNear()
+        {
+            var ai = new SurvivorAI(new SurvivorAIConfig());
+            var s = Survivor(SurvivorType.Civilian, SurvivorFaction.Friendly);
+            s.IsFollower = true;
+            s.HoldPosition = true;
+            s.State = SurvivorState.Guard;
+            ai.Update(s, CalmLeader(), 100);
+            Assert.Equal(SurvivorState.Guard, s.State);
+        }
+
+        [Fact]
         public void FollowEngagesVisibleThreat()
         {
             var ai = new SurvivorAI(new SurvivorAIConfig());

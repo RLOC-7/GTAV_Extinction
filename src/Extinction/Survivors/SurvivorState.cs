@@ -7,6 +7,7 @@ namespace Extinction.Survivors
         Guard = 2,
         Combat = 3,
         Flee = 4,
-        Dead = 5
+        Dead = 5,
+        Hold = 6
     }
 }

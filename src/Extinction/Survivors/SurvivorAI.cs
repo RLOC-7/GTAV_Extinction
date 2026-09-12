@@ -47,6 +47,10 @@ namespace Extinction.Survivors
                     UpdateGuard(survivor, perception, nowMs);
                     break;
 
+                case SurvivorState.Hold:
+                    UpdateHold(survivor, perception, nowMs);
+                    break;
+
                 case SurvivorState.Combat:
                     UpdateCombat(survivor, perception, nowMs);
                     break;
@@ -139,9 +143,24 @@ namespace Extinction.Survivors
                 }
             }
 
-            if (survivor.IsFollower && perception != null && perception.HasLeader)
+            if (survivor.IsFollower && !survivor.HoldPosition && perception != null && perception.HasLeader)
             {
                 Enter(survivor, SurvivorState.Follow, nowMs);
+            }
+        }
+
+        private void UpdateHold(SurvivorStatus survivor, SurvivorPerception perception, long nowMs)
+        {
+            if (ShouldFlee(survivor, perception))
+            {
+                Enter(survivor, SurvivorState.Flee, nowMs);
+                return;
+            }
+
+            if (perception != null && perception.HasThreat && perception.CanSeeThreat
+                && perception.ThreatDistance <= _config.AttackRange * 3f)
+            {
+                Enter(survivor, SurvivorState.Flee, nowMs);
             }
         }
 
@@ -171,7 +190,8 @@ namespace Extinction.Survivors
         {
             if (perception == null || !perception.HasThreat || perception.ThreatDistance > _config.LoseThreatDistance)
             {
-                Enter(survivor, survivor.IsFollower ? SurvivorState.Follow : SurvivorState.Idle, nowMs);
+                Enter(survivor, survivor.HoldPosition ? SurvivorState.Hold
+                    : survivor.IsFollower ? SurvivorState.Follow : SurvivorState.Idle, nowMs);
             }
         }
 

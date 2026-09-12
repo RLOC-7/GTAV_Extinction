@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using Extinction.Core;
+using Extinction.UI;
 using Extinction.Zombies;
 using GTA;
 using GTA.Math;
@@ -26,6 +27,9 @@ namespace Extinction.Survivors
         private bool _enabled = true;
         private int _maxSurvivors = 4;
         private int _maxFollowers = 8;
+        private readonly List<string> _loadoutWeapons = new List<string>();
+        private int _loadoutAmmoMin = 60;
+        private int _loadoutAmmoMax = 180;
         private long _spawnIntervalMs = 15000;
         private float _spawnRingMin = 40f;
         private float _spawnRingMax = 80f;
@@ -69,6 +73,8 @@ namespace Extinction.Survivors
             _spawnIntervalMs = Math.Max(2000, cfg.GetInt("Survivors", "SpawnIntervalMs", 15000));
             _spawnRingMin = Math.Max(10f, (float)cfg.GetDouble("Survivors", "SpawnRingMin", 40.0));
             _spawnRingMax = Math.Max(_spawnRingMin + 1f, (float)cfg.GetDouble("Survivors", "SpawnRingMax", 80.0));
+            _orderRadius = Math.Max(10f, (float)cfg.GetDouble("Survivors", "OrderRadius", 50.0));
+            _vehicleBoardRadius = Math.Max(5f, (float)cfg.GetDouble("Survivors", "FollowerVehicleRadius", 15.0));
 
             _typeConfigs.Clear();
             foreach (SurvivorType type in Enum.GetValues(typeof(SurvivorType)))
@@ -89,6 +95,18 @@ namespace Extinction.Survivors
                 parsed.Weapon = cfg.GetString(section, "Weapon", parsed.Weapon) ?? string.Empty;
                 parsed.MaxHealth = Math.Max(50, cfg.GetInt(section, "MaxHealth", parsed.MaxHealth));
             }
+
+            _loadoutWeapons.Clear();
+            var loadoutRaw = cfg.GetString("HostileLoadout", "Weapons", "WEAPON_PISTOL,WEAPON_COMBATPISTOL,WEAPON_SMG,WEAPON_PUMPSHOTGUN,WEAPON_SAWNOFFSHOTGUN,WEAPON_ASSAULTRIFLE,WEAPON_CARBINERIFLE");
+            foreach (var part in (loadoutRaw ?? string.Empty).Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var name = part.Trim();
+                if (name.Length == 0 || !TryParseWeapon(name, out _)) continue;
+                _loadoutWeapons.Add(name.ToUpperInvariant());
+            }
+            if (_loadoutWeapons.Count == 0) _loadoutWeapons.Add("WEAPON_PISTOL");
+            _loadoutAmmoMin = Math.Max(1, cfg.GetInt("HostileLoadout", "AmmoMin", 60));
+            _loadoutAmmoMax = Math.Max(_loadoutAmmoMin, cfg.GetInt("HostileLoadout", "AmmoMax", 180));
 
             _zombieManager = _context.Services.Resolve<ZombieManager>();
 
@@ -130,13 +148,17 @@ namespace Extinction.Survivors
         private void LoadFollowers()
         {
             if (string.IsNullOrEmpty(_followersPath)) return;
-            string[] lines;
-            try
+            string text = null;
+            if (Core.SaveFiles.TryReadText(_followersPath, out var main)
+                && Core.SaveFiles.IsSupportedVersion(main)) text = main;
+            else if (Core.SaveFiles.TryReadBackupText(_followersPath, out var backup)
+                && Core.SaveFiles.IsSupportedVersion(backup))
             {
-                if (!System.IO.File.Exists(_followersPath)) return;
-                lines = System.IO.File.ReadAllLines(_followersPath, System.Text.Encoding.UTF8);
+                text = backup;
+                Logger.Warning("Followers save corrupt; loaded backup.");
             }
-            catch (Exception ex) { Logger.Debug("Followers load failed: {0}", ex.Message); return; }
+            if (text == null) return;
+            string[] lines = Core.SaveMigration.Migrate(text).Split(new[] { '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries);
 
             var sections = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
             string current = string.Empty;
@@ -207,11 +229,28 @@ namespace Extinction.Survivors
             return _pedHandles.Contains(handle);
         }
 
+        public void UnregisterPed(int handle)
+        {
+            if (!_pedHandles.Contains(handle)) return;
+            for (int i = _instances.Count - 1; i >= 0; i--)
+            {
+                try
+                {
+                    var entity = _instances[i].Entity;
+                    if (entity != null && entity.Ped != null && entity.Ped.Handle == handle)
+                    {
+                        _instances.RemoveAt(i);
+                    }
+                }
+                catch { }
+            }
+            _pedHandles.Remove(handle);
+        }
+
         public bool TryShop()
         {
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return false;
-            try { if (player.IsInVehicle()) return false; } catch { }
             var playerPos = ToWorld(player.Position);
 
             SurvivorInstance nearest = null;
@@ -254,28 +293,479 @@ namespace Extinction.Survivors
             var status = nearest.Entity.Status;
             if (status.IsFollower)
             {
-                status.IsFollower = false;
-                status.State = SurvivorState.Guard;
-                status.GuardPoint = status.Position;
-                Logger.Info("Survivor {0} dismissed.", status.Id);
-                Notification.Show("Dispensado");
-                SaveFollowers();
+                int handle = -1;
+                try { handle = nearest.Entity.Ped != null ? nearest.Entity.Ped.Handle : -1; } catch { }
+                if (handle >= 0) OpenOrders(handle);
+                return true;
+            }
+
+            if (status.State == SurvivorState.Combat)
+            {
+                Logger.Info("Survivor {0} cannot join mid-combat.", status.Id);
+                Notify.Show("Em combate! Espere acabar.");
                 return true;
             }
 
             if (!SurvivorPolicy.ShouldRecruit(FollowerCount, _maxFollowers, status.Faction, false, status.Type))
             {
                 Logger.Info("Survivor {0} cannot join (followers={1}).", status.Id, FollowerCount);
-                Notification.Show(FollowerCount >= _maxFollowers ? "Grupo cheio (8/8)" : "Ele se recusa");
+                Notify.Show(FollowerCount >= _maxFollowers ? "Grupo cheio (8/8)" : "Ele se recusa");
                 return true;
             }
 
             status.IsFollower = true;
+            status.HoldPosition = false;
             status.State = SurvivorState.Follow;
+            status.GuardPoint = status.Position;
+            status.TargetPedHandle = -1;
+            status.AttackRequested = false;
             Logger.Info("Survivor {0} recruited ({1}/{2}).", status.Id, FollowerCount, _maxFollowers);
-            Notification.Show($"Recrutado ({FollowerCount}/{_maxFollowers})");
+            Notify.Show($"Recrutado ({FollowerCount}/{_maxFollowers})");
+            try { Survival.PlayerAnims.TryPlay(player, _context.Configuration, "Wave"); } catch { }
             SaveFollowers();
             return true;
+        }
+
+        public enum FollowerOrder
+        {
+            Follow = 1,
+            Guard = 2,
+            Hold = 3,
+            Dismiss = 4
+        }
+
+        private int _pendingOrderHandle = -1;
+        private long _pendingOrderMs;
+        private float _orderRadius = 50f;
+        private float _vehicleBoardRadius = 15f;
+
+        public void OpenOrders(int pedHandle)
+        {
+            _pendingOrderHandle = pedHandle;
+            _pendingOrderMs = Environment.TickCount;
+            Notify.Show("Ordem: 1 Seguir | 2 Guardar | 3 Aguardar | 4 Dispensar");
+            Logger.Debug("Orders opened for {0}.", pedHandle);
+        }
+
+        public void OpenMassOrders()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return;
+            _pendingOrderHandle = -2;
+            _pendingOrderMs = Environment.TickCount;
+            Notify.Show("Ordem ao grupo: 1 Seguir | 2 Guardar | 3 Aguardar");
+            Logger.Debug("Mass orders opened.");
+        }
+
+        public bool ApplyPendingOrder(int option)
+        {
+            if (_pendingOrderHandle == -1) return false;
+            if (Environment.TickCount - _pendingOrderMs > 10000)
+            {
+                _pendingOrderHandle = -1;
+                return false;
+            }
+            if (option < 1 || option > 4) return false;
+            var order = (FollowerOrder)option;
+            int handle = _pendingOrderHandle;
+            _pendingOrderHandle = -1;
+            if (handle == -2)
+            {
+                if (order == FollowerOrder.Dismiss) return false;
+                return OrderNearby(order);
+            }
+            foreach (var instance in _instances)
+            {
+                try
+                {
+                    var entity = instance.Entity;
+                    if (entity == null || !entity.IsValid) continue;
+                    if (entity.Ped == null || entity.Ped.Handle != handle) continue;
+                    ApplyOrder(entity.Status, order);
+                    return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private bool OrderNearby(FollowerOrder order)
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists()) return false;
+            var playerPos = ToWorld(player.Position);
+            int count = 0;
+            foreach (var instance in _instances)
+            {
+                try
+                {
+                    var status = instance.Entity.Status;
+                    if (!status.IsFollower || !instance.Entity.IsValid) continue;
+                    if (status.Position.DistanceTo(playerPos) > _orderRadius) continue;
+                    ApplyOrder(status, order);
+                    count++;
+                }
+                catch { }
+            }
+            if (count > 0) Notify.Show($"Ordem: {order} ({count})");
+            return count > 0;
+        }
+
+        private void ApplyOrder(SurvivorStatus status, FollowerOrder order)
+        {
+            ApplyOrder(status, order, true);
+        }
+
+        private void ApplyOrder(SurvivorStatus status, FollowerOrder order, bool notify)
+        {
+            switch (order)
+            {
+                case FollowerOrder.Follow:
+                    status.IsFollower = true;
+                    status.HoldPosition = false;
+                    status.State = SurvivorState.Follow;
+                    Logger.Info("Survivor {0} ordered Follow.", status.Id);
+                    if (notify) Notify.Show("Seguir!");
+                    break;
+                case FollowerOrder.Guard:
+                    status.HoldPosition = true;
+                    status.State = SurvivorState.Guard;
+                    status.GuardPoint = status.Position;
+                    Logger.Info("Survivor {0} ordered Guard.", status.Id);
+                    if (notify) Notify.Show("Guardar aqui!");
+                    break;
+                case FollowerOrder.Hold:
+                    status.HoldPosition = true;
+                    status.State = SurvivorState.Hold;
+                    Logger.Info("Survivor {0} ordered Hold.", status.Id);
+                    if (notify) Notify.Show("Aguardar!");
+                    break;
+                default:
+                    Dismiss(status, notify);
+                    break;
+            }
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player != null) Survival.PlayerAnims.TryPlay(player, _context.Configuration, "Wave");
+            }
+            catch { }
+            SaveFollowers();
+        }
+
+        #region Party menu API (F10 Party submenu)
+
+        /// <summary>Follower count label for the Party submenu header.</summary>
+        public string PartySummary()
+        {
+            try { return $"{FollowerCount}/{_maxFollowers}"; }
+            catch { return "?"; }
+        }
+
+        /// <summary>Logs one line per survivor (id, type, hp%, dist, weapon, follower, state).</summary>
+        public void LogPartyStatus()
+        {
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                WorldPosition playerPos = default;
+                bool hasPlayerPos = false;
+                try
+                {
+                    if (player != null && player.Exists())
+                    {
+                        playerPos = ToWorld(player.Position);
+                        hasPlayerPos = true;
+                    }
+                }
+                catch { }
+                if (_instances.Count == 0) { Notify.Show("Sem sobreviventes!"); return; }
+                foreach (var instance in _instances)
+                {
+                    try
+                    {
+                        var entity = instance.Entity;
+                        if (entity == null) continue;
+                        var s = entity.Status;
+                        if (s == null) continue;
+                        float hpPct = s.MaxHealth > 0 ? (s.Health / s.MaxHealth * 100f) : 0f;
+                        string dist = hasPlayerPos ? $"{s.Position.DistanceTo(playerPos):F0}m" : "?";
+                        Logger.Info("Party: #{0} {1} hp={2:F0}% {3} arma={4} seguidor={5} estado={6}.",
+                            s.Id, s.Type, hpPct, dist,
+                            string.IsNullOrEmpty(s.WeaponName) ? "-" : s.WeaponName,
+                            s.IsFollower ? "sim" : "nao", s.State);
+                    }
+                    catch { }
+                }
+                Notify.Show($"Party: {FollowerCount} seguidor(es) (log)");
+            }
+            catch (Exception ex) { Logger.Debug("Party status failed: {0}", ex.Message); }
+        }
+
+        /// <summary>Orders the nearest follower (3.5m). Shows feedback via Notify.</summary>
+        public bool OrderNearest(FollowerOrder order)
+        {
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists() || player.IsDead) return false;
+                var follower = NearestFollower(player);
+                if (follower == null || follower.Entity == null) { Notify.Show("Sem seguidor perto!"); return false; }
+                var status = follower.Entity.Status;
+                if (status == null) return false;
+                ApplyOrder(status, order);
+                return true;
+            }
+            catch (Exception ex) { Logger.Debug("Party order failed: {0}", ex.Message); return false; }
+        }
+
+        /// <summary>Orders ALL followers regardless of distance, with a single summary Notify.</summary>
+        public bool OrderAll(FollowerOrder order)
+        {
+            try
+            {
+                int count = 0;
+                foreach (var instance in _instances)
+                {
+                    try
+                    {
+                        var entity = instance.Entity;
+                        if (entity == null || !entity.IsValid) continue;
+                        var status = entity.Status;
+                        if (status == null || !status.IsFollower) continue;
+                        ApplyOrder(status, order, false);
+                        count++;
+                    }
+                    catch { }
+                }
+                if (count > 0) Notify.Show($"Ordem: {order} ({count})!");
+                else Notify.Show("Sem seguidores!");
+                return count > 0;
+            }
+            catch (Exception ex) { Logger.Debug("Party mass order failed: {0}", ex.Message); return false; }
+        }
+
+        /// <summary>Restores the nearest follower's health to max (status + ped).</summary>
+        public bool HealNearestFollower()
+        {
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists() || player.IsDead) return false;
+                var follower = NearestFollower(player);
+                if (follower == null || follower.Entity == null) { Notify.Show("Sem seguidor perto!"); return false; }
+                var status = follower.Entity.Status;
+                if (status == null) return false;
+                status.Health = status.MaxHealth;
+                try
+                {
+                    var ped = follower.Entity.Ped;
+                    if (ped == null || !ped.Exists() || ped.IsDead) { Notify.Show("Ele morreu!"); return false; }
+                    ped.MaxHealth = (int)Math.Max(100, status.MaxHealth);
+                    ped.Health = ped.MaxHealth;
+                }
+                catch { }
+                Notify.Show("Seguidor curado!");
+                Logger.Info("Survivor {0} healed.", status.Id);
+                SaveFollowers();
+                return true;
+            }
+            catch (Exception ex) { Logger.Debug("Party heal failed: {0}", ex.Message); return false; }
+        }
+
+        /// <summary>Forces all followers to board the player's current vehicle.</summary>
+        public bool BoardFollowers()
+        {
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists() || player.IsDead) return false;
+                Vehicle veh = null;
+                try
+                {
+                    if (!player.IsInVehicle()) { Notify.Show("Entre num veiculo!"); return false; }
+                    veh = player.CurrentVehicle;
+                }
+                catch { return false; }
+                if (veh == null || !veh.Exists()) return false;
+                int count = 0;
+                foreach (var instance in _instances)
+                {
+                    try
+                    {
+                        var entity = instance.Entity;
+                        if (entity == null || !entity.IsValid) continue;
+                        var status = entity.Status;
+                        if (status == null || !status.IsFollower) continue;
+                        var ped = entity.Ped;
+                        if (ped == null || !ped.Exists() || ped.IsDead) continue;
+                        try
+                        {
+                            if (ped.IsInVehicle())
+                            {
+                                var cur = ped.CurrentVehicle;
+                                if (cur != null && cur.Exists() && cur.Handle == veh.Handle) continue;
+                            }
+                        }
+                        catch { continue; }
+                        status.LastDriveMs = Environment.TickCount;
+                        Function.Call(Hash.TASK_ENTER_VEHICLE, ped, veh, 5000, -2, 2f, 0, 0);
+                        count++;
+                    }
+                    catch { }
+                }
+                if (count > 0) Notify.Show($"Embarcando ({count})!");
+                else Notify.Show("Ninguem para embarcar!");
+                return count > 0;
+            }
+            catch (Exception ex) { Logger.Debug("Party board failed: {0}", ex.Message); return false; }
+        }
+
+        /// <summary>Forces all followers to exit their vehicles.</summary>
+        public bool ExitFollowers()
+        {
+            try
+            {
+                int count = 0;
+                foreach (var instance in _instances)
+                {
+                    try
+                    {
+                        var entity = instance.Entity;
+                        if (entity == null || !entity.IsValid) continue;
+                        var status = entity.Status;
+                        if (status == null || !status.IsFollower) continue;
+                        var ped = entity.Ped;
+                        if (ped == null || !ped.Exists() || ped.IsDead) continue;
+                        Vehicle veh = null;
+                        try
+                        {
+                            if (!ped.IsInVehicle()) continue;
+                            veh = ped.CurrentVehicle;
+                        }
+                        catch { continue; }
+                        if (veh == null || !veh.Exists()) continue;
+                        status.LastDriveMs = Environment.TickCount;
+                        Function.Call(Hash.TASK_LEAVE_VEHICLE, ped, veh, 0);
+                        count++;
+                    }
+                    catch { }
+                }
+                if (count > 0) Notify.Show($"Desembarcando ({count})!");
+                else Notify.Show("Ninguem em veiculo!");
+                return count > 0;
+            }
+            catch (Exception ex) { Logger.Debug("Party exit failed: {0}", ex.Message); return false; }
+        }
+
+        #endregion
+
+        public bool GiveWeaponToFollower()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            // H is also the game's headlight key: while driving it must only
+            // toggle headlights, never strip the driver's weapon mid-drive.
+            try { if (player.IsInVehicle()) return false; } catch { return false; }
+            uint current = 0;
+            try { current = Function.Call<uint>(Hash.GET_CURRENT_PED_WEAPON, player, true); } catch { return false; }
+            string name = null;
+            try { name = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), current)); } catch { }
+            if (string.IsNullOrEmpty(name) || name.Equals("WEAPON_UNARMED", StringComparison.OrdinalIgnoreCase))
+            {
+                Notify.Show("Sem arma na mao!");
+                return true;
+            }
+            var follower = NearestFollower(player);
+            if (follower == null || follower.Entity == null) return false;
+            int ammo = 0;
+            try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, current); } catch { }
+            try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, current); } catch { return false; }
+            try
+            {
+                var status = follower.Entity.Status;
+                if (status == null) return false;
+                status.WeaponName = name;
+                if (!ArmPed(follower.Entity.Ped, name, Math.Max(1, ammo))) return false;
+                Notify.Show("Arma entregue!");
+                Logger.Info("Survivor {0} received {1}.", status.Id, name);
+                return true;
+            }
+            catch (Exception ex) { Logger.Debug("Give weapon to follower failed: {0}", ex.Message); return false; }
+        }
+
+        public bool TakeWeaponFromFollower()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            // Same rationale as GiveWeaponToFollower: never juggle weapons
+            // while driving; J must be a no-op inside vehicles.
+            try { if (player.IsInVehicle()) return false; } catch { return false; }
+            var follower = NearestFollower(player);
+            if (follower == null || follower.Entity == null) return false;
+            var ped = follower.Entity.Ped;
+            uint current = 0;
+            try { current = Function.Call<uint>(Hash.GET_CURRENT_PED_WEAPON, ped, true); } catch { return false; }
+            string name = null;
+            try { name = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), current)); } catch { }
+            if (string.IsNullOrEmpty(name) || name.Equals("WEAPON_UNARMED", StringComparison.OrdinalIgnoreCase))
+            {
+                Notify.Show("Ele esta desarmado!");
+                return true;
+            }
+            int ammo = 0;
+            try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, ped, current); } catch { }
+            try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, ped, current); } catch { }
+            try
+            {
+                bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, current, false);
+                if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, current, Math.Max(1, ammo), false, false);
+                else if (ammo > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, current, ammo);
+            }
+            catch { }
+            try
+            {
+                var takeStatus = follower.Entity.Status;
+                if (takeStatus == null) return false;
+                takeStatus.WeaponName = string.Empty;
+                Notify.Show("Arma tomada!");
+                Logger.Info("Survivor {0} disarmed ({1}).", takeStatus.Id, name);
+                return true;
+            }
+            catch (Exception ex) { Logger.Debug("Take weapon from follower failed: {0}", ex.Message); return false; }
+        }
+
+        private SurvivorInstance NearestFollower(Ped player)
+        {
+            SurvivorInstance nearest = null;
+            float nearestDist = 3.5f;
+            try
+            {
+                var playerPos = ToWorld(player.Position);
+                foreach (var instance in _instances)
+                {
+                    if (!instance.Entity.Status.IsFollower || !instance.Entity.IsValid) continue;
+                    float d = playerPos.DistanceTo(instance.Entity.Status.Position);
+                    if (d < nearestDist) { nearestDist = d; nearest = instance; }
+                }
+            }
+            catch { }
+            return nearest;
+        }
+
+        private void Dismiss(SurvivorStatus status)
+        {
+            Dismiss(status, true);
+        }
+
+        private void Dismiss(SurvivorStatus status, bool notify)
+        {
+            status.IsFollower = false;
+            status.HoldPosition = false;
+            status.State = SurvivorState.Guard;
+            status.GuardPoint = status.Position;
+            Logger.Info("Survivor {0} dismissed.", status.Id);
+            if (notify) Notify.Show("Dispensado");
         }
 
         private void MaybeSpawnAmbient(Ped player, long nowMs)
@@ -292,7 +782,20 @@ namespace Extinction.Survivors
 
             var pos = RingPoint(ToWorld(player.Position), _spawnRingMin, _spawnRingMax);
             if (pos == null) return;
+            if (IsSafePosition(pos.Value)) return;
             Spawn(pos.Value, null, nowMs);
+        }
+
+        private bool IsSafePosition(Core.WorldPosition pos)
+        {
+            try
+            {
+                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
+                if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                return shelter != null && shelter.IsInTentSafezone(pos);
+            }
+            catch { return false; }
         }
 
         private double CurrentSurvivorChance()
@@ -312,7 +815,21 @@ namespace Extinction.Survivors
             return Spawn(pos, SurvivorType.Civilian, nowMs);
         }
 
-        private Ped Spawn(WorldPosition pos, SurvivorType? forceType, long nowMs, string modelOverride = null, float? healthOverride = null, bool asFollower = false)
+        public Ped SpawnAt(WorldPosition pos, SurvivorType type, bool guard, bool hostile = false, string weaponOverride = null)
+        {
+            long nowMs = Environment.TickCount;
+            var ped = Spawn(pos, type, nowMs, hostile: hostile, weaponOverride: weaponOverride);
+            if (ped == null || _instances.Count == 0) return ped;
+            if (guard)
+            {
+                var status = _instances[_instances.Count - 1].Entity.Status;
+                status.State = SurvivorState.Guard;
+                status.GuardPoint = pos;
+            }
+            return ped;
+        }
+
+        private Ped Spawn(WorldPosition pos, SurvivorType? forceType, long nowMs, string modelOverride = null, float? healthOverride = null, bool asFollower = false, bool hostile = false, string weaponOverride = null)
         {
             var type = forceType ?? PickType();
             var config = _typeConfigs[type];
@@ -327,6 +844,11 @@ namespace Extinction.Survivors
                 var model = new Model(modelName);
                 if (!model.IsValid) return null;
                 model.Request(2000);
+                long start = Environment.TickCount;
+                while (!model.IsLoaded && Environment.TickCount - start < 2000)
+                {
+                    GTA.Script.Yield();
+                }
                 if (!model.IsLoaded) return null;
                 ped = GTA.World.CreatePed(model, new Vector3(pos.X, pos.Y, pos.Z), _random.Next(360));
                 model.MarkAsNoLongerNeeded();
@@ -334,7 +856,7 @@ namespace Extinction.Survivors
             }
             catch (Exception ex) { Logger.Debug("Survivor spawn failed: {0}", ex.Message); return null; }
 
-            var status = new SurvivorStatus(_nextId++, type, config.Faction, pos, nowMs)
+            var status = new SurvivorStatus(_nextId++, type, hostile ? SurvivorFaction.Hostile : config.Faction, pos, nowMs)
             {
                 MaxHealth = config.MaxHealth,
                 Health = healthOverride.HasValue ? Math.Min(config.MaxHealth, Math.Max(1f, healthOverride.Value)) : config.MaxHealth,
@@ -348,18 +870,58 @@ namespace Extinction.Survivors
 
             try
             {
-                var group = config.Faction == SurvivorFaction.Hostile && _banditGroup != null ? _banditGroup : _survivorGroup;
+                var group = status.Faction == SurvivorFaction.Hostile && _banditGroup != null ? _banditGroup : _survivorGroup;
                 if (group != null) ped.RelationshipGroup = group;
                 if (type == SurvivorType.Trader) Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true);
-                if (!string.IsNullOrEmpty(config.Weapon) && TryParseWeapon(config.Weapon, out var hash))
-                {
-                    Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)hash, 120, false, true);
-                }
             }
-            catch (Exception ex) { Logger.Debug("Survivor setup failed: {0}", ex.Message); }
+            catch (Exception ex) { Logger.Debug("Survivor group failed: {0}", ex.Message); }
+            if (status.Faction == SurvivorFaction.Hostile)
+            {
+                status.WeaponName = !string.IsNullOrEmpty(weaponOverride) ? weaponOverride : PickLoadoutWeapon();
+                ArmPed(ped, status.WeaponName, _random.Next(_loadoutAmmoMin, _loadoutAmmoMax + 1));
+                try { Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 5, true); } catch { }
+            }
+            else
+            {
+                status.WeaponName = config.Weapon ?? string.Empty;
+                ArmPed(ped, config.Weapon, 120);
+            }
 
             Logger.Info("Survivor {0} spawned ({1}/{2}).", status.Id, type, config.Faction);
             return ped;
+        }
+
+        public bool ArmPed(Ped ped, string weaponName, int ammo)
+        {
+            try
+            {
+                if (ped == null || !ped.Exists()) return false;
+                if (string.IsNullOrEmpty(weaponName) || !TryParseWeapon(weaponName, out var hash)) return false;
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    try
+                    {
+                        Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)hash, Math.Max(1, ammo), false, false);
+                        Function.Call(Hash.SET_CURRENT_PED_WEAPON, ped, (uint)hash, true);
+                        if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, ped, (uint)hash, false)) return true;
+                    }
+                    catch (Exception ex) { Logger.Debug("Survivor weapon attempt failed: {0}", ex.Message); }
+                }
+                Logger.Warning("Survivor kept unarmed ({0}).", weaponName);
+                return false;
+            }
+            catch (Exception ex) { Logger.Debug("Survivor weapon failed: {0}", ex.Message); return false; }
+        }
+
+        public string PickLoadoutWeapon()
+        {
+            if (_loadoutWeapons.Count == 0) return "WEAPON_PISTOL";
+            return _loadoutWeapons[_random.Next(_loadoutWeapons.Count)];
+        }
+
+        public bool ArmPedRandom(Ped ped)
+        {
+            return ArmPed(ped, PickLoadoutWeapon(), _random.Next(_loadoutAmmoMin, _loadoutAmmoMax + 1));
         }
 
         private SurvivorType PickType()
@@ -403,11 +965,106 @@ namespace Extinction.Survivors
                     continue;
                 }
 
+                if (status.IsFollower && HandleFollowerVehicle(instance, player, playerPos, nowMs)) continue;
                 var perception = BuildPerception(instance, player, playerPos);
                 Ped threat = ResolvePed(status.TargetPedHandle);
+                TryHostileDrive(instance, player, playerPos, nowMs);
                 _ai.Update(status, perception, nowMs);
                 entity.ApplyState(_ai, player, threat, nowMs);
             }
+        }
+
+        private bool HandleFollowerVehicle(SurvivorInstance instance, Ped player, WorldPosition playerPos, long nowMs)
+        {
+            try
+            {
+                var status = instance.Entity.Status;
+                var ped = instance.Entity.Ped;
+                if (ped == null || !ped.Exists() || ped.IsDead) return false;
+                bool playerInVeh = false;
+                Vehicle playerVeh = null;
+                float speed = 0f;
+                try
+                {
+                    playerInVeh = player.IsInVehicle();
+                    if (playerInVeh)
+                    {
+                        playerVeh = player.CurrentVehicle;
+                        if (playerVeh != null && playerVeh.Exists()) speed = playerVeh.Speed;
+                    }
+                }
+                catch { return false; }
+                bool folInVeh = false;
+                try { folInVeh = ped.IsInVehicle(); } catch { }
+                if (playerInVeh)
+                {
+                    if (folInVeh || playerVeh == null || !playerVeh.Exists()) return false;
+                    float dist = status.Position.DistanceTo(playerPos);
+                    if (!FollowerVehiclePolicy.ShouldBoard(true, speed, dist, _vehicleBoardRadius, 5f)) return false;
+                    if (nowMs - status.LastDriveMs < 3000) return false;
+                    status.LastDriveMs = nowMs;
+                    try { Function.Call(Hash.TASK_ENTER_VEHICLE, ped, playerVeh, 5000, -2, 2f, 0, 0); } catch { return false; }
+                    return true;
+                }
+                if (!folInVeh) return false;
+                if (!FollowerVehiclePolicy.ShouldExit(playerInVeh)) return false;
+                if (nowMs - status.LastDriveMs < 3000) return false;
+                status.LastDriveMs = nowMs;
+                try
+                {
+                    var veh = ped.CurrentVehicle;
+                    if (veh != null && veh.Exists()) Function.Call(Hash.TASK_LEAVE_VEHICLE, ped, veh, 0);
+                }
+                catch { }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private void TryHostileDrive(SurvivorInstance instance, Ped player, WorldPosition playerPos, long nowMs)
+        {
+            try
+            {
+                var status = instance.Entity.Status;
+                if (status.Faction != SurvivorFaction.Hostile || status.IsFollower) return;
+                if (nowMs - status.LastDriveMs < 3000) return;
+                var ped = instance.Entity.Ped;
+                if (ped == null || !ped.Exists() || ped.IsDead) return;
+                Vehicle veh = null;
+                try { veh = ped.CurrentVehicle; } catch { }
+                if (veh == null || !veh.Exists()) return;
+                try { if (veh.Driver == null || veh.Driver.Handle != ped.Handle) return; } catch { return; }
+                if (player == null || !player.Exists() || player.IsDead) return;
+                if (status.Position.DistanceTo(playerPos) > 150f) return;
+                status.LastDriveMs = nowMs;
+                var p = player.Position;
+                try { ped.Task.DriveTo(veh, p, 25f, 75f); } catch { }
+                BoardSquad(veh, status.Position);
+            }
+            catch { }
+        }
+
+        private void BoardSquad(Vehicle veh, WorldPosition driverPos)
+        {
+            int boarded = 0;
+            foreach (var instance in _instances)
+            {
+                if (boarded >= 3) break;
+                try
+                {
+                    var status = instance.Entity.Status;
+                    if (status.Faction != SurvivorFaction.Hostile || status.IsFollower) continue;
+                    if (status.State == SurvivorState.Dead) continue;
+                    var ped = instance.Entity.Ped;
+                    if (ped == null || !ped.Exists() || ped.IsDead) continue;
+                    try { if (ped.IsInVehicle()) continue; } catch { continue; }
+                    if (status.Position.DistanceTo(driverPos) > 12f) continue;
+                    Function.Call(Hash.TASK_ENTER_VEHICLE, ped, veh, 4000, -2, 2f, 0, 0);
+                    boarded++;
+                }
+                catch { }
+            }
+            if (boarded > 0) Logger.Debug("Hostile squad boarded ({0}).", boarded);
         }
 
         private SurvivorPerception BuildPerception(SurvivorInstance instance, Ped player, WorldPosition playerPos)
@@ -482,7 +1139,12 @@ namespace Extinction.Survivors
         private void RemoveAt(int index)
         {
             var entity = _instances[index].Entity;
-            try { if (entity.Status != null && entity.Ped != null) _pedHandles.Remove(entity.Ped.Handle); } catch { }
+            try
+            {
+                if (entity.Ped != null) _pedHandles.Remove(entity.Ped.Handle);
+                if (entity.OriginalPedHandle >= 0) _pedHandles.Remove(entity.OriginalPedHandle);
+            }
+            catch { }
             _instances.RemoveAt(index);
         }
 
@@ -572,7 +1234,7 @@ namespace Extinction.Survivors
 
         private static bool TryParseWeapon(string name, out WeaponHash hash)
         {
-            if (Enum.TryParse<WeaponHash>(name, true, out hash)) return true;
+            if (Enum.TryParse<WeaponHash>(Core.WeaponNames.Normalize(name), true, out hash)) return true;
             if (uint.TryParse(name, out var raw)) { hash = (WeaponHash)raw; return true; }
             hash = default;
             return false;

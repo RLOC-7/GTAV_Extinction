@@ -20,6 +20,8 @@ namespace Extinction.Survivors
 
         public bool IsFollower { get; set; }
 
+        public bool HoldPosition { get; set; }
+
         public bool AttackRequested { get; set; }
 
         public WorldPosition GuardPoint { get; set; }
@@ -30,9 +32,13 @@ namespace Extinction.Survivors
 
         public string ModelName { get; set; } = string.Empty;
 
+        public string WeaponName { get; set; } = string.Empty;
+
         public long SpawnTimeMs { get; }
 
         public long LastUpdateMs { get; set; }
+
+        public long LastDriveMs { get; set; }
 
         public long DeathTimeMs { get; set; }
 
