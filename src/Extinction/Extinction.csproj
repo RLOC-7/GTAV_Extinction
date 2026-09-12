@@ -10,14 +10,19 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>bin\$(Configuration)\</OutputPath>
-    <Version>0.8.7</Version>
-    <AssemblyVersion>0.8.7.0</AssemblyVersion>
-    <FileVersion>0.8.7.0</FileVersion>
-    <InformationalVersion>0.8.7</InformationalVersion>
+    <Version>0.12.4</Version>
+    <AssemblyVersion>0.12.4.0</AssemblyVersion>
+    <FileVersion>0.12.4.0</FileVersion>
+    <InformationalVersion>0.12.4</InformationalVersion>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <LemonUIVersion>2.2.0</LemonUIVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="ScriptHookVDotNet3" Version="3.6.0" />
+    <PackageReference Include="LemonUI.SHVDN3" Version="$(LemonUIVersion)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -41,6 +46,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>assets\hud\ATTRIBUTION.txt</TargetPath>
     </Content>
+    <Content Include="..\..\assets\hud\items\*.png">
+      <Link>assets\hud\items\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>assets\hud\items\%(Filename)%(Extension)</TargetPath>
+    </Content>
     <Content Include="..\..\assets\ranks\*.png">
       <Link>assets\ranks\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -53,14 +63,19 @@
       <ExtinctionOutput Include="$(OutputPath)Extinction.dll" />
       <HudAssets Include="$(OutputPath)assets\hud\*.png" />
       <HudAttribution Include="$(OutputPath)assets\hud\ATTRIBUTION.txt" />
+      <ItemAssets Include="$(OutputPath)assets\hud\items\*.png" />
       <RankAssets Include="$(OutputPath)assets\ranks\*.png" />
+      <LemonUIDll Include="$(NuGetPackageRoot)lemonui.shvdn3\$(LemonUIVersion)\lib\net48\LemonUI.SHVDN3.dll" />
     </ItemGroup>
+    <Copy SourceFiles="@(LemonUIDll)" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="$(OutputPath)Extinction.dll" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
     <MakeDir Directories="$(GTAVScriptsDir)\config" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="$(OutputPath)config\extinction.ini" DestinationFolder="$(GTAVScriptsDir)\config" Condition="Exists('$(OutputPath)config\extinction.ini')" />
     <MakeDir Directories="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="@(HudAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="@(HudAttribution)" DestinationFolder="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
+    <MakeDir Directories="$(GTAVScriptsDir)\assets\hud\items" Condition="Exists('$(GTAVScriptsDir)')" />
+    <Copy SourceFiles="@(ItemAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\hud\items" Condition="Exists('$(GTAVScriptsDir)')" />
     <MakeDir Directories="$(GTAVScriptsDir)\assets\ranks" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="@(RankAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\ranks" Condition="Exists('$(GTAVScriptsDir)')" />
   </Target>

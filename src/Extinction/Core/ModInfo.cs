@@ -12,7 +12,7 @@ namespace Extinction.Core
         public const string Name = "GTA V: Extinction";
 
         /// <summary>Semantic version of the mod.</summary>
-        public const string Version = "0.8.2";
+        public const string Version = "0.12.4";
 
         /// <summary>Author / maintainer.</summary>
         public const string Author = "Extinction Team";
