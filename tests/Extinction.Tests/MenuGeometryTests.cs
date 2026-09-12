@@ -51,11 +51,42 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void PanelTopLeftDocksCorrectly()
+        {
+            var panel = MenuGeometry.PanelTopLeft(800f, 480f, 1f);
+
+            Assert.Equal(20f, panel.X);
+            Assert.Equal(120f, panel.Y);
+            Assert.Equal(800f, panel.Width);
+            Assert.Equal(480f, panel.Height);
+        }
+
+        [Fact]
+        public void PanelTopLeftScalesMargins()
+        {
+            var panel = MenuGeometry.PanelTopLeft(800f, 480f, 2f);
+
+            Assert.Equal(40f, panel.X);
+            Assert.Equal(240f, panel.Y);
+            Assert.Equal(1600f, panel.Width);
+            Assert.Equal(960f, panel.Height);
+        }
+
+        [Fact]
         public void GridCellsRejectDegenerateInput()
         {
             Assert.Empty(MenuGeometry.GridCells(0f, 0f, 0, 3, 136f, 15f));
             Assert.Empty(MenuGeometry.GridCells(0f, 0f, 5, 0, 136f, 15f));
             Assert.Empty(MenuGeometry.GridCells(0f, 0f, 5, 3, 0f, 15f));
+        }
+
+        [Fact]
+        public void FitRowsCountsWholeLines()
+        {
+            Assert.Equal(10, MenuGeometry.FitRows(240f, 24f));
+            Assert.Equal(0, MenuGeometry.FitRows(20f, 24f));
+            Assert.Equal(0, MenuGeometry.FitRows(0f, 24f));
+            Assert.Equal(0, MenuGeometry.FitRows(240f, 0f));
         }
     }
 }

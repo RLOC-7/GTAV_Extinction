@@ -23,6 +23,12 @@ namespace Extinction.UI
             return new RectangleF((CanvasWidth - w) / 2f, (CanvasHeight - h) / 2f, w, h);
         }
 
+        /// <summary>Panel docked to the top-left corner (M-menu style).</summary>
+        public static RectangleF PanelTopLeft(float width, float height, float scale)
+        {
+            return new RectangleF(20f * scale, 120f * scale, width * scale, height * scale);
+        }
+
         /// <summary>
         /// Slot cells for a grid, row-major. Returns one rectangle per cell
         /// (cols * rows), each <paramref name="slot"/> big with
@@ -54,6 +60,19 @@ namespace Extinction.UI
             }
 
             return cells;
+        }
+
+        /// <summary>
+        /// How many text rows fit in the available height. Never negative.
+        /// </summary>
+        public static int FitRows(float availH, float lineH)
+        {
+            if (availH <= 0 || lineH <= 0)
+            {
+                return 0;
+            }
+
+            return Math.Max(0, (int)(availH / lineH));
         }
 
         /// <summary>

@@ -58,6 +58,23 @@ namespace Extinction.UI
             }
         }
 
+        /// <summary>
+        /// Full-width highlight bar behind a selected list row (M-menu style).
+        /// </summary>
+        public static void DrawRowHighlight(MenuTheme theme, float x, float y, float width, float height)
+        {
+            if (theme == null)
+            {
+                return;
+            }
+
+            try
+            {
+                new ContainerElement(new PointF(x, y), new SizeF(width, height), Color.FromArgb(70, theme.Accent)).Draw();
+            }
+            catch { }
+        }
+
         private static void DrawText(string text, float x, float y, float textScale, Color color, Alignment alignment)
         {
             try
