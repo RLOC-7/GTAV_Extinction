@@ -5,13 +5,118 @@ All notable changes to GTA V: Extinction will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.12.4] - 2026-09-11
 
 ### Added
 
-- **Menu admin (F9).** UI com abas Zumbis/Eventos/Player/Itens (dar itens p/ teste)/Mundo; debug e overlay ligam pelo menu; hotkeys F6/F7/F10/F11/F12 removidos (`MenuKey` configurável); aba Eventos com status ao vivo e force com bypass de Safe.
-- **Densidade, IA e noise.** Carros abandonados por categoria (`[Abandoned.*]`, 1x cada) + reparo `Shift+E` em 3 etapas (`RepairKit`); agarrão do Brute (50% dano + sem sprint 3s + fadiga); matilha (chamado atrai próximos), faro (rastro de sangue 60s); noise por calibre (pistola 60 → explosão 200) e movimento contínuo (sprint 40/corrida 25/andar 10); `GrabChance`/`PackCallRadius` no ini.
-- **Despawn estável + vida distante.** Morto só sai após 60s fora de vista (saque pausa, teto 5min); vivo visto há <10s nunca sofre cull; ex-horda isento 60s; perda silenciosa respawna; tráfego distante 200-400m (sem aviões); spawn com 50% de modelos ambientes.
+- **Evento Saqueadores de base.** Esquadrão Merryweather (4, MK2) no INSURGENT parte do Camp Altruist e invade a base; base persistente com 8 de guarnição + caixas militar/médica com restock; `event raiders`; chaves `Raiders*`.
+- **Evento Comercios Abandonados.** 40 lojas (mercados, adegas, Ammu-Nation, roupas, barbeiros) com portas trancadas (gazua com 50%), loot por tipo, blip a 100m e zumbis por perto; item `LOCKPICK` (craft básico + loot); seções `[Shop.*]`.
+
+### Fixed
+
+- **Blackout no menu F10 sincronizado e com faróis/sirenes sem crash.** `BlackoutPolicy.ToNativeState(true)` passa `false` para `SET_ARTIFICIAL_LIGHTS_STATE` (desliga a iluminação da cidade ao marcar a opção em F10) e `ToVehicleExemptState(true)` passa `false` para `SET_ARTIFICIAL_LIGHTS_STATE_AFFECTS_VEHICLES` (`0xE2B187C0939B3D32`), declarando que veículos são isentos do blackout e prevenindo o crash de conflito gráfico ao ligar faróis ou sirenes.
+- **Airdrop com patrulha defensiva, caixa visível, fumaça vermelha, flare e queda em terreno acessível.** `SurvivorManager.Spawn`, `SpawnCrate`, `SpawnChute`, `SpawnPed` e `SpawnVehicle` aguardam o carregamento de modelo com yield loop, garantindo que guardas militares e hostis apareçam para defender a caixa; `WorldGeometry.TryGetOutdoorGround` valida raio para proibir quedas em telhados ou interiores inacessíveis; `SET_ENTITY_LOD_DIST(1000)` e alinhamento no solo com congelamento garantem a visibilidade da caixa a longa distância.
+- **Trens parados.** `SET_RANDOM_TRAINS(false)` + `DELETE_ALL_TRAINS` no lugar do `SET_TRAIN_SPEED(0)` por tick (que brigava com a IA: solavancos + buzina constante); restaura no shutdown.
+- **Sem pop à vista.** Limpezas (trânsito, sobras da infecção, despawn distante) pulam entidades visíveis; deleção só fora da tela.
+- **Sem socorro.** Dispatch de emergência (polícia/bombeiro/ambulância) bloqueado: mortes não atraem mais sirenes; restaura no shutdown.
+- **Baú guarda armas de verdade.** `TryParseWeaponHash` ignorava o prefixo `WEAPON_` (todo depósito/devolução falhava silencioso); botão Arma redundante removido do painel; ícones por arma (`assets/weapons/`).
+
+## [0.12.3] - 2026-09-11
+
+### Fixed
+
+- **Bau: setas alcançam as 2 colunas e foco não pula.** `←/→` anda na fileira e cruza de lado na borda (mesma fileira); guardar/retirar mantém foco e cursor visível (página segue o cursor).
+
+## [0.12.2] - 2026-09-11
+
+### Changed
+
+- **Bau em grade igual ao inventario.** Cada lado virou mini-grade 2x3 com icones (nome + xN), paginação automática ao descer/subir mantendo a coluna (reusa `GridNav.MoveVertical`); `PgUp/PgDn` removidos do bau (bancada mantém). Foco, quantidades e transferência intactos; scroll manual antigo (`ChestScroll`, painel de altura variável) removido.
+
+## [0.12.1] - 2026-09-11
+
+### Fixed
+
+- **Bau sem quebrar na tela.** Painel com altura fixa (`MenuGeometry.FitRows`), janela de scroll por coluna que segue o cursor (`ChestScroll` puro), `PgUp/PgDn` pagina, nomes truncados em 22 chars e `+N` quando há mais abaixo. Lógica de depósito/saque intacta.
+
+## [0.12.0] - 2026-09-11
+
+### Added
+
+- **Menu da barraca em grade 3x2.** Principal com icones (sono, bau, bancada, upgrade, tenda, arma — 3 novos CC BY) + detalhe contextual (cura/save, cap do bau, receitas, custo have/need do upgrade, etc.) e subtitulo `Nv X/4 | Bau Y/cap`. `Select()` intacto.
+
+## [0.11.2] - 2026-09-11
+
+### Added
+
+- **Icones nas skills e conquistas.** 18 PNGs game-icons.net (CC BY 3.0) em `assets/hud/items/`; celulas das grades Skills 3x2 e Achievements 6x2 mostram o icone no topo (`SkillLabels.IconFile`, `AchievementDef.Icon`, distintos e testados).
+
+## [0.11.1] - 2026-09-11
+
+### Fixed
+
+- **Icones dentro do slot.** `ItemIconCache` agora posiciona + `Draw()` sem args (o `Draw(size)` deslocava para baixo-direita). Vale para mochila, craft e bancada.
+- **Auto-pagina ao descer.** Sair da última fileira vira a página caindo na mesma coluna (e subir volta); trava nas extremidades. Regra pura `GridNav.MoveVertical` + `InventoryView.SetPage` testadas.
+
+## [0.11.0] - 2026-09-11
+
+### Added
+
+- **Icones dos itens no inventario.** 61 PNGs game-icons.net (CC BY 3.0) em `assets/hud/items/`; celulas da mochila, craft e bancada mostram o icone no topo com nome + `xN` na base (texto como fallback). Cache `ItemIconCache` (1 load por arquivo) e regra pura `ItemIcons.Resolve` testada.
+
+## [0.10.3] - 2026-09-11
+
+### Added
+
+- **Persistência com integridade (Phase 9).** Toda escrita preserva `.bak` rotativo; load com fallback principal → backup + aviso → padrões; versão futura recusada com segurança; `SaveMigration` normaliza saves legados sem `SaveVersion=`.
+- **Arsenal no save.** Seção `[Arsenal]` (`ARMA=munição`) em `extinction_save.ini`: snapshot a cada 30s/shutdown, restore no primeiro tick; parse valida `WEAPON_*`.
+- **Phase 10 Polish.** `[Loop]` do ini passa a valer; HUDs com caches; `SensingRange` 120→90m; sons vanilla (`[Audio]`, navegação, compra, craft, loot, level-up, morte); anims best-effort do player (`[Anims]`) + clips por tipo; economia rebalanceada (ouro, preços, loot mín 1, teto do diretor, dificuldade 0.06/0.6).
+- **GPS = Mapa + coordenadas.** Item `GPS` libera o radar como o `Mapa` e mostra `X Y Z | Zona [Threat] H` sobre o minimapa; barras vanilla do minimapa ocultas via scaleform (`[Hud] HideVanillaBars`).
+- **Safe estéril configurável.** `[SafeArea] TentRadius` (padrão 100m): sem spawn/conversão dentro, supressão mantida, zumbi atual continua caçando.
+- **Menus no veículo + exclusivos.** F10/mochila/mercador/abrigo abrem no carro; abrir um fecha os outros; radar só com Mapa/GPS.
+- **Drop e heli refeitos.** Titan flyby com som, física de queda + fumaça ptfx, guardas hostis armados, loot único, flare no chão, caixa `ch_prop` + X de morte no heli, loadout hostil aleatório, `prop_mil_crate_01` militar, blips progressivos, zona hostil e timer.
+- **Saque justo.** Fonte esgota por uso (sem farm de `E`), teto não consome, cooldowns à prova de wrap, spots com nome único, rescue paga perto, mercador paginado.
+- **Zumbis revisados (4 fases).** Teto em todo caminho, só vivos no cap, despawn com visibilidade real, LOS no peito, alvo validado, feed com timeout, tackle com dano e mordida, `TargetSelector`/`SpawnPipeline` extraídos, clips e garra vanilla.
+- **Mundo vivo.** Caça (`[HuntSpot.*]`, esfola com faca), prateleiras esgotáveis, sono com tempo/risco, reparo ritual, perfil apocalipse, blacklist `[NoSpawn.*]`, baú de armas, tuner persistido.
+- **Seguidores táticos.** Ordens (`E` + 1-4, `G` em massa), `Hold`, dar/tomar arma pelo menu Party (F10), entram/saem do veículo, recrutamento fora de combate, esquadrão motorizado hostil.
+- **Craft e comida.** Garrafa d'água, bandagem que cura, armas craftáveis (Faca/Molotov/Lanterna), `WeaponNames` centralizado (fix do parse `WEAPON_` que zerava loot/loja/craft de armas).
+- **Respawn e toasts.** Revive instantâneo sem hospital, reload sem queda (skip <2m), avisos no canto superior esquerdo (`[Notify]`).
+
+## [Unreleased]
+
+## [0.10.2] - 2026-09-11
+
+### Changed
+
+- **F10 com banner Extinction.** Cabeçalho do menu passa de `SISTEMA` para `Extinction`.
+
+## [0.10.1] - 2026-09-11
+
+### Fixed
+
+- **Blackout invertido no F10.** Handlers alternavam o estado em vez de seguir o checkbox; agora aplicam o valor do próprio checkbox (idempotente) e sincronizam no init.
+
+### Added
+
+- **Save das configs do F10.** Infecção global e blackout persistem em `extinction_system.ini` (`[System]`, salvo a cada toggle); no load o sidecar sobrescreve o default. Regra pura `SystemMenuSave` testada.
+
+## [0.9.4] - 2026-09-09
+
+### Changed
+
+- **M fiel só em F9, F10 e Tenda.** Mochila (4 abas), trader, baú e bancada voltam ao painel centralizado neon; F9, F10 e o menu principal do abrigo mantêm o top-left. Filete, seleção em barra e dicas iguais em todos.
+
+## [0.9.3] - 2026-09-09
+
+### Changed
+
+- **Menus top-left estilo M vanilla.** Todos os painéis dockados no canto superior esquerdo (`MenuGeometry.PanelTopLeft`, 20/120 × Scale, mesmos tamanhos); linha selecionada ganha barra de destaque full-width (`MenuChrome.DrawRowHighlight`); F11 admin entra na identidade junto (painel + filete + dicas). Navegação e lógica intactas (419 testes).
+
+## [0.9.2] - 2026-09-09
+
+### Changed
+
+- **Menu F10 na identidade.** Painel centralizado com filete neon, subtítulo com infecção ON/OFF e rodapé de dicas; seleção no accent. Fluidez: `Backspace` fecha, `PgUp/PgDn` pula 3 linhas, fecha em veículo (igual mochila). Lógica (toggles, garagem, status) intacta.
 
 ## [0.9.1] - 2026-09-09
 
@@ -117,6 +222,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Phase 4 — Loot.** Saque com tecla `E` perto de corpos, veículos vazios (1x cada) e pontos fixos `[LootSpot.*]` (loja/hospital/militar) com cooldown. Tabelas `[Loot.Corpse/Vehicle/Store/Hospital/Military]` por peso, `LootMultiplier` da zona escala rolagens, todas as armas do GTA via hash (`WEAPON_*` dá arma + balas, `AMMO:*` balas soltas). `Inventory` por contadores (migra `Bandage`/`Antibiotic`; `eat/drink` consomem do inventário); comando `inv`, prompt na tela, `[Loot.Ammo]` configurável (250 → 254 testes).
 
 - **Phase 3 (0.3.2) — sangramento e infecção do player.** Mordida de zumbi (`PlayerBitten` hook em `MaybeBiteTurn`) pode conceder sangramento (rate por golpe, stacks multiplicam o dano: `base × stacks`, expiram independente) e infecção em estágios (`Exposed → Incubating → Symptomatic → Critical`) com imunidade rara rolada uma vez na primeira mordida. `Critical` = dano pesado contínuo + sem correr (`CriticalBlocksSprint`). Itens médicos temporários `Bandage` (remove 2 stacks) e `Antibiotic` (regride 1 estágio) com contadores + comandos `bandage`/`antibiotic` (ponte para o loot da Phase 4 via `AddMedical`); `cure` limpa tudo. HUD ganha 2 slots (`bleed.png`/`infection.png` opcionais com fallback em texto: `2x` p/ stacks, cor por gravidade p/ infecção). Tudo configurável em `[Survival]` (249 testes).
+
+### Base histórica (Phases 0–1, sem versão marcada)
+
+- Phase 1 — Zombies:
+  - Pure, unit-tested zombie AI state machine (`idle` / `investigate` /
+    `chase` / `attack` / `search` / `dead`) with an injected clock for
+    deterministic testing.
+  - `ZombieStatus`, `ZombiePerception`, `ZombieAIConfig`, `ZombieType`
+    (Phase 1 ships only the `Walker` archetype).
+  - `ZombieSpawnerPolicy` + `ZombieSpawnerConfig`: global/local population
+    caps, a distance ring around the player, and rejection of candidates in
+    the player's line of sight (zombies never pop into view).
+  - `ZombieDespawnPolicy` + `ZombieDespawnConfig`: dead zombies linger for a
+    grace period; alive zombies are culled when far away and no longer
+    engaged or visible.
+  - `ZombiePopulation`: pure global/local counter used by the spawner.
+  - `WorldPosition`: immutable game-independent 3D value type.
+  - `ZombieEntity`: ScriptHookVDotNet adapter using stable raw natives
+    (`TASK_FOLLOW_NAV_MESH_TO_COORD`, `TASK_PLAY_ANIM`,
+    `APPLY_DAMAGE_TO_PED`, `Ragdoll`, clip sets) that translates AI state
+    into ped tasks; ragdoll death; task reset on cleanup.
+  - `ZombieManager`: `IGameSystem` driving ambient population — throttled
+    ring spawning, per-zombie FSM updates, hostile relationship group,
+    undead look (vanilla peds + pale skin + drunk stagger clip set),
+    death handling and despawn, full cleanup on shutdown.
+  - New config sections `[Zombie]`, `[Spawn]`, `[Population]`, `[Despawn]`.
+  - Debug: `Zombies: X/Y` line on the overlay and `/extinction` commands
+    `zombies`, `spawn zombie [n]`, `clear zombies`.
+  - Unit tests: `ZombieAITests`, `ZombieSpawnerPolicyTests`,
+    `ZombiePopulationTests`, `ZombieDespawnPolicyTests` (41 → 73 tests).
+
+### Fixed
+
+- Log file now lands in `scripts\logs\extinction.log` (the scripts directory is
+  resolved using `config\extinction.ini` as an anchor instead of relying on
+  `Assembly.Location`, which points to a shadow-copy temp folder).
+- Removed the hard-coded `F8` / `Ctrl+F8` hotkeys that conflicted with mod menus
+  like Menyoo. The overlay and debug-mode keys are now configurable.
+
+### Changed
+
+- Default hotkeys: `F9` toggles the status overlay, `F11` toggles debug mode
+  (both editable via `[Debug] OverlayKey` / `DebugKey` in `extinction.ini`).
+- The build now also deploys `config\extinction.ini` to `scripts\config\`.
+- Initialization order reworked: resolve scripts dir → load config → configure
+  logger (respecting `LogToFile` / `LogLevel`) → build context.
+
+### Added (Phase 0)
+
+- Phase 0 foundation:
+  - Entry point (`ExtinctionEntry : Script`) wiring SHVDN events to the core.
+  - Centralized `Logger` with levels TRACE..FATAL, file + console sinks.
+  - External `Configuration` (INI parser) with defaults and reload support.
+  - `ServiceContainer` minimal service locator.
+  - `GameLoop` with configurable per-frequency tick dispatch.
+  - `GameContext` lifecycle (initialize / tick / shutdown).
+  - `DebugManager` + `DebugCommands` (overlay toggle, debug mode, status).
+  - Version metadata via `ModInfo`.
+  - `OverlayKey` and `DebugKey` configuration keys under `[Debug]`.
+  - xUnit test project for the GTA-independent core (`Extinction.Tests`).
 
 ## [0.7.2] - 2026-09-07
 
@@ -419,65 +584,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   horde membership.
 - New config sections `[Type.Walker]`, `[Type.Runner]`, `[Type.Brute]`,
   `[Type.Screamer]`, `[Noise]`, `[Horde]`, `[Director]`.
-
-## [Unreleased]
-
-### Added
-
-- Phase 1 — Zombies:
-  - Pure, unit-tested zombie AI state machine (`idle` / `investigate` /
-    `chase` / `attack` / `search` / `dead`) with an injected clock for
-    deterministic testing.
-  - `ZombieStatus`, `ZombiePerception`, `ZombieAIConfig`, `ZombieType`
-    (Phase 1 ships only the `Walker` archetype).
-  - `ZombieSpawnerPolicy` + `ZombieSpawnerConfig`: global/local population
-    caps, a distance ring around the player, and rejection of candidates in
-    the player's line of sight (zombies never pop into view).
-  - `ZombieDespawnPolicy` + `ZombieDespawnConfig`: dead zombies linger for a
-    grace period; alive zombies are culled when far away and no longer
-    engaged or visible.
-  - `ZombiePopulation`: pure global/local counter used by the spawner.
-  - `WorldPosition`: immutable game-independent 3D value type.
-  - `ZombieEntity`: ScriptHookVDotNet adapter using stable raw natives
-    (`TASK_FOLLOW_NAV_MESH_TO_COORD`, `TASK_PLAY_ANIM`,
-    `APPLY_DAMAGE_TO_PED`, `Ragdoll`, clip sets) that translates AI state
-    into ped tasks; ragdoll death; task reset on cleanup.
-  - `ZombieManager`: `IGameSystem` driving ambient population — throttled
-    ring spawning, per-zombie FSM updates, hostile relationship group,
-    undead look (vanilla peds + pale skin + drunk stagger clip set),
-    death handling and despawn, full cleanup on shutdown.
-  - New config sections `[Zombie]`, `[Spawn]`, `[Population]`, `[Despawn]`.
-  - Debug: `Zombies: X/Y` line on the overlay and `/extinction` commands
-    `zombies`, `spawn zombie [n]`, `clear zombies`.
-  - Unit tests: `ZombieAITests`, `ZombieSpawnerPolicyTests`,
-    `ZombiePopulationTests`, `ZombieDespawnPolicyTests` (41 → 73 tests).
-
-### Fixed
-
-- Log file now lands in `scripts\logs\extinction.log` (the scripts directory is
-  resolved using `config\extinction.ini` as an anchor instead of relying on
-  `Assembly.Location`, which points to a shadow-copy temp folder).
-- Removed the hard-coded `F8` / `Ctrl+F8` hotkeys that conflicted with mod menus
-  like Menyoo. The overlay and debug-mode keys are now configurable.
-
-### Changed
-
-- Default hotkeys: `F9` toggles the status overlay, `F11` toggles debug mode
-  (both editable via `[Debug] OverlayKey` / `DebugKey` in `extinction.ini`).
-- The build now also deploys `config\extinction.ini` to `scripts\config\`.
-- Initialization order reworked: resolve scripts dir → load config → configure
-  logger (respecting `LogToFile` / `LogLevel`) → build context.
-
-### Added (Phase 0)
-
-- Phase 0 foundation:
-  - Entry point (`ExtinctionEntry : Script`) wiring SHVDN events to the core.
-  - Centralized `Logger` with levels TRACE..FATAL, file + console sinks.
-  - External `Configuration` (INI parser) with defaults and reload support.
-  - `ServiceContainer` minimal service locator.
-  - `GameLoop` with configurable per-frequency tick dispatch.
-  - `GameContext` lifecycle (initialize / tick / shutdown).
-  - `DebugManager` + `DebugCommands` (overlay toggle, debug mode, status).
-  - Version metadata via `ModInfo`.
-  - `OverlayKey` and `DebugKey` configuration keys under `[Debug]`.
-  - xUnit test project for the GTA-independent core (`Extinction.Tests`).

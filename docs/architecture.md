@@ -156,3 +156,33 @@ later phase.
 
 - `Zone`/`ZoneThreat`/`ZonePolicy`: zonas puras (`Center/Radius/Threat/ZombieDensity/LootMultiplier/HordeChance`) com `Contains`/`ResolveCurrentZone` (prioridade por ameaça, desempate por proximidade) e `TryParseCenter`.
 - `ZoneManager`: `IGameSystem` `Regular` que carrega `[Zone.*]` via `Configuration.GetSectionNames()`, rastreia `CurrentZone`/`CurrentThreat`/`CurrentZombieDensity`, loga transições, fallback `Wilderness`. Exposto ao overlay (`Zone: Name (Threat)`) e comandos `zone`/`zones`.
+
+### 9. Loot (`Extinction.Loot`)
+
+- `LootManager` (`EveryFrame`): tabelas `[Loot.*]`, spots `[LootSpot.*]`/`[ShelfSpot.*]` + dinâmicos (`AddDynamicSpot`), prompt `E` por proximidade, `TryRepair`, save de spots.
+- `Inventory`/`InventoryHud` (mochila paginada, abas Grid/Craft/Skills/Achievements); `Recipe`/`CraftingPolicy` puros (desconto, `Basic` vs bancada); `ItemIcons`/`ItemIconCache` (PNG com fallback texto); `InventoryWeight`/`InventoryLabels` puros.
+
+### 10. Shelter (`Extinction.Shelter`)
+
+- `ShelterManager`: tenda/workbench/peças (`Buildable` + `IsDoor`/`IsContainer`), fantasma de posicionamento, baú (`Deposit`/`Withdraw`, armas com munição), `ShelterPolicy` puro; save `extinction_shelter.ini`.
+- `ShelterHud`: painéis Main/Bau/Bancada desenhados (`MenuChrome`, `MenuGeometry`, `GridNav`), `ChestView` (2 lados, quantidades).
+
+### 11. Survivors (`Extinction.Survivors`)
+
+- `SurvivorManager` (`Slow`): recruta/ordens individuais e em massa (`FollowerOrder`), dar/tomar arma, embarque (`FollowerVehiclePolicy`), trader (`TryShop` + `TraderHud`); `SurvivorAI`/`SurvivorEntity`/`SurvivorStatus`; save `extinction_followers.ini`.
+
+### 12. World (`Extinction.World`)
+
+- `EventManager` (`Regular`): supply drop (Titan + queda física + tiers), comboio invasor, heli, looters, rescue, raiders (MK2 de Altruist) + políticas puras (`EventPolicy`, `SupplyDropPolicy`, `HeliPolicy`, ...); dispara por chance/cooldown `[Events]`, `event <nome>` força.
+- `VehicleGarage` (`Regular`): 10 slots `Stored`/`Active` com tracking de handle, medidor `prop_parknmeter_01`, blips por tipo, anti-dupe; `VehicleGarageSave` + `GaragePolicy` puros; save `extinction_vehicles.ini`.
+- `ShopManager` (`Regular`): 40 `[Shop.*]` com portas trancadas (gazua 50%), loot por tipo, blip 100/130m, zumbis próximos; `ShopPolicy` + `ShopSave` puros; save `extinction_shops.ini`.
+- `ApocalypseProfile` (`EveryFrame`): densidades zeradas, limpeza de tráfego/polícia, trens parados, dispatch bloqueado; restaura no shutdown. `DistantTraffic`/`AbandonedVehicles`/`AnimalSpawner` complementam vida distante.
+
+### 13. Progression (`Extinction.Progression`)
+
+- `ProgressionManager`: XP por tipo, níveis, skills manuais, ranks, conquistas com toast, dificuldade; `ProgressionPolicy`/`SkillLabels` puros; save `extinction_progression.ini`.
+
+### 14. UI e menus debug (`Extinction.UI`, `Extinction.Debug`)
+
+- `Notify`/`NotifyHud` (fila com `NotifyQueue` pura), `MenuChrome`/`MenuGeometry`, `GameAudio` (`[Audio]`).
+- F10 `SystemMenuHud` (LemonUI: infecção/blackout, submenu Veiculos com 10 slots, submenu Party, status); F9 `DebugMenuHud` (abas Zumbis/Eventos/Player/Itens/Mundo, `event <nome>`).

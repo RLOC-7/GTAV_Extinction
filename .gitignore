@@ -25,6 +25,11 @@ config/extinction_followers.ini
 config/extinction_shelter.ini
 config/extinction_vehicles.ini
 config/extinction_progression.ini
+config/extinction_system.ini
+config/extinction_shops.ini
+
+# Local session notes (opencode resume handles, never commit)
+/sessões.txt
 
 # IDE
 .idea/

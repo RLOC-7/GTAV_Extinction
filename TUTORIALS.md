@@ -1,6 +1,6 @@
 # GTA V: Extinction — Guia de Uso
 
-> **Versão:** 0.7.2 (Phase 3 — survival completo: stamina configurável, sangramento, infecção)
+> **Versão:** 0.10.3 (Phase 10 — polish: persistência, sons, anims, otimização, mundo vivo, seguidores táticos)
 > Este guia descreve como instalar, configurar e usar o mod **GTA V: Extinction**
 > no estado atual do desenvolvimento.
 
@@ -11,7 +11,7 @@
 **GTA V: Extinction** é um mod de sobrevivência zumbi para GTA V Single-Player,
 desenvolvido do zero em C# usando ScriptHookVDotNet 3.
 
-No estado atual (**Phase 2 — Hordes + Infecção**), o mod carrega dentro do jogo,
+No estado atual (**Phase 10 — Polish**), o mod carrega dentro do jogo,
 fornece a infraestrutura de debug/config/log **e já possui Zumbis Funcionais**:
 
 - **tomada do mundo por infecção** (estilo *Simple Zombies*): civilized
@@ -115,10 +115,10 @@ scripts\
 Se tudo funcionou, o log deve conter mensagens como:
 
 ```
-[HH:MM:SS] [INFO] Initializing Extinction v0.4.2.
+[HH:MM:SS] [INFO] Initializing Extinction v0.10.3.
 [HH:MM:SS] [INFO] HUD initialized (enabled=True, scale=1.00, opacity=220, values=True).
 [HH:MM:SS] [INFO] Extinction initialized.
-[HH:MM:SS] [INFO] Extinction v0.4.2 loaded successfully.
+[HH:MM:SS] [INFO] Extinction v0.10.3 loaded successfully.
 ```
 
 O caminho do log e a criação da pasta de logs: veja a seção [Logs](#7-logs).
@@ -176,13 +176,29 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 | `/extinction saline` | Usa 1 soro: +50% sangue (só se faltando). |
 | `/extinction iron` | Toma sulfato ferroso: +10% sangue/10s por 60s. |
 | `/extinction inv` | Mostra o inventário (comida, água, remédios, balas). |
-| `/extinction event [supplydrop\|outbreak\|convoy\|helicopter\|looters\|rescue]` | Força um evento de mundo (também ocorrem sozinhos por chance/cooldown em `[Events]`). |
+| `/extinction event [supplydrop\|outbreak\|convoy\|helicopter\|looters\|rescue\|raiders]` | Força um evento de mundo (também ocorrem sozinhos por chance/cooldown em `[Events]`). |
+| Saqueadores de base | Esquadrão Merryweather de 4 no INSURGENT blindado parte do Camp Altruist e invade sua base; base com 8 de guarnição + caixas militar/médica (blip vermelho). Chaves `Raiders*` no `[Events]`. | — |
+| Comboio invasor | CRUSADER + BARRACKS lotados e armados (MK2) invadem a tenda; desembarcam e atacam; blip vermelho; expira em ~10min. | — |
+| Mundo morto | Sem trens (removidos, sem buzina), sem dispatch de emergência (sem sirenes em mortes), trânsito/pedestres só somem fora de vista. Tudo restaura ao descarregar. | — |
 | `/extinction survivors` | Mostra sobreviventes ativos e seguidores. |
 
-> O progresso de survival (vitais, sangramento, infecção e inventário) é salvo em
-> `config/extinction_save.ini` e **persiste no `reloadscripts`**: salva a cada 5s
-> quando há mudança e sempre ao descarregar. Para recomeçar do zero, apague o
-> arquivo com o jogo fechado.
+> **Infecção do player:** cada mordida rola sangramento (35%) e infecção (25%).
+> Estágios `Exposed` (30s) → `Incubating` (60s) → `Symptomatic` (90s, drena vida)
+> → `Critical` (terminal: só sai com antibiótico, que regride 1 estágio, ou
+> `cure`/morte). O HUD mostra o estágio com contagem regressiva. Desligar a
+> infecção no `F10` zera mordidas, água suja e carne crua. Multivitamina bloqueia
+> por 60s (mas ainda pode conceder imunidade permanente). Recarregar mantém o
+> tempo restante do estágio.
+
+> O progresso de survival (vitais, sangramento, infecção, inventário e arsenal)
+> é salvo em `config/extinction_save.ini` e **persiste no `reloadscripts`**:
+> salva a cada 5s quando há mudança e sempre ao descarregar. Abrigo, baú,
+> seguidores, garagem e progressão têm seus próprios arquivos (`extinction_*.ini`).
+> Cada escrita preserva um `.bak` da versão anterior: se o principal corromper,
+> o backup é carregado com aviso no log; sem backup válido, começa do zero.
+> Saves de versão futura são recusados com segurança. Zumbis, hordas e eventos
+> **não** persistem — o mundo se repovoa sozinho ao carregar. Para recomeçar do
+> zero, apague os `extinction_*.ini` (e `.bak`) com o jogo fechado.
 
 ### Exemplos
 
@@ -217,14 +233,16 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | Tecla | Ação | Chave no `.ini` |
 | --- | --- | --- |
 | `F9` | Abre / fecha o menu admin (Zumbis, Eventos, Player, Itens, Mundo). A aba Eventos mostra status ao vivo (`[OFF]`, `ativo N`, cooldown em s) e força o spawn mesmo em Safe. | `MenuKey` |
-| `F10` | Menu sistema: infecção global, blackout (só energia), 5 vagas de veículo (`Enter` salva/chama, `Shift+Enter` libera), status na tela. | `SystemKey` (`[Debug]`) |
-| `E` | Perto de NPC: recruta/dispensa seguidor (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). Posicionar nunca mais bloqueia o loot. | `LootKey` (`[Loot]`) |
-| `F10` | Menu sistema: infecção global on/off, blackout, 5 slots de veículo, status. | — |
+| `F10` | Menu sistema: infecção global on/off, blackout, submenu Veiculos (10 slots: `Enter` salva/chama/ir-até, `Shift+Enter` libera; `Colocar garagem aqui`), submenu Party (seguidores: ordens individuais/em massa, armas, embarcar/desembarcar, recrutar, curar), status. | `SystemKey` (`[Debug]`) |
+| `E` na loja trancada | Portas trancadas abrem com gazua (consome 1, 50% por tentativa; persiste); sem gazua = "Trancada!". Blip branco a 100m; loot por tipo dentro. | — |
+| `E` | Perto de seguidor: abre ordens (`1` seguir, `2` guardar, `3` aguardar, `4` dispensar). Perto de NPC: recruta (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
+| `G` / `1`-`4` | Ordem em massa aos seguidores próximos (`[Survivors] OrderRadius`). | — |
+| Armas (Party) | Dar/tomar arma do seguidor pelo submenu Party do `F10` (munição preservada). | — |
 | `Shift+E` (perto de veículo) | Repara 33% com 1 `RepairKit` (3 usos = 100%). | — |
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
 | `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |
-| `C` (mochila aberta) | Alterna para a aba Fabricar (receitas básicas: Bandage, comida, água, purificar, madeira, barricada de ferro, fogueira, tenda, supressor). Use `←/→` para as páginas. | — |
+| `C` (mochila aberta) | Alterna para a aba Fabricar (receitas básicas: Bandage, comida, água, purificar, madeira, barricada de ferro, fogueira, tenda, supressor, faca, gazua). Use `←/→` para as páginas. | — |
 | `recipes` | Lista as receitas carregadas (`[Basic]` = aba `C`). Diagnóstico se algo não aparece. | — |
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) ativam o fantasma **pelo uso** (nada pelo `E`). | — |
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) abrem o fantasma **3m à frente** (nada pelo `E`); o fantasma **vira** a peça final (posição exata). | — |
@@ -237,6 +255,8 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `Enter` / `E` / `Backspace` | No modo construção: confirma / recolhe (50%) / cancela. | — |
 | Peças sólidas | Tenda, bancada e peças colidem (só porta/portão destrancados atravessam); posição cravada no fantasma + correção de deriva. | — |
 | `Q` (baú aberto) | Alterna quantidade: 1 → 5 → Tudo (`Enter` transfere). Baú em 2 colunas (mochila esq / baú dir, `←/→` foco). | — |
+| `E` na caixa de armas | Com tenda: abre o BAÚ direto; armas possuídas aparecem com a munição; `Enter` guarda/devolve a arma inteira (munição junto). `Shift+E` move a peça. | — |
+| `I` → `Enter` no Parquimetro | Instala a garagem (parquímetro) na posição e consome 1 (a pé, fora do veículo); craft na bancada. | — |
 
 > As ações do menu admin mostram o resultado como **notificação na
 > tela** (funciona no Story Mode) e também gravam no log.
@@ -312,7 +332,7 @@ Enabled=true
 Debug=false
 LogLevel=Info
 LogToFile=true
-Version=0.4.3
+Version=0.10.3
 
 [Loop]
 TickIntervalMs=0
@@ -495,6 +515,8 @@ herdam daqui:
 | `ChaseSpeed` | float | `1.8` | Velocidade ao perseguir. |
 | `ChaseRetaskDistance` | float (m) | `3` | (v0.2.3) Deriva do alvo que força re-emissão do caminho durante a perseguição. |
 | `ChaseRetaskIntervalMs` | ms | `1500` | (v0.2.3) Intervalo mínimo entre comandos de perseguição (re-emitir toda frame congela o ped). |
+| `MuteSpeech` | `true`/`false` | `true` | Corta falas ambientes (saudações); gritos, dor e rosnados passam. |
+| `SpeechMuteMs` | ms | `1500` | Intervalo entre cortes de fala por zumbi (menor = corte mais agressivo). |
 | `AttackAnimDict` | string | `melee@unarmed@streamed_core` | (v0.2.5) Dict do golpe — global único; candidatos: `melee@unarmed@streamed_core`, `melee@unarmed@streamed_variations`. |
 | `AttackAnimName` | string | `heavy_punch_a` | (v0.2.5) Anim do golpe — candidatos: `heavy_punch_a`, `heavy_punch_b`, `punch_a` (validar no jogo; dict ausente pula anim e mantém dano). |
 
@@ -575,7 +597,7 @@ vista para o ambiente nunca ficar vazio.
 | Chave | Valores | Padrão | Descrição |
 | --- | --- | --- | --- |
 | `MaxActive` | int | `2` | Número máximo de hordas simultâneas. |
-| `MinMembers` | int | `6` | Abaixo disso, a horda se dissolve. |
+| `MinMembers` | int | `3` | Abaixo disso, a horda se dissolve (com 60s de carência). |
 | `MaxMembers` | int | `12` | Teto de membros ao formar uma horda. |
 | `SpawnBatchSize` | int | `4` | Quantos membros a fila materializa por tick (~250ms). |
 | `SpawnRingMin` | float (m) | `80` | Distância mínima do jogador para a horda surgir. |
