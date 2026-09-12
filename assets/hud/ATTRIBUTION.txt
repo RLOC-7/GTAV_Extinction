@@ -12,3 +12,97 @@ Files used (white, transparent PNG, renamed):
 Status icons (27px = 5px smaller than main icons):
 - bleed.png      <- user-provided (source pending)
 - infection.png  <- user-provided (source pending)
+- blood.png      <- user-provided (source pending)
+
+Item icons (assets/hud/items/, white transparent PNG, renamed from
+game-icons.net 1x1 set — authors Lorc, Delapouite, Skoll and
+contributors, see per-file mapping below):
+- bandage.png <- lorc/bandage-roll.png
+- antibiotic.png <- delapouite/medicine-pills.png
+- cannedfood.png <- delapouite/opened-food-can.png
+- waterbottle.png <- delapouite/water-bottle.png
+- morphine.png <- lorc/syringe.png
+- medkit.png <- delapouite/first-aid-kit.png
+- suppressor.png <- delapouite/silenced.png
+- backpack.png <- delapouite/backpack.png
+- dirtywater.png <- lorc/droplets.png
+- chlorine.png <- lorc/chemical-drop.png
+- gold.png <- delapouite/gold-stack.png
+- vest.png <- lorc/armor-vest.png
+- salinebag.png <- delapouite/medical-drip.png
+- irontablets.png <- lorc/pill.png
+- cloth.png <- delapouite/clothes.png
+- scrap.png <- delapouite/metal-plate.png
+- metal.png <- lorc/metal-bar.png
+- rope.png <- delapouite/rope-coil.png
+- canvas.png <- delapouite/rolled-cloth.png
+- carbonfiber.png <- lorc/metal-scales.png
+- ducttape.png <- delapouite/crime-scene-tape.png
+- emptybottle.png <- lorc/square-bottle.png
+- plank.png <- delapouite/planks.png
+- map.png <- lorc/treasure-map.png
+- gps.png <- delapouite/gps.png
+- repairkit.png <- delapouite/monkey-wrench.png
+- alcohol.png <- lorc/brandy-bottle.png
+- battery.png <- delapouite/car-battery.png
+- matches.png <- delapouite/matchbox.png
+- plastic.png <- delapouite/jerrycan.png
+- rawmeat.png <- lorc/meat.png
+- cookedmeat.png <- lorc/roast-chicken.png
+- vehicleparts.png <- delapouite/tire-iron.png
+- weaponsparts.png <- delapouite/reload-gun-barrel.png
+- wood.png <- delapouite/wood-pile.png
+- multivitamin.png <- delapouite/medicines.png
+- ivstartkit.png <- sbed/syringe.png
+- ivsalinebag.png <- sbed/medical-pack.png
+- rags.png <- lorc/tattered-banner.png
+- plasticexplosive.png <- delapouite/claymore-explosive.png
+- remotedet.png <- delapouite/detonator.png
+- pipebomb.png <- lorc/time-bomb.png
+- tent.png <- delapouite/camping-tent.png
+- workbench.png <- lorc/anvil.png
+- build_wall.png <- delapouite/brick-wall.png
+- build_barricade.png <- heavenly-dog/defensive-wall.png
+- build_stairs.png <- delapouite/stairs.png
+- build_door.png <- delapouite/door.png
+- build_irongate.png <- delapouite/dungeon-gate.png
+- build_fence.png <- lorc/wooden-fence.png
+- build_irongrille.png <- skoll/steel-door.png
+- build_weaponcrate.png <- delapouite/cargo-crate.png
+- build_campfire.png <- lorc/campfire.png
+- build_woodenbarricade.png <- delapouite/wood-pile.png
+- build_woodendoor.png <- lorc/wooden-door.png
+- build_sandblock.png <- lorc/stone-block.png
+- sand.png <- delapouite/powder-bag.png
+- cement.png <- delapouite/concrete-bag.png
+- stone.png <- delapouite/stone-pile.png
+- ammo.png <- sbed/ammo-box.png
+- weapon.png <- skoll/winchester-rifle.png
+
+Shelter menu icons (shelter_*.png):
+- shelter_sleep.png <- delapouite/night-sleep.png
+- shelter_chest.png <- lorc/locked-chest.png
+- shelter_upgrade.png <- delapouite/upgrade.png
+- (tent/workbench/weapon cells reuse tent.png, workbench.png, weapon.png)
+
+Skill icons (skill_*.png):
+- skill_combat.png <- lorc/crossed-swords.png
+- skill_survival.png <- lorc/compass.png
+- skill_scavenging.png <- lorc/magnifying-glass.png
+- skill_medical.png <- zeromancer/heart-plus.png
+- skill_engineering.png <- lorc/gears.png
+- skill_stealth.png <- delapouite/invisible.png
+
+Achievement icons (ach_*.png):
+- ach_first_blood.png <- skoll/blood.png
+- ach_kills_25.png <- lorc/pirate-skull.png
+- ach_kills_100.png <- lorc/skull-crossed-bones.png
+- ach_kills_500.png <- lorc/crowned-skull.png
+- ach_first_loot.png <- skoll/open-chest.png
+- ach_first_craft.png <- lorc/claw-hammer.png
+- ach_extreme_zone.png <- lorc/radioactive.png
+- ach_safe_haven.png <- lorc/white-tower.png
+- ach_first_rescue.png <- delapouite/healing-shield.png
+- ach_fortified.png <- delapouite/castle.png
+- ach_full_party.png <- delapouite/three-friends.png
+- ach_level_10.png <- lorc/medal.png

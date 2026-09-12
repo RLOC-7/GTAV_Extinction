@@ -1,0 +1,13 @@
+GTA V: Extinction - audio attribution
+=======================================
+
+All gameplay sounds currently ship through vanilla GTA V audio natives
+(HUD_FRONTEND_DEFAULT_SOUNDSET, HUD_AWARDS, ped pain/facial anims); no
+third-party audio files are bundled yet.
+
+This folder is reserved for a future custom audio bank. Any file added
+here MUST be original or compatibly licensed, with source, author and
+license recorded below.
+
+Files:
+- (none yet - vanilla natives only)
