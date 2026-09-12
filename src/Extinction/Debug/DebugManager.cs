@@ -154,6 +154,11 @@ namespace Extinction.Debug
                 return;
             }
 
+            if (HandleFollowerOrderKey(e.KeyCode))
+            {
+                return;
+            }
+
             if (e.KeyCode == LootKey)
             {
                 TryLootNearby(e.Shift);
@@ -210,15 +215,15 @@ namespace Extinction.Debug
             try { shelter = _context.Services.Resolve<Shelter.ShelterHud>(); } catch { }
             if (shelter != null && shelter.IsOpen)
             {
-                if (key == InventoryCloseKey || key == InventoryKey) { shelter.Close(); return true; }
-                if (key == Keys.Q) { shelter.CycleChestQty(); return true; }
-                if (key == Keys.Up) { shelter.MoveCursor(-1); return true; }
-                if (key == Keys.Down) { shelter.MoveCursor(1); return true; }
-                if (key == Keys.Left) { shelter.HandleLeftRight(-1); return true; }
-                if (key == Keys.Right) { shelter.HandleLeftRight(1); return true; }
-                if (key == Keys.PageUp) { shelter.ChangePage(-1); return true; }
-                if (key == Keys.PageDown) { shelter.ChangePage(1); return true; }
-                if (key == Keys.Enter) { shelter.Select(); return true; }
+                if (key == InventoryCloseKey || key == InventoryKey) { shelter.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
+                if (key == Keys.Q) { shelter.CycleChestQty(); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.Up) { shelter.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.Down) { shelter.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.Left) { shelter.HandleLeftRight(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.Right) { shelter.HandleLeftRight(1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.PageUp) { shelter.ChangePage(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.PageDown) { shelter.ChangePage(1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.Enter) { shelter.Select(); Core.GameAudio.Select(_context.Configuration); return true; }
                 return false;
             }
 
@@ -236,28 +241,44 @@ namespace Extinction.Debug
                 Survivors.TraderHud shop = null;
                 try { shop = _context.Services.Resolve<Survivors.TraderHud>(); } catch { }
                 if (shop == null || !shop.IsOpen) return false;
-                if (key == InventoryCloseKey || key == InventoryKey) { shop.Close(); return true; }
-                if (key == Keys.Up) { shop.MoveCursor(-1); return true; }
-                if (key == Keys.Down) { shop.MoveCursor(1); return true; }
-                if (key == Keys.Enter) { shop.BuySelected(); return true; }
+                if (key == InventoryCloseKey || key == InventoryKey) { shop.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
+                if (key == Keys.Up) { shop.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.Down) { shop.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.Enter) { shop.BuySelected(); Core.GameAudio.Select(_context.Configuration); return true; }
                 return false;
             }
-            if (key == Keys.C) { hud.CycleTab(); return true; }
-            if (key == Keys.K) { hud.OpenTab(Loot.InventoryHud.Tab.Skills); return true; }
-            if (key == Keys.L) { hud.OpenTab(Loot.InventoryHud.Tab.Achievements); return true; }
+            if (key == Keys.C) { hud.CycleTab(); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.K) { hud.OpenTab(Loot.InventoryHud.Tab.Skills); Core.GameAudio.Select(_context.Configuration); return true; }
+            if (key == Keys.L) { hud.OpenTab(Loot.InventoryHud.Tab.Achievements); Core.GameAudio.Select(_context.Configuration); return true; }
             if (key == InventoryCloseKey)
             {
                 hud.Close();
+                Core.GameAudio.Back(_context.Configuration);
                 return true;
             }
-            if (key == Keys.Up) { hud.MoveCursor(-1); return true; }
-            if (key == Keys.Down) { hud.MoveCursor(1); return true; }
-            if (key == Keys.Left) { hud.MoveCursorHorizontal(-1); return true; }
-            if (key == Keys.Right) { hud.MoveCursorHorizontal(1); return true; }
-            if (key == Keys.PageUp) { hud.ChangePage(-1); return true; }
-            if (key == Keys.PageDown) { hud.ChangePage(1); return true; }
-            if (key == Keys.Enter) { hud.UseSelected(); return true; }
+            if (key == Keys.Up) { hud.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Down) { hud.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Left) { hud.MoveCursorHorizontal(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Right) { hud.MoveCursorHorizontal(1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.PageUp) { hud.ChangePage(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.PageDown) { hud.ChangePage(1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Enter) { hud.UseSelected(); Core.GameAudio.Select(_context.Configuration); return true; }
             return false;
+        }
+
+        private bool HandleFollowerOrderKey(Keys key)
+        {
+            Survivors.SurvivorManager survivors = null;
+            try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+            if (survivors == null) return false;
+            if (key == Keys.G)
+            {
+                survivors.OpenMassOrders();
+                return true;
+            }
+            int option = key == Keys.D1 ? 1 : key == Keys.D2 ? 2 : key == Keys.D3 ? 3 : key == Keys.D4 ? 4 : 0;
+            if (option == 0) return false;
+            return survivors.ApplyPendingOrder(option);
         }
 
         public void ToggleAdminMenu()
@@ -291,10 +312,9 @@ namespace Extinction.Debug
             SystemMenuHud menu = null;
             try { menu = _context.Services.Resolve<SystemMenuHud>(); } catch { }
             if (menu == null || !menu.IsOpen) return false;
-            if (key == SystemMenuKey) { menu.Close(); return true; }
-            if (key == Keys.Up) { menu.MoveCursor(-1); return true; }
-            if (key == Keys.Down) { menu.MoveCursor(1); return true; }
-            if (key == Keys.Enter) { menu.Select(shift); return true; }
+            if (key == SystemMenuKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
+            if (key == InventoryCloseKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
+            if (key == Keys.Enter && shift) { menu.ClearSelectedSlot(); Core.GameAudio.Select(_context.Configuration); return true; }
             return false;
         }
 
@@ -303,12 +323,12 @@ namespace Extinction.Debug
             DebugMenuHud menu = null;
             try { menu = _context.Services.Resolve<DebugMenuHud>(); } catch { }
             if (menu == null || !menu.IsOpen) return false;
-            if (key == MenuKey) { menu.Close(); return true; }
-            if (key == Keys.Up) { menu.MoveCursor(-1); return true; }
-            if (key == Keys.Down) { menu.MoveCursor(1); return true; }
-            if (key == Keys.Left) { menu.ChangeTab(-1); return true; }
-            if (key == Keys.Right) { menu.ChangeTab(1); return true; }
-            if (key == Keys.Enter) { menu.Activate(); return true; }
+            if (key == MenuKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
+            if (key == Keys.Up) { menu.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Down) { menu.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Left) { menu.ChangeTab(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Right) { menu.ChangeTab(1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Enter) { menu.Activate(); Core.GameAudio.Select(_context.Configuration); return true; }
             return false;
         }
 
@@ -422,9 +442,9 @@ namespace Extinction.Debug
         public void GiveItem(string id, int count)
         {
             if (_survivalManager == null || string.IsNullOrEmpty(id) || count <= 0) return;
-            _survivalManager.Inventory.Add(id, count);
-            _context.Logger.Info("Admin gave {0} x{1}.", id, count);
-            Notify($"+{count} {id}");
+            int added = _survivalManager.TryAddCapped(id, count);
+            _context.Logger.Info("Admin gave {0} x{1}.", id, added);
+            Notify($"+{added} {id}");
         }
 
         private void TryLootNearby(bool shift)
@@ -436,6 +456,10 @@ namespace Extinction.Debug
                 if (survivorManager != null && survivorManager.TryShop()) return;
                 var shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
                 if (shelterManager != null && shelterManager.TryShelterInteract(shift)) return;
+                var vehicleGarage = _context.Services.Resolve<World.VehicleGarage>();
+                if (vehicleGarage != null && vehicleGarage.TryGarageInteract()) return;
+                var shopManager = _context.Services.Resolve<World.ShopManager>();
+                if (shopManager != null && shopManager.TryShopInteract()) return;
             }
             catch (Exception ex)
             {
@@ -509,7 +533,7 @@ namespace Extinction.Debug
 
         private static void Notify(string text)
         {
-            GTA.UI.Notification.Show(text);
+            UI.Notify.Show(text);
         }
 
         /// <summary>
@@ -531,7 +555,7 @@ namespace Extinction.Debug
         {
             if (args == null || args.Count == 0)
             {
-                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine|saline|iron, inv, xp|level|skill|addexp|achievements, event [supplydrop|outbreak|convoy|helicopter|looters|rescue], zone, zones, survivors");
+                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine|saline|iron, inv, xp|level|skill|addexp|achievements, event [supplydrop|outbreak|convoy|helicopter|looters|rescue|raiders], zone, zones, survivors");
                 return true;
             }
 
@@ -848,7 +872,7 @@ namespace Extinction.Debug
             World.EventManager eventsManager = null;
             try { eventsManager = _context.Services.Resolve<World.EventManager>(); } catch { }
             if (eventsManager == null) { _context.Logger.Warning("Event system is not available."); return true; }
-            if (args.Count < 2) { _context.Logger.Info("Usage: event [supplydrop|outbreak|convoy|helicopter|looters]"); return true; }
+            if (args.Count < 2) { _context.Logger.Info("Usage: event [supplydrop|outbreak|convoy|helicopter|looters|raiders]"); return true; }
             string name = args[1].ToLowerInvariant() == "supplydrop" ? "SupplyDrop" : args[1];
             if (eventsManager.ForceEvent(name)) { _context.Logger.Info("Event triggered: {0}.", name); Notify("Evento: " + name); }
             else _context.Logger.Warning("Unknown event or no player: {0}.", args[1]);
