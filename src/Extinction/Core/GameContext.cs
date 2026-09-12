@@ -18,7 +18,17 @@ namespace Extinction.Core
             Logger = logger;
             Configuration = configuration;
             Services = new ServiceContainer();
-            GameLoop = new GameLoop(logger);
+            GameLoop = new GameLoop(logger, ReadLoopIntervals(configuration));
+        }
+
+        private static System.Collections.Generic.Dictionary<TickFrequency, System.TimeSpan> ReadLoopIntervals(Configuration configuration)
+        {
+            var map = new System.Collections.Generic.Dictionary<TickFrequency, System.TimeSpan>();
+            if (configuration == null) return map;
+            map[TickFrequency.Slow] = System.TimeSpan.FromMilliseconds(System.Math.Max(50, configuration.GetInt("Loop", "SlowTickIntervalMs", 250)));
+            map[TickFrequency.Regular] = System.TimeSpan.FromMilliseconds(System.Math.Max(250, configuration.GetInt("Loop", "SlowTick2IntervalMs", 1000)));
+            map[TickFrequency.Infrequent] = System.TimeSpan.FromMilliseconds(System.Math.Max(1000, configuration.GetInt("Loop", "RegularTickIntervalMs", 5000)));
+            return map;
         }
 
         /// <summary>The centralized logger.</summary>

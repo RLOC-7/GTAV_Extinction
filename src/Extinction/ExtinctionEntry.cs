@@ -184,6 +184,10 @@ namespace Extinction
                 _context.RegisterSystem(infectionManager);
                 _context.Services.Register(infectionManager);
 
+                var apocalypseProfile = new World.ApocalypseProfile(_context);
+                _context.RegisterSystem(apocalypseProfile);
+                _context.Services.Register(apocalypseProfile);
+
                 var survivalManager = new SurvivalManager(_context);
                 _context.RegisterSystem(survivalManager);
                 _context.Services.Register(survivalManager);
@@ -201,6 +205,14 @@ namespace Extinction
                 _context.RegisterSystem(survivalHud);
                 _context.Services.Register(survivalHud);
 
+                var notifyHud = new UI.NotifyHud(_context);
+                _context.RegisterSystem(notifyHud);
+                _context.Services.Register(notifyHud);
+
+                var gpsHud = new Survival.GpsHud(_context);
+                _context.RegisterSystem(gpsHud);
+                _context.Services.Register(gpsHud);
+
                 var zoneManager = new ZoneManager(_context);
                 _context.RegisterSystem(zoneManager);
                 _context.Services.Register(zoneManager);
@@ -208,6 +220,10 @@ namespace Extinction
                 var eventManager = new World.EventManager(_context);
                 _context.RegisterSystem(eventManager);
                 _context.Services.Register(eventManager);
+
+                var animalSpawner = new World.AnimalSpawner(_context);
+                _context.RegisterSystem(animalSpawner);
+                _context.Services.Register(animalSpawner);
 
                 var vehicleGarage = new World.VehicleGarage(_context);
                 _context.RegisterSystem(vehicleGarage);
@@ -224,6 +240,10 @@ namespace Extinction
                 var distantTraffic = new World.DistantTraffic(_context);
                 _context.RegisterSystem(distantTraffic);
                 _context.Services.Register(distantTraffic);
+
+                var shopManager = new World.ShopManager(_context);
+                _context.RegisterSystem(shopManager);
+                _context.Services.Register(shopManager);
 
                 var shelterManager = new Shelter.ShelterManager(_context);
                 _context.RegisterSystem(shelterManager);
@@ -280,7 +300,7 @@ namespace Extinction
 
         private void OnKeyUp(object sender, KeyEventArgs e)
         {
-            _debugManager?.HandleKey(e);
+            try { _debugManager?.HandleKey(e); } catch { }
         }
 
         private void OnAborted(object sender, EventArgs e)
