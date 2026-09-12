@@ -42,5 +42,8 @@ namespace Extinction.Horde
 
         /// <summary>Hordes farther than this from the player are dissolved (meters).</summary>
         public float MaxHordePlayerDistance = 500f;
+
+        /// <summary>Fresh ex-horde members keep despawn exemption this long (ms, from [Despawn]).</summary>
+        public long ExHordeGraceMs = 60000;
     }
 }

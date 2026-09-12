@@ -118,6 +118,13 @@ namespace Extinction.Zombies
                 return;
             }
 
+            if (!perception.CanSeeTarget && nowMs - zombie.LastSeenTargetMs >= _config.LoseSightMs)
+            {
+                ClearOrbit(zombie);
+                Enter(zombie, ZombieState.Searching, nowMs);
+                return;
+            }
+
             if (perception.TargetDistance <= _config.AttackRange)
             {
                 ClearOrbit(zombie);
@@ -163,6 +170,12 @@ namespace Extinction.Zombies
         private void UpdateAttacking(ZombieStatus zombie, ZombiePerception perception, long nowMs)
         {
             if (perception == null || !perception.HasTarget || perception.TargetDistance > _config.LoseTargetDistance)
+            {
+                Enter(zombie, ZombieState.Searching, nowMs);
+                return;
+            }
+
+            if (!perception.CanSeeTarget && nowMs - zombie.LastSeenTargetMs >= _config.LoseSightMs)
             {
                 Enter(zombie, ZombieState.Searching, nowMs);
                 return;

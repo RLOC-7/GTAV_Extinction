@@ -19,6 +19,12 @@ namespace Extinction.Zombies
         /// <summary>Distance (meters) beyond which a pursued target is considered lost.</summary>
         public float LoseTargetDistance = 110f;
 
+        /// <summary>Milliseconds without line of sight before a chase/attack gives up to searching.</summary>
+        public long LoseSightMs = 5000;
+
+        /// <summary>Milliseconds feeding on one corpse before dropping it and searching again.</summary>
+        public long FeedTimeoutMs = 20000;
+
         /// <summary>Milliseconds spent heading to a noise before giving up.</summary>
         public long InvestigateTimeoutMs = 6000;
 
@@ -46,7 +52,7 @@ namespace Extinction.Zombies
         public long ChaseRetaskIntervalMs = 1500;
 
         /// <summary>Radius (meters) inside which the zombie scans for hated peds to hunt.</summary>
-        public float SensingRange = 120f;
+        public float SensingRange = 90f;
 
         /// <summary>Minimum milliseconds between two target scans per zombie.</summary>
         public long TargetScanIntervalMs = 2000;

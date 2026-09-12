@@ -24,13 +24,14 @@ namespace Extinction.Tests
         }
 
         [Fact]
-        public void AcquiresTargetBeyondAcquisitionRangeUpToVisionDistanceRegardlessOfLineOfSight()
+        public void BeyondAcquisitionRangeRequiresLineOfSight()
         {
             var config = Config();
 
-            Assert.True(ZombieSight.CanAcquire(80f, hasClearLineOfSight: false, config));
+            Assert.False(ZombieSight.CanAcquire(80f, hasClearLineOfSight: false, config));
             Assert.True(ZombieSight.CanAcquire(80f, hasClearLineOfSight: true, config));
-            Assert.True(ZombieSight.CanAcquire(90f, hasClearLineOfSight: false, config));
+            Assert.False(ZombieSight.CanAcquire(90f, hasClearLineOfSight: false, config));
+            Assert.True(ZombieSight.CanAcquire(90f, hasClearLineOfSight: true, config));
         }
 
         [Fact]

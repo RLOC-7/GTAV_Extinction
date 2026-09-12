@@ -27,9 +27,10 @@ namespace Extinction.Zombies.Infection
         private InfectionConfig _config = new InfectionConfig();
         private ZombieManager _zombieManager;
         private Zones.ZoneManager _zoneManager;
+        private Shelter.ShelterManager _shelterManager;
+        private Progression.ProgressionManager _progressionManager;
         private long _lastSweepMs;
         private long _lastSeedMs;
-        private long _lastCleanupMs;
         private bool _reportedNoZombieSystem;
 
         /// <summary>Initializes the infection system bound to a game context.</summary>
@@ -62,8 +63,8 @@ namespace Extinction.Zombies.Infection
         {
             try
             {
-                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
-                return progression != null ? progression.Difficulty : 1.0;
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                return _progressionManager != null ? _progressionManager.Difficulty : 1.0;
             }
             catch { return 1.0; }
         }
@@ -87,8 +88,8 @@ namespace Extinction.Zombies.Infection
                 var pos = new WorldPosition(p.X, p.Y, p.Z);
                 if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
                 if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
-                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
-                return shelter != null && shelter.IsInTentSafezone(pos);
+                if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                return _shelterManager != null && _shelterManager.IsInTentSafezone(pos);
             }
             catch { return false; }
         }
@@ -161,16 +162,14 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
+            var nowMs = (long)Environment.TickCount;
+
             if (IsPlayerInSafeZone(player))
             {
                 return;
             }
 
-            if (_config.TotalInfection)
-            {
-                ApplyWorldSuppression();
-            }
-            else
+            if (!_config.TotalInfection)
             {
                 ApplyDensityMultiplier();
             }
@@ -184,13 +183,6 @@ namespace Extinction.Zombies.Infection
                 }
 
                 return;
-            }
-
-            var nowMs = (long)Environment.TickCount;
-
-            if (_config.TotalInfection)
-            {
-                MaybeCleanupWorld(player, nowMs);
             }
 
             if (nowMs - _lastSweepMs < _config.IntervalMs)
@@ -283,164 +275,6 @@ namespace Extinction.Zombies.Infection
         /// <inheritdoc />
         public void Shutdown()
         {
-            if (!_config.Enabled || !_config.TotalInfection)
-            {
-                return;
-            }
-
-            try
-            {
-                Function.Call(Hash.SET_MAX_WANTED_LEVEL, 5);
-                Function.Call(Hash.SET_CREATE_RANDOM_COPS, true);
-            }
-            catch (Exception ex)
-            {
-                Logger.Debug("Failed to restore world settings: {0}", ex.Message);
-            }
-        }
-
-        /// <summary>
-        /// Total-infection frame work: zeroes every ambient density so nothing
-        /// new spawns, and caps the wanted level. Runs every frame while the
-        /// mode is on (these natives only last one frame).
-        /// </summary>
-        private void ApplyWorldSuppression()
-        {
-            try
-            {
-                Function.Call(Hash.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
-                Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
-                Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
-                Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
-                Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
-                Game.MaxWantedLevel = _config.WantedLevel;
-            }
-            catch (Exception ex)
-            {
-                Logger.Debug("Failed to apply world suppression: {0}", ex.Message);
-            }
-        }
-
-        /// <summary>
-        /// Throttled cop/traffic cleanup around the player. Kept off the
-        /// per-frame path: enumerating the world every frame would waste the
-        /// budget these passes are meant to protect.
-        /// </summary>
-        private void MaybeCleanupWorld(Ped player, long nowMs)
-        {
-            if (nowMs - _lastCleanupMs < _config.CleanupIntervalMs)
-            {
-                return;
-            }
-
-            _lastCleanupMs = nowMs;
-
-            if (InfectionPolicy.ShouldClearCops(_config))
-            {
-                ClearCops(player);
-            }
-
-            if (_config.DeleteTrafficVehicles)
-            {
-                ClearTraffic(player);
-            }
-        }
-
-        private void ClearCops(Ped player)
-        {
-            try
-            {
-                Function.Call(Hash.SET_CREATE_RANDOM_COPS, false);
-
-                var p = player.Position;
-                Function.Call(Hash.CLEAR_AREA_OF_COPS, p.X, p.Y, p.Z, _config.CleanupRadius, 0);
-            }
-            catch (Exception ex)
-            {
-                Logger.Debug("Failed to clear cops: {0}", ex.Message);
-            }
-        }
-
-        private void ClearTraffic(Ped player)
-        {
-            Vehicle[] vehicles;
-            try
-            {
-                vehicles = GTA.World.GetNearbyVehicles(player.Position, _config.CleanupRadius);
-            }
-            catch (Exception ex)
-            {
-                Logger.Debug("Failed to enumerate vehicles for traffic cleanup: {0}", ex.Message);
-                return;
-            }
-
-            if (vehicles == null || vehicles.Length == 0)
-            {
-                return;
-            }
-
-            var removed = 0;
-            foreach (var vehicle in vehicles)
-            {
-                try
-                {
-                    if (vehicle == null || !vehicle.Exists())
-                    {
-                        continue;
-                    }
-
-                    if (vehicle.ClassType == VehicleClass.Trains)
-                    {
-                        Function.Call(Hash.SET_TRAIN_SPEED, vehicle, 0f);
-                        continue;
-                    }
-
-                    var driver = vehicle.Driver;
-                    var driverExists = driver != null && driver.Exists();
-                    var driverIsPlayer = driverExists && driver.Handle == player.Handle;
-                    var driverIsMission = false;
-                    if (driverExists)
-                    {
-                        try
-                        {
-                            driverIsMission = Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, driver);
-                        }
-                        catch (Exception)
-                        {
-                            // Treat as civilian when the check itself fails.
-                        }
-                    }
-
-                    if (!InfectionPolicy.ShouldDeleteTrafficVehicle(_config, driverExists, driverIsPlayer, driverIsMission))
-                    {
-                        continue;
-                    }
-
-                    if (vehicle.ClassType == VehicleClass.Planes && !driver.IsDead)
-                    {
-                        try
-                        {
-                            driver.Kill();
-                        }
-                        catch (Exception)
-                        {
-                            // The vehicle deletion below still removes the wreck.
-                        }
-                    }
-
-                    vehicle.Delete();
-                    removed++;
-                }
-                catch (Exception ex)
-                {
-                    Logger.Debug("Failed to clear traffic vehicle: {0}", ex.Message);
-                }
-            }
-
-            if (removed > 0)
-            {
-                Logger.Debug("Total infection cleared {0} traffic vehicle(s).", removed);
-            }
         }
 
         /// <summary>
@@ -459,6 +293,12 @@ namespace Extinction.Zombies.Infection
                     {
                         continue;
                     }
+
+                    try
+                    {
+                        if (Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, ped)) continue;
+                    }
+                    catch { }
 
                     if ((convertedHandles != null && convertedHandles.Contains(ped.Handle))
                         || _zombieManager.IsPedConverted(ped))
@@ -589,6 +429,12 @@ namespace Extinction.Zombies.Infection
                 {
                     return false;
                 }
+
+                try
+                {
+                    if (World.AnimalPed.IsAnimal(ped)) return false;
+                }
+                catch { }
 
                 if (ped.IsDead || !ped.IsOnFoot)
                 {

@@ -23,6 +23,7 @@ namespace Extinction.Zombies
         private long _lastIdleWanderMs;
         private long _lastChaseTaskMs;
         private long _lastAudioMs;
+        private long _lastSpeechMuteMs;
         private bool _feeding;
         private WorldPosition _lastChaseOrderTarget;
 
@@ -38,6 +39,9 @@ namespace Extinction.Zombies
 
         /// <summary>Damage applied to the player per successful attack swing.</summary>
         public int AttackDamage { get; set; }
+
+        /// <summary>Reach (meters) validated before a swing lands; swings beyond it whiff.</summary>
+        public float AttackRange { get; set; } = 2.2f;
 
         /// <summary>Movement clip set applied while alive, so it can be reset on cleanup.</summary>
         public string MovementClipSet { get; set; }
@@ -72,6 +76,12 @@ namespace Extinction.Zombies
 
         /// <summary>Whether to groan (pain audio + facial anim) while hunting.</summary>
         public bool PlayAudio { get; set; }
+
+        /// <summary>Whether ambient dialogue lines are cut (screams preserved).</summary>
+        public bool MuteSpeech { get; set; } = true;
+
+        /// <summary>Minimum milliseconds between two speech-cut passes.</summary>
+        public long SpeechMuteMs { get; set; } = 1500;
 
         /// <summary>Target of the last performed attack swing, if any.</summary>
         public Ped LastAttackTarget { get; private set; }
@@ -143,6 +153,8 @@ namespace Extinction.Zombies
             ApplyDeath();
             return;
         }
+
+        MaybeMuteSpeech(nowMs);
 
         if (Status.State == ZombieState.Attacking)
         {
@@ -275,6 +287,14 @@ namespace Extinction.Zombies
             {
                 ClearTasks();
 
+                if (!IsInReach(target))
+                {
+                    _logger.Debug("Attack whiffed for zombie {0}.", Status.Id);
+                    ai.CompleteAttack(Status, nowMs);
+                    _appliedTaskState = (ZombieState)(-1);
+                    return;
+                }
+
                 if (TryJumpAttack(target, roll))
                 {
                     ai.CompleteAttack(Status, nowMs);
@@ -312,9 +332,20 @@ namespace Extinction.Zombies
             }
         }
 
+        private bool IsInReach(Ped target)
+        {
+            try
+            {
+                if (target == null || !target.Exists() || Ped == null || !Ped.Exists()) return false;
+                if (Ped.Position.DistanceTo(target.Position) > AttackRange * 1.5f) return false;
+                return ZombieLos.HasClearSight(Ped, target);
+            }
+            catch { return false; }
+        }
+
         private bool TryJumpAttack(Ped target, double roll)
         {
-            if (JumpAttackChance <= 0 || roll >= JumpAttackChance)
+            if (JumpAttackChance <= 0 || roll >= JumpAttackChance || Status.Tackled)
             {
                 return false;
             }
@@ -326,8 +357,14 @@ namespace Extinction.Zombies
 
             try
             {
+                PlayAttackAnimation();
                 Ped.Task.Jump();
                 target.Ragdoll(2000, RagdollType.Relax);
+                int damage = Math.Max(1, (int)Math.Round(AttackDamage * 0.25 * Status.DamageDealtScale));
+                Function.Call(Hash.APPLY_DAMAGE_TO_PED, target, damage, true, true);
+                LastAttackTarget = target;
+                AttackPerformed = true;
+                Status.Tackled = true;
                 return true;
             }
             catch (Exception ex)
@@ -375,6 +412,28 @@ namespace Extinction.Zombies
             {
                 _logger.Debug("Feed anim failed for zombie {0}: {1}", Status.Id, ex.Message);
                 _feeding = false;
+            }
+        }
+
+        /// <summary>
+        /// Cuts ambient dialogue lines (greetings/comments) so zombies only
+        /// scream, roar or groan. Short cries slip through between passes;
+        /// pain audio, hunt cries and third-party walker sounds are kept.
+        /// </summary>
+        private void MaybeMuteSpeech(long nowMs)
+        {
+            if (!MuteSpeech || SpeechMuteMs <= 0) return;
+            if (nowMs - _lastSpeechMuteMs < SpeechMuteMs) return;
+            _lastSpeechMuteMs = nowMs;
+            try
+            {
+                var ped = Ped;
+                if (ped == null || !ped.Exists() || ped.IsDead) return;
+                Function.Call(Hash.STOP_PED_SPEAKING, ped, true);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Speech mute failed for zombie {0}: {1}", Status.Id, ex.Message);
             }
         }
 
@@ -524,25 +583,36 @@ namespace Extinction.Zombies
             var dict = string.IsNullOrWhiteSpace(AttackAnimDict) ? "melee@unarmed@streamed_core" : AttackAnimDict;
             var anim = string.IsNullOrWhiteSpace(AttackAnimName) ? "heavy_punch_a" : AttackAnimName;
 
-            Function.Call(Hash.REQUEST_ANIM_DICT, dict);
-            if (!Function.Call<bool>(Hash.HAS_ANIM_DICT_LOADED, dict))
-            {
-                return;
-            }
+            if (TryPlayAnim(dict, anim)) return;
+            TryPlayAnim("melee@unarmed@streamed_core", "heavy_punch_a");
+        }
 
-            Function.Call(
-                Hash.TASK_PLAY_ANIM,
-                Ped,
-                dict,
-                anim,
-                2.0f,
-                -2.0f,
-                -1,
-                0,
-                0f,
-                false,
-                false,
-                false);
+        private bool TryPlayAnim(string dict, string anim)
+        {
+            try
+            {
+                Function.Call(Hash.REQUEST_ANIM_DICT, dict);
+                if (!Function.Call<bool>(Hash.HAS_ANIM_DICT_LOADED, dict))
+                {
+                    return false;
+                }
+
+                Function.Call(
+                    Hash.TASK_PLAY_ANIM,
+                    Ped,
+                    dict,
+                    anim,
+                    8.0f,
+                    -8.0f,
+                    1000,
+                    16,
+                    0f,
+                    false,
+                    false,
+                    false);
+                return true;
+            }
+            catch { return false; }
         }
 
         private void StandStill()

@@ -45,12 +45,12 @@ namespace Extinction.Zombies
 
             if (zombie.State == ZombieState.Dead)
             {
-                if (zombie.Position.DistanceTo(playerPosition) > config.CorpseCullDistance) return true;
-                long deadFor = nowMs - zombie.DeathTimeMs;
+                long deadFor = Core.GameClock.ElapsedMs(nowMs, zombie.DeathTimeMs);
                 if (deadFor < config.DeadDespawnDelayMs) return false;
-                if (isVisible) return false;
-                if (lastLootMs > 0 && nowMs - lastLootMs < config.CorpseLootGraceMs
+                if (lastLootMs > 0 && Core.GameClock.ElapsedMs(nowMs, lastLootMs) < config.CorpseLootGraceMs
                     && deadFor < config.CorpseLootCapMs) return false;
+                var distance = zombie.Position.DistanceTo(playerPosition);
+                if (isVisible && deadFor < config.CorpseLootCapMs && distance <= config.CorpseCullDistance) return false;
                 return true;
             }
 
@@ -60,7 +60,7 @@ namespace Extinction.Zombies
                 return false;
             }
 
-            if (nowMs - zombie.ExemptUntilMs < 0)
+            if (Core.GameClock.ElapsedMs(nowMs, zombie.ExemptUntilMs) < 0)
             {
                 return false;
             }
@@ -70,7 +70,7 @@ namespace Extinction.Zombies
                 return false;
             }
 
-            if (lastSeenMs > 0 && nowMs - lastSeenMs < config.SeenGraceMs)
+            if (lastSeenMs > 0 && Core.GameClock.ElapsedMs(nowMs, lastSeenMs) < config.SeenGraceMs)
             {
                 return false;
             }

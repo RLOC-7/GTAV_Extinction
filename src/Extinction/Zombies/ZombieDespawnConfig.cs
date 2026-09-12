@@ -29,7 +29,8 @@ namespace Extinction.Zombies
         public long CorpseLootCapMs = 300000;
 
         /// <summary>
-        /// Corpses farther than this from the player despawn regardless.
+        /// On-screen protection only applies within this distance; farther
+        /// corpses clean up once grace and loot checks pass, even on screen.
         /// </summary>
         public float CorpseCullDistance = 100f;
 

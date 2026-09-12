@@ -213,6 +213,35 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void ChasingGivesUpWithoutSightAfterLoseSightMs()
+        {
+            var config = new ZombieAIConfig { LoseSightMs = 5000 };
+            var ai = new ZombieAI(config);
+            var zombie = Zombie(P(0, 0));
+            zombie.State = ZombieState.Chasing;
+            zombie.LastSeenTargetMs = 1000;
+
+            ai.Update(zombie, Target(P(50, 0), 50f, canSee: false), nowMs: 5999);
+            Assert.Equal(ZombieState.Chasing, zombie.State);
+
+            ai.Update(zombie, Target(P(50, 0), 50f, canSee: false), nowMs: 6000);
+            Assert.Equal(ZombieState.Searching, zombie.State);
+        }
+
+        [Fact]
+        public void AttackingGivesUpWithoutSightAfterLoseSightMs()
+        {
+            var config = new ZombieAIConfig { AttackRange = 2.2f, LoseSightMs = 5000 };
+            var ai = new ZombieAI(config);
+            var zombie = Zombie(P(0, 0));
+            zombie.State = ZombieState.Attacking;
+            zombie.LastSeenTargetMs = 1000;
+
+            ai.Update(zombie, Target(P(1, 0), 1f, canSee: false), nowMs: 6000);
+            Assert.Equal(ZombieState.Searching, zombie.State);
+        }
+
+        [Fact]
         public void NullZombieIsIgnored()
         {
             var ai = new ZombieAI(new ZombieAIConfig());

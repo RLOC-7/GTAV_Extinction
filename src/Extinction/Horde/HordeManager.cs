@@ -127,7 +127,8 @@ namespace Extinction.Horde
                 DispersalProximity = ReadFloat(config, "Horde", "DispersalProximity", 12f),
                 ScatterRadius = ReadFloat(config, "Horde", "ScatterRadius", 40f),
                 MaxHordePlayerDistance = ReadFloat(config, "Horde", "MaxHordePlayerDistance", 500f),
-                DispersalGraceMs = config.GetInt("Horde", "DispersalGraceMs", 60000)
+                DispersalGraceMs = config.GetInt("Horde", "DispersalGraceMs", 60000),
+                ExHordeGraceMs = Math.Max(0, config.GetInt("Despawn", "ExHordeGraceMs", 60000))
             };
 
             if (_hordeConfig.MaxMembers < _hordeConfig.MinMembers)
@@ -178,8 +179,8 @@ namespace Extinction.Horde
             _lastTickMs = (long)Environment.TickCount;
 
             var hour = TryGetHour();
-            DesiredPopulation = (int)Math.Round(Zones.DensityPolicy.DesiredPopulation(
-                ReadDesiredPopulation(hour), CurrentZoneDensity(), _zombieManager.MaxGlobal) * Difficulty());
+            DesiredPopulation = Math.Min(_zombieManager.MaxGlobal, (int)Math.Round(Zones.DensityPolicy.DesiredPopulation(
+                ReadDesiredPopulation(hour), CurrentZoneDensity(), _zombieManager.MaxGlobal) * Difficulty()));
 
             if (_hordes.Count < _hordeConfig.MaxActive)
             {
@@ -267,8 +268,10 @@ namespace Extinction.Horde
                     continue;
                 }
 
-                _zombieManager.QueueSpawn(typeConfig.Type, memberPosition, isHordeMember: true, hordeId: horde.Id);
-                horde.PendingSpawnCount++;
+                if (_zombieManager.QueueSpawn(typeConfig.Type, memberPosition, isHordeMember: true, hordeId: horde.Id))
+                {
+                    horde.PendingSpawnCount++;
+                }
             }
 
             if (horde.PendingSpawnCount == 0)
@@ -429,7 +432,7 @@ namespace Extinction.Horde
 
         private void ReleaseHorde(Horde horde)
         {
-            long exemptUntil = (long)Environment.TickCount + 60000;
+            long exemptUntil = (long)Environment.TickCount + _hordeConfig.ExHordeGraceMs;
             foreach (var id in horde.MemberIds)
             {
                 _zombieManager.SetHordeFlags(id, false, null);
@@ -447,7 +450,7 @@ namespace Extinction.Horde
                 return;
             }
 
-            horde.PendingSpawnCount--;
+            horde.PendingSpawnCount = Math.Max(0, horde.PendingSpawnCount - 1);
 
             if (zombieId >= 0)
             {
@@ -485,6 +488,11 @@ namespace Extinction.Horde
                 var ground = WorldGeometry.TryGetGround(x, y, _playerPosition.Z);
                 if (ground.HasValue)
                 {
+                    try
+                    {
+                        if (_zoneManager != null && _zoneManager.IsSpawnBlocked(ground.Value)) continue;
+                    }
+                    catch { }
                     return ground.Value;
                 }
             }

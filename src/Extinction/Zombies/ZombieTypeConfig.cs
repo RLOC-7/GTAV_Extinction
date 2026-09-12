@@ -37,6 +37,15 @@ namespace Extinction.Zombies
         public bool PlayAudio = false;
 
         /// <summary>
+        /// Whether ambient dialogue lines are cut on this type (screams,
+        /// pain cries and hunt audio are preserved).
+        /// </summary>
+        public bool MuteSpeech = true;
+
+        /// <summary>Minimum milliseconds between two speech-cut passes.</summary>
+        public long SpeechMuteMs = 1500;
+
+        /// <summary>
         /// Radius of the scream this type emits while active. Zero means the
         /// type never screams.
         /// </summary>
@@ -47,5 +56,11 @@ namespace Extinction.Zombies
 
         /// <summary>AI tuning for this type (walk/chase speeds, perception...).</summary>
         public ZombieAIConfig AI = new ZombieAIConfig();
+
+        /// <summary>Combat movement style (0 stationary, 1 defensive, 2 offensive, 3 suicidal).</summary>
+        public int CombatMovement = 1;
+
+        /// <summary>Combat range (0 near, 1 medium, 2 far).</summary>
+        public int CombatRange;
     }
 }

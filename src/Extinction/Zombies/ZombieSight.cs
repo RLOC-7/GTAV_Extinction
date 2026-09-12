@@ -2,10 +2,10 @@ namespace Extinction.Zombies
 {
     /// <summary>
     /// Pure rules deciding whether a zombie has a fix on the player this tick.
-    /// Acquisition is proximity-based: zombies "sense" a nearby player even
-    /// behind cover, so a clear sight line is not required anywhere inside the
-    /// vision envelope. This keeps urban zombies hunting instead of freezing
-    /// behind buildings. Kept apart from the game adapter so the thresholds are
+    /// Inside <see cref="ZombieAIConfig.AcquisitionDistance"/> zombies "sense"
+    /// a nearby victim even behind cover; between acquisition and vision range
+    /// a clear sight line is required, so breaking line of sight shakes a
+    /// distant pursuer. Kept apart from the game adapter so the thresholds are
     /// unit-testable.
     /// </summary>
     public static class ZombieSight
@@ -20,7 +20,17 @@ namespace Extinction.Zombies
                 return false;
             }
 
-            return targetDistance <= config.VisionDistance;
+            if (targetDistance <= config.AcquisitionDistance)
+            {
+                return true;
+            }
+
+            if (targetDistance > config.VisionDistance)
+            {
+                return false;
+            }
+
+            return hasClearLineOfSight;
         }
     }
 }

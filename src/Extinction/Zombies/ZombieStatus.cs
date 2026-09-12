@@ -76,6 +76,21 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond before which no new target scan runs.</summary>
         public long NextTargetScanMs { get; set; }
 
+        /// <summary>Game-clock millisecond before which the cached sight check is reused.</summary>
+        public long NextLosCheckMs { get; set; }
+
+        /// <summary>Last line-of-sight result (true = clear).</summary>
+        public bool LastLosResult { get; set; } = true;
+
+        /// <summary>Game-clock millisecond the target was last seen clearly (0 = never).</summary>
+        public long LastSeenTargetMs { get; set; }
+
+        /// <summary>Game-clock millisecond feeding on the current corpse started (0 = not feeding).</summary>
+        public long FeedingSinceMs { get; set; }
+
+        /// <summary>True after this zombie landed its jumping tackle (once per instance).</summary>
+        public bool Tackled { get; set; }
+
         /// <summary>Game-clock millisecond the player last saw this zombie (0 = never).</summary>
         public long LastSeenMs { get; set; }
 

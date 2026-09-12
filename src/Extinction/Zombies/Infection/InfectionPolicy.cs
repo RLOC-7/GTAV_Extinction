@@ -75,7 +75,26 @@ namespace Extinction.Zombies.Infection
             bool driverIsPlayer,
             bool driverIsMissionEntity)
         {
-            if (config == null || !config.Enabled || !config.TotalInfection || !config.DeleteTrafficVehicles)
+            if (config == null)
+            {
+                return false;
+            }
+
+            return ShouldDeleteTrafficVehicle(
+                config.Enabled, config.TotalInfection, config.DeleteTrafficVehicles,
+                driverExists, driverIsPlayer, driverIsMissionEntity);
+        }
+
+        /// <summary>Primitive overload so the apocalypse profile decides without the infection config.</summary>
+        public static bool ShouldDeleteTrafficVehicle(
+            bool featureEnabled,
+            bool totalInfection,
+            bool deleteTraffic,
+            bool driverExists,
+            bool driverIsPlayer,
+            bool driverIsMissionEntity)
+        {
+            if (!featureEnabled || !totalInfection || !deleteTraffic)
             {
                 return false;
             }
@@ -86,7 +105,18 @@ namespace Extinction.Zombies.Infection
         /// <summary>Whether the cop cleanup pass runs on this frame.</summary>
         public static bool ShouldClearCops(InfectionConfig config)
         {
-            return config != null && config.Enabled && config.TotalInfection && config.ClearCops;
+            if (config == null)
+            {
+                return false;
+            }
+
+            return ShouldClearCops(config.Enabled, config.TotalInfection, config.ClearCops);
+        }
+
+        /// <summary>Primitive overload so the apocalypse profile decides without the infection config.</summary>
+        public static bool ShouldClearCops(bool featureEnabled, bool totalInfection, bool clearCops)
+        {
+            return featureEnabled && totalInfection && clearCops;
         }
 
         /// <summary>

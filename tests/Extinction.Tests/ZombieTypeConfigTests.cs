@@ -160,6 +160,47 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void SpeechMuteDefaultsOn()
+        {
+            var configs = ZombieTypeConfigParser.BuildAll(EmptyConfig());
+
+            foreach (var config in configs)
+            {
+                Assert.True(config.MuteSpeech);
+                Assert.Equal(1500, config.SpeechMuteMs);
+            }
+        }
+
+        [Fact]
+        public void SpeechMuteIsConfigurablePerTypeAndBaseline()
+        {
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".ini");
+            File.WriteAllText(path,
+                "[Zombie]\r\n" +
+                "SpeechMuteMs=3000\r\n" +
+                "[Type.Walker]\r\n" +
+                "MuteSpeech=false\r\n");
+
+            try
+            {
+                var config = new Configuration(path);
+                config.Load();
+
+                var walker = ZombieTypeConfigParser.Build(config, ZombieType.Walker);
+                Assert.False(walker.MuteSpeech);
+                Assert.Equal(3000, walker.SpeechMuteMs);
+
+                var runner = ZombieTypeConfigParser.Build(config, ZombieType.Runner);
+                Assert.True(runner.MuteSpeech);
+                Assert.Equal(3000, runner.SpeechMuteMs);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
         public void PickRespectsChanceWeights()
         {
             var configs = new[]
