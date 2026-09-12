@@ -15,9 +15,11 @@ namespace Extinction.Tests
             view.NextPage(7);
             Assert.Equal(1, view.Page);
             view.NextPage(7);
+            Assert.Equal(1, view.Page);
+            view.PrevPage(7);
             Assert.Equal(0, view.Page);
             view.PrevPage(7);
-            Assert.Equal(1, view.Page);
+            Assert.Equal(0, view.Page);
         }
 
         [Fact]
@@ -42,6 +44,18 @@ namespace Extinction.Tests
             Assert.Equal(2, view.PageCount(10));
             view.NextPage(10);
             Assert.Equal(6, view.SelectedIndex(10));
+        }
+
+        [Fact]
+        public void SetPageClampsToRange()
+        {
+            var view = new InventoryView { PageSize = 15 };
+            view.SetPage(5, 30);
+            Assert.Equal(1, view.Page);
+            view.SetPage(-3, 30);
+            Assert.Equal(0, view.Page);
+            view.SetPage(0, 0);
+            Assert.Equal(0, view.Page);
         }
 
         [Fact]

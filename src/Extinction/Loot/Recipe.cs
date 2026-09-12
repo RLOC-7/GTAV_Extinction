@@ -85,6 +85,7 @@ namespace Extinction.Loot
             {
                 if (inventory.Get(kv.Key) < kv.Value) return false;
             }
+            if (inventory.Get(recipe.Result) + recipe.Count > inventory.MaxPerItem) return false;
             foreach (var kv in cost)
             {
                 if (!inventory.Consume(kv.Key, kv.Value)) return false;

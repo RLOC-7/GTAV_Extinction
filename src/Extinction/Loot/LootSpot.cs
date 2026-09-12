@@ -14,13 +14,25 @@ namespace Extinction.Loot
 
         public long CooldownMs { get; }
 
-        public LootSpot(string name, WorldPosition position, float radius, string table, long cooldownMs)
+        public int BonusRolls { get; }
+
+        public bool OneShot { get; }
+
+        public int BonusWeapons { get; }
+
+        public string AnimAction { get; }
+
+        public LootSpot(string name, WorldPosition position, float radius, string table, long cooldownMs, int bonusRolls = 0, bool oneShot = false, string animAction = null, int bonusWeapons = 0)
         {
             Name = name;
             Position = position;
             Radius = radius;
             Table = table;
             CooldownMs = cooldownMs;
+            BonusRolls = bonusRolls < 0 ? 0 : bonusRolls;
+            OneShot = oneShot;
+            AnimAction = string.IsNullOrEmpty(animAction) ? string.Empty : animAction;
+            BonusWeapons = bonusWeapons < 0 ? 0 : bonusWeapons;
         }
     }
 }

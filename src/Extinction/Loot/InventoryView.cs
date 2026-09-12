@@ -45,15 +45,21 @@ namespace Extinction.Loot
         public void NextPage(int total)
         {
             int pages = PageCount(total);
-            Page = (Page + 1) % pages;
+            if (Page < pages - 1) Page++;
             Cursor = 0;
         }
 
         public void PrevPage(int total)
         {
-            int pages = PageCount(total);
-            Page = (Page - 1 + pages) % pages;
+            if (Page > 0) Page--;
             Cursor = 0;
+        }
+
+        /// <summary>Sets the page, clamped to the available range.</summary>
+        public void SetPage(int page, int total)
+        {
+            int pages = PageCount(total);
+            Page = Math.Max(0, Math.Min(pages - 1, page));
         }
 
         /// <summary>Sets the cursor, clamped to the visible page.</summary>

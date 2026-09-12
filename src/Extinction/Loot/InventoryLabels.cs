@@ -33,6 +33,7 @@ namespace Extinction.Loot
                 case "EMPTYBOTTLE": return "Garrafa vazia";
                 case "PLANK": return "Tabua";
                 case "MAP": return "Mapa";
+                case "GPS": return "GPS";
                 case "REPAIRKIT": return "Kit reparo";
                 case "ALCOHOL": return "Alcool";
                 case "BATTERY": return "Bateria";
@@ -71,6 +72,9 @@ namespace Extinction.Loot
                 case "SAND": return "Areia";
                 case "CEMENT": return "Cimento";
                 case "STONE": return "Pedra";
+                case "ELECTRONICS": return "Eletronicos";
+                case "PARKMETER": return "Parquimetro";
+                case "LOCKPICK": return "Gazua";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));
@@ -106,6 +110,7 @@ namespace Extinction.Loot
                 case "SALINEBAG":
                 case "IRONTABLETS":
                 case "IVSALINEBAG":
+                case "EMPTYBOTTLE":
                 case "COOKEDMEAT":
                 case "RAWMEAT":
                 case "PIPEBOMB":

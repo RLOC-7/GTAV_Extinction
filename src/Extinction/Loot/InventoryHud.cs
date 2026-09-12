@@ -23,6 +23,7 @@ namespace Extinction.Loot
 
         private const int SkillCols = 3;
         private const int SkillRows = 2;
+        private static readonly int SkillCount = Enum.GetValues(typeof(Progression.SkillId)).Length;
         private const int AchCols = 6;
         private const int AchRows = 2;
 
@@ -30,6 +31,9 @@ namespace Extinction.Loot
         private readonly InventoryView _craftView = new InventoryView();
         private readonly InventoryView _achView = new InventoryView();
         private int _skillCursor;
+        private int _seenInventoryVersion = -1;
+        private bool _refreshDirty = true;
+        private Shelter.ShelterManager _shelterManager;
         private List<KeyValuePair<string, int>> _items = new List<KeyValuePair<string, int>>();
         private List<Recipe> _basicRecipes = new List<Recipe>();
         private MenuTheme _theme = MenuTheme.Default();
@@ -37,6 +41,7 @@ namespace Extinction.Loot
         private int _gridCols = 5;
         private int _gridRows = 3;
         private string _rankDir;
+        private readonly ItemIconCache _icons = new ItemIconCache();
 
         /// <summary>Craft grid rows; the rest of the panel shows the detail area.</summary>
         private const int CraftGridRows = 2;
@@ -59,6 +64,7 @@ namespace Extinction.Loot
                 Toggle();
             }
 
+            CloseOtherMenus();
             _tab = tab;
             ResetViews();
             Refresh();
@@ -90,6 +96,7 @@ namespace Extinction.Loot
             _achView.PageSize = AchCols * AchRows;
             _theme = MenuTheme.FromConfig(cfg);
             _rankDir = ResolveRankDir();
+            _icons.SetDirectory(ResolveItemsDir());
             Logger.Info("Inventory HUD initialized (grid={0}x{1}).", _gridCols, _gridRows);
         }
 
@@ -115,10 +122,41 @@ namespace Extinction.Loot
             return null;
         }
 
+        private string ResolveItemsDir()
+        {
+            try
+            {
+                var cfgPath = _context.Configuration?.FilePath;
+                if (!string.IsNullOrEmpty(cfgPath))
+                {
+                    var scriptsDir = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(cfgPath));
+                    if (!string.IsNullOrEmpty(scriptsDir))
+                    {
+                        var deployed = System.IO.Path.Combine(scriptsDir, "assets", "hud", "items");
+                        if (System.IO.Directory.Exists(deployed)) return deployed;
+                    }
+                }
+
+                var local = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "hud", "items");
+                if (System.IO.Directory.Exists(local)) return local;
+            }
+            catch { }
+            return null;
+        }
+
         public void Toggle()
         {
             IsOpen = !IsOpen;
-            if (IsOpen) { _gridView.Reset(); _craftView.Reset(); _tab = Tab.Grid; Refresh(); }
+            if (IsOpen) { CloseOtherMenus(); _gridView.Reset(); _craftView.Reset(); _tab = Tab.Grid; Refresh(); Core.GameAudio.Select(_context.Configuration); }
+            else Core.GameAudio.Back(_context.Configuration);
+        }
+
+        private void CloseOtherMenus()
+        {
+            try { var m = _context.Services.Resolve<Survivors.TraderHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = _context.Services.Resolve<Shelter.ShelterHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = _context.Services.Resolve<Debug.SystemMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = _context.Services.Resolve<Debug.DebugMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
         }
 
         public void Close()
@@ -130,16 +168,23 @@ namespace Extinction.Loot
         public void MoveCursor(int delta)
         {
             if (!IsOpen) return;
-            Refresh();
-            if (_tab == Tab.Craft) { _craftView.MoveCursor(delta * _gridCols, _basicRecipes.Count); return; }
-            if (_tab == Tab.Skills) { _skillCursor = Math.Max(0, Math.Min(5, _skillCursor + delta * SkillCols)); return; }
+            RefreshIfDirty();
+            if (_tab == Tab.Craft) { MoveGridVertical(_craftView, delta, _gridCols, _basicRecipes.Count); return; }
+            if (_tab == Tab.Skills) { _skillCursor = Math.Max(0, Math.Min(SkillCount - 1, _skillCursor + delta * SkillCols)); return; }
             if (_tab == Tab.Achievements)
             {
-                _achView.MoveCursor(delta * AchCols, Progression.AchievementDefs.All.Length);
+                MoveGridVertical(_achView, delta, AchCols, Progression.AchievementDefs.All.Length);
                 return;
             }
 
-            _gridView.MoveCursor(delta * _gridCols, _items.Count);
+            MoveGridVertical(_gridView, delta, _gridCols, _items.Count);
+        }
+
+        private static void MoveGridVertical(InventoryView view, int delta, int cols, int total)
+        {
+            var mv = GridNav.MoveVertical(view.Cursor, view.Page, Math.Sign(delta), cols, total, view.PageSize);
+            view.SetPage(mv.Page, total);
+            view.SetCursor(mv.Cursor, total);
         }
 
         /// <summary>
@@ -148,7 +193,7 @@ namespace Extinction.Loot
         public void MoveCursorHorizontal(int delta)
         {
             if (!IsOpen) return;
-            Refresh();
+            RefreshIfDirty();
             if (_tab == Tab.Craft)
             {
                 int visible = Math.Min(_craftView.PageSize, _basicRecipes.Count - _craftView.Page * _craftView.PageSize);
@@ -158,7 +203,7 @@ namespace Extinction.Loot
 
             if (_tab == Tab.Skills)
             {
-                _skillCursor = GridNav.MoveHorizontal(_skillCursor, delta, SkillCols, 6);
+                _skillCursor = GridNav.MoveHorizontal(_skillCursor, delta, SkillCols, SkillCount);
                 return;
             }
 
@@ -177,7 +222,7 @@ namespace Extinction.Loot
         public void ChangePage(int delta)
         {
             if (!IsOpen) return;
-            Refresh();
+            RefreshIfDirty();
             if (_tab == Tab.Craft)
             {
                 if (delta > 0) _craftView.NextPage(_basicRecipes.Count);
@@ -192,6 +237,8 @@ namespace Extinction.Loot
                 else _achView.PrevPage(total);
                 return;
             }
+
+            if (_tab == Tab.Skills) return;
 
             if (delta > 0) _gridView.NextPage(_items.Count);
             else _gridView.PrevPage(_items.Count);
@@ -218,13 +265,14 @@ namespace Extinction.Loot
                 if (craftIndex < 0) return;
                 Shelter.ShelterManager shelter = null;
                 try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
-                if (shelter != null && shelter.Craft(_basicRecipes[craftIndex].Name)) Refresh();
+                if (shelter == null) return;
+                if (shelter.Craft(_basicRecipes[craftIndex].Name)) { Refresh(); Core.GameAudio.Select(_context.Configuration); }
+                else Core.GameAudio.Error(_context.Configuration);
                 return;
             }
             int index = _gridView.SelectedIndex(_items.Count);
             if (index < 0) return;
             string id = _items[index].Key;
-            if (!InventoryLabels.IsUsable(id)) return;
             if (id.Equals("TENT", StringComparison.OrdinalIgnoreCase)
                 || id.Equals("WORKBENCH", StringComparison.OrdinalIgnoreCase)
                 || id.StartsWith("BUILD_", StringComparison.OrdinalIgnoreCase))
@@ -232,6 +280,19 @@ namespace Extinction.Loot
                 if (ActivatePlacement(id)) Close();
                 return;
             }
+            if (id.Equals("PARKMETER", StringComparison.OrdinalIgnoreCase))
+            {
+                if (ActivateParkMeter()) Close();
+                return;
+            }
+            if (id.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
+            {
+                var ammoUser = Survival();
+                if (ammoUser != null && ammoUser.UseAmmo(id)) { Refresh(); Core.GameAudio.Select(_context.Configuration); }
+                else Core.GameAudio.Error(_context.Configuration);
+                return;
+            }
+            if (!InventoryLabels.IsUsable(id)) return;
             var survival = Survival();
             if (survival == null) return;
             long nowMs = Environment.TickCount;
@@ -249,6 +310,7 @@ namespace Extinction.Loot
                 case "IRONTABLETS": survival.UseIron(); break;
                 case "BACKPACK": survival.UseBackpack(); break;
                 case "DIRTYWATER": survival.TryDrinkDirty(); break;
+                case "EMPTYBOTTLE": survival.TryFillBottle(); break;
                 case "IVSALINEBAG": survival.UseIVSalineBag(); break;
                 case "MULTIVITAMIN": survival.UseMultivitamin(); break;
                 case "RAWMEAT": survival.TryEatRaw(); break;
@@ -265,8 +327,7 @@ namespace Extinction.Loot
             if (!IsOpen) return;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
-            try { if (player.IsInVehicle()) { Close(); return; } } catch { }
-            Refresh();
+            RefreshIfDirty();
             if (_tab == Tab.Grid) DrawGrid();
             else if (_tab == Tab.Craft) DrawCraft();
             else if (_tab == Tab.Skills) DrawSkills();
@@ -281,7 +342,7 @@ namespace Extinction.Loot
             if (progression.SpendSkillPoint(skill))
             {
                 Logger.Info("Skill point spent on {0}.", skill);
-                Notification.Show($"{Progression.SkillLabels.DisplayName(skill)} +1!");
+                Notify.Show($"{Progression.SkillLabels.DisplayName(skill)} +1!");
             }
         }
 
@@ -293,7 +354,9 @@ namespace Extinction.Loot
 
         private void Refresh()
         {
+            _refreshDirty = false;
             var survival = Survival();
+            _seenInventoryVersion = survival != null ? survival.Inventory.Version : -1;
             _items.Clear();
             if (survival != null)
             {
@@ -303,16 +366,27 @@ namespace Extinction.Loot
             }
             _gridView.Clamp(_items.Count);
             _basicRecipes.Clear();
-            Shelter.ShelterManager shelter = null;
-            try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
-            if (shelter != null)
+            try
             {
-                foreach (var recipe in shelter.Recipes)
+                if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                if (_shelterManager != null)
                 {
-                    if (recipe.Basic) _basicRecipes.Add(recipe);
+                    foreach (var recipe in _shelterManager.Recipes)
+                    {
+                        if (recipe.Basic) _basicRecipes.Add(recipe);
+                    }
                 }
             }
+            catch { }
             _craftView.Clamp(_basicRecipes.Count);
+        }
+
+        private void RefreshIfDirty()
+        {
+            var survival = Survival();
+            int version = survival != null ? survival.Inventory.Version : -1;
+            if (_refreshDirty || version != _seenInventoryVersion) Refresh();
+            else { _gridView.Clamp(_items.Count); _craftView.Clamp(_basicRecipes.Count); }
         }
 
         private void DrawGrid()
@@ -329,7 +403,9 @@ namespace Extinction.Loot
 
             int pages = Math.Max(1, _gridView.PageCount(_items.Count));
             string subtitle = $"PESO: {totalKg:F1} / {capKg:F1} kg";
-            string footer = $"Pag {_gridView.Page + 1}/{pages} | Setas navega | PgUp/PgDn pagina | Enter usa | C fabrica";
+            string footer = _items.Count == 0
+                ? "Vazia | C fabrica"
+                : $"Pag {_gridView.Page + 1}/{pages} | Setas navega | PgUp/PgDn pagina | Enter usa | C fabrica";
             MenuChrome.DrawPanel(theme, panel, "MOCHILA", subtitle, footer);
 
             float barW = 150f * s;
@@ -361,7 +437,7 @@ namespace Extinction.Loot
             int visible = Math.Min(_gridView.PageSize, _items.Count - start);
             if (visible < 0) visible = 0;
 
-            SlotGrid.Draw(theme, cells, _gridView.Cursor);
+            SlotGrid.Draw(theme, cells, visible > 0 ? _gridView.Cursor : -1);
 
             if (_items.Count == 0)
             {
@@ -369,22 +445,35 @@ namespace Extinction.Loot
                 return;
             }
 
+            float nameScale = 0.24f * s * (_gridCols > 5 ? 5f / _gridCols : 1f);
+            float iconSize = slot - 54f * s;
             for (int i = 0; i < visible; i++)
             {
                 var kv = _items[start + i];
                 var cell = cells[i];
                 bool selected = i == _gridView.Cursor;
                 var nameColor = selected ? theme.Accent : theme.Text;
+                if (iconSize > 0)
+                {
+                    var icon = ItemIcons.Resolve(kv.Key);
+                    if (icon != null)
+                    {
+                        _icons.Draw(icon,
+                            cell.X + (slot - iconSize) / 2f, cell.Y + 6f * s,
+                            iconSize, Color.FromArgb(255, 255, 255, 255));
+                    }
+                }
+
                 try
                 {
                     var name = new TextElement(
                         ShortCell(InventoryLabels.DisplayName(kv.Key)),
-                        new PointF(cell.X + 8f * s, cell.Y + 8f * s),
-                        0.24f * s, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                        new PointF(cell.X + 8f * s, cell.Y + slot - 46f * s),
+                        nameScale, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                     name.Draw();
                     var count = new TextElement(
                         "x" + kv.Value,
-                        new PointF(cell.X + 8f * s, cell.Y + 8f * s + 22f * s),
+                        new PointF(cell.X + 8f * s, cell.Y + slot - 24f * s),
                         0.22f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                     count.Draw();
                 }
@@ -392,9 +481,10 @@ namespace Extinction.Loot
             }
         }
 
-        private static string ShortCell(string name)
+        private string ShortCell(string name)
         {
-            return InventoryLabels.Short(name);
+            int max = _gridCols <= 5 ? 14 : _gridCols <= 6 ? 12 : 10;
+            return InventoryLabels.Short(name, max);
         }
 
         private void DrawCraft()
@@ -430,6 +520,7 @@ namespace Extinction.Loot
             SlotGrid.Draw(theme, cells, _craftView.Cursor);
 
             var counts = survival != null ? survival.Inventory.Counts : null;
+            float craftIcon = slot - 54f * s;
             for (int i = 0; i < visible; i++)
             {
                 var recipe = _basicRecipes[start + i];
@@ -437,6 +528,17 @@ namespace Extinction.Loot
                 bool selected = i == _craftView.Cursor;
                 bool can = CraftingPolicy.CanCraft(counts, recipe, CraftDiscount());
                 var nameColor = selected ? theme.Accent : can ? theme.Text : theme.Muted;
+                if (craftIcon > 0)
+                {
+                    var icon = ItemIcons.Resolve(recipe.Result);
+                    if (icon != null)
+                    {
+                        _icons.Draw(icon,
+                            cell.X + (slot - craftIcon) / 2f, cell.Y + 6f * s,
+                            craftIcon, Color.FromArgb(255, 255, 255, 255));
+                    }
+                }
+
                 try
                 {
                     var name = new TextElement(
@@ -537,6 +639,18 @@ namespace Extinction.Loot
                 bool maxed = pts >= max;
                 var cell = cells[i];
                 var nameColor = selected ? theme.Accent : theme.Text;
+                float skillIcon = slot - 54f * s;
+                if (skillIcon > 0)
+                {
+                    var icon = Progression.SkillLabels.IconFile(skill);
+                    if (icon != null)
+                    {
+                        _icons.Draw(icon,
+                            cell.X + (slot - skillIcon) / 2f, cell.Y + 6f * s,
+                            skillIcon, Color.FromArgb(255, 255, 255, 255));
+                    }
+                }
+
                 try
                 {
                     var name = new TextElement(
@@ -658,6 +772,7 @@ namespace Extinction.Loot
 
             SlotGrid.Draw(theme, cells, _achView.Cursor);
 
+            float achIcon = slot - 54f * s;
             for (int i = 0; i < visible; i++)
             {
                 var def = defs[start + i];
@@ -665,6 +780,13 @@ namespace Extinction.Loot
                 bool done = progression != null && progression.State.Achievements.ContainsKey(def.Id);
                 bool selected = i == _achView.Cursor;
                 var nameColor = selected ? theme.Accent : done ? theme.Text : theme.Muted;
+                if (achIcon > 0 && !string.IsNullOrEmpty(def.Icon))
+                {
+                    _icons.Draw(def.Icon,
+                        cell.X + (slot - achIcon) / 2f, cell.Y + 6f * s,
+                        achIcon, Color.FromArgb(255, 255, 255, 255));
+                }
+
                 try
                 {
                     var name = new TextElement(
@@ -726,6 +848,21 @@ namespace Extinction.Loot
                 return shelter.StartWorkbenchPlacing(player, playerPos);
             }
             return shelter.StartPlacing(id, player, playerPos);
+        }
+
+        private bool ActivateParkMeter()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            try { if (player.IsInVehicle()) return false; } catch { }
+            World.VehicleGarage garage = null;
+            try { garage = _context.Services.Resolve<World.VehicleGarage>(); } catch { }
+            if (garage == null) return false;
+            if (!garage.PlaceGarage()) return false;
+            var survival = Survival();
+            try { survival?.Inventory.Consume("PARKMETER", 1); } catch { }
+            GTA.UI.Notification.Show("Parquimetro instalado!");
+            return true;
         }
 
         private double CraftDiscount()

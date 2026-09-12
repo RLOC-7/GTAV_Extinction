@@ -52,6 +52,9 @@ namespace Extinction.Loot
                 case "EMPTYBOTTLE": return 0.2;
                 case "CHLORINE": return 0.3;
                 case "GOLD": return 0.05;
+                case "ELECTRONICS": return 0.3;
+                case "PARKMETER": return 4.0;
+                case "LOCKPICK": return 0.2;
                 default:
                     if (id.StartsWith("BUILD_", StringComparison.OrdinalIgnoreCase)) return 2.5;
                     return DefaultUnitKg;
