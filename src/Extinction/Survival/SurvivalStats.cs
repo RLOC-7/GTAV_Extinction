@@ -40,6 +40,7 @@ namespace Extinction.Survival
             BleedExpiries.Clear();
             InfectionStage = InfectionStage.None;
             InfectionStageUntilMs = 0;
+            IsImmune = false;
         }
 
         public SurvivalStats Clone()

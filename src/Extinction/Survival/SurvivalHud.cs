@@ -31,6 +31,33 @@ namespace Extinction.Survival
 
         private Logger Logger => _context.Logger;
 
+        private int _minimapHandle = -1;
+        private long _lastHideMs;
+
+        private void HideVanillaBars()
+        {
+            if (!_config.HideVanillaBars) return;
+            long nowMs = System.Environment.TickCount;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastHideMs) < 500) return;
+            _lastHideMs = nowMs;
+            try
+            {
+                if (_minimapHandle < 0)
+                {
+                    _minimapHandle = GTA.Native.Function.Call<int>(GTA.Native.Hash.REQUEST_SCALEFORM_MOVIE, "minimap");
+                }
+                if (!GTA.Native.Function.Call<bool>(GTA.Native.Hash.HAS_SCALEFORM_MOVIE_LOADED, _minimapHandle))
+                {
+                    _minimapHandle = -1;
+                    return;
+                }
+                GTA.Native.Function.Call(GTA.Native.Hash.BEGIN_SCALEFORM_MOVIE_METHOD, _minimapHandle, "SETUP_HEALTH_ARMOUR");
+                GTA.Native.Function.Call(GTA.Native.Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 3);
+                GTA.Native.Function.Call(GTA.Native.Hash.END_SCALEFORM_MOVIE_METHOD);
+            }
+            catch { }
+        }
+
         public void Initialize()
         {
             var cfg = _context.Configuration;
@@ -45,7 +72,8 @@ namespace Extinction.Survival
                 Icons = cfg.GetBool("Hud", "Icons", true),
                 IconScale = (float)cfg.GetDouble("Hud", "IconScale", 1.0),
                 Layout = cfg.GetString("Hud", "Layout", "IconOnlyRight"),
-                IconMode = cfg.GetString("Hud", "IconMode", "Percent")
+                IconMode = cfg.GetString("Hud", "IconMode", "Percent"),
+                HideVanillaBars = cfg.GetBool("Hud", "HideVanillaBars", true)
             };
             _config.Scale = Math.Max(0.5f, Math.Min(2f, _config.Scale));
             _config.Opacity = Math.Max(0, Math.Min(255, _config.Opacity));
@@ -141,9 +169,10 @@ namespace Extinction.Survival
             return null;
         }
 
-public void Tick()
+        public void Tick()
         {
             if (!_config.Enabled) return;
+            HideVanillaBars();
 
             if (_survivalManager == null)
             {
@@ -160,6 +189,7 @@ public void Tick()
             double blood = stats != null ? stats.Blood : 100.0;
             int bleedStacks = stats != null ? stats.BleedStacks : 0;
             InfectionStage infectionStage = stats != null ? stats.InfectionStage : InfectionStage.None;
+            long infectionUntilMs = stats != null ? stats.InfectionStageUntilMs : 0;
 
             long nowMs = Environment.TickCount;
             for (int i = 0; i < 5; i++)
@@ -191,23 +221,47 @@ public void Tick()
                 }
             }
 
+            if (bleedStacks > 0)
+            {
+                var gb = BadgeSlot(0);
+                DrawStatusBadge(_bleedIconPath, _bleedIconLoaded, 0.1, bleedStacks + "x", gb, nowMs,
+                    bleedStacks >= 3, Color.FromArgb(255, 220, 50, 50));
+            }
+            if (infectionStage != InfectionStage.None)
+            {
+                double stageFraction = PlayerInfectionPolicy.StageFraction(infectionStage);
+                var gi = BadgeSlot(1);
+                string badge = infectionStage.ToString().ToUpperInvariant();
+                if (infectionStage != InfectionStage.Critical && infectionUntilMs > 0)
+                {
+                    long leftMs = Math.Max(0L, -Core.GameClock.ElapsedMs(nowMs, infectionUntilMs));
+                    if (leftMs > 0) badge += " " + World.SupplyDropPolicy.FormatTimer(leftMs);
+                }
+                DrawStatusBadge(_infectionIconPath, _infectionIconLoaded, stageFraction,
+                    badge, gi, nowMs,
+                    infectionStage == InfectionStage.Critical, Color.FromArgb(255, HudPolicy.IconTint(stageFraction)));
+            }
+        }
+
+        private HudPolicy.BarGeometry BadgeSlot(int slot)
+        {
             if (_config.Layout == "IconOnlyRight")
             {
-                if (bleedStacks > 0)
-                {
-                    var gb = HudPolicy.BadgeLayout(0, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
-                    DrawStatusBadge(_bleedIconPath, _bleedIconLoaded, 0.1, bleedStacks + "x", gb, nowMs,
-                        bleedStacks >= 3, Color.FromArgb(255, 220, 50, 50));
-                }
-                if (infectionStage != InfectionStage.None)
-                {
-                    double stageFraction = PlayerInfectionPolicy.StageFraction(infectionStage);
-                    var gi = HudPolicy.BadgeLayout(1, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
-                    DrawStatusBadge(_infectionIconPath, _infectionIconLoaded, stageFraction,
-                        infectionStage.ToString().ToUpperInvariant(), gi, nowMs,
-                        infectionStage == InfectionStage.Critical, Color.FromArgb(255, HudPolicy.IconTint(stageFraction)));
-                }
+                return HudPolicy.BadgeLayout(slot, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
             }
+            var hp = HudPolicy.HudLayout(0, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
+            float dy = (slot + 1) * 22f * _config.Scale;
+            return new HudPolicy.BarGeometry
+            {
+                X = hp.X,
+                Y = hp.Y - dy,
+                Width = hp.Width,
+                Height = 16f * _config.Scale,
+                LabelX = hp.LabelX,
+                LabelY = hp.LabelY - dy,
+                IconX = hp.IconX,
+                IconY = hp.IconY - dy
+            };
         }
 
         private void DrawStatusBadge(string iconPath, bool iconLoaded, double fraction, string badgeText, HudPolicy.BarGeometry g, long nowMs, bool isCritical, Color badgeColor)

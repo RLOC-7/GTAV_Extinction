@@ -11,6 +11,11 @@ namespace Extinction.Survival
         private const uint AssaultSupp = 0xA73D4664;
         private const uint PumpSupp = 0xE608B35E;
 
+        public static readonly uint[] SuppressorComponents =
+        {
+            PistolSupp, RifleSupp, AssaultSupp, PumpSupp
+        };
+
         private static readonly Dictionary<string, uint> Components = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase)
         {
             { "WEAPON_PISTOL", PistolFam },

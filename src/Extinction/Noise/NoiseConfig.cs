@@ -12,6 +12,9 @@ namespace Extinction.Noise
         /// <summary>How far a gunshot carries (meters).</summary>
         public float GunshotRadius = 90f;
 
+        /// <summary>How far a suppressed gunshot carries (meters).</summary>
+        public float SilencerRadius = 15f;
+
         /// <summary>Minimum milliseconds between two emitted gunshot noises.</summary>
         public long GunshotCooldownMs = 150;
 

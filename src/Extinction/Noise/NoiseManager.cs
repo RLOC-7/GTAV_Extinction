@@ -51,6 +51,7 @@ namespace Extinction.Noise
             {
                 Enabled = config.GetBool("Noise", "Enabled", true),
                 GunshotRadius = ReadFloat(config, "Noise", "GunshotRadius", 90f),
+                SilencerRadius = Math.Max(0f, ReadFloat(config, "Noise", "SilencerRadius", 15f)),
                 GunshotCooldownMs = config.GetInt("Noise", "GunshotCooldownMs", 150),
                 FootstepRadius = ReadFloat(config, "Noise", "FootstepRadius", 25f),
                 FootstepCooldownMs = config.GetInt("Noise", "FootstepCooldownMs", 1000),
@@ -95,7 +96,10 @@ namespace Extinction.Noise
             var shooting = player.IsShooting;
             if (shooting && !_wasShooting && nowMs - _lastGunshotMs >= _config.GunshotCooldownMs)
             {
-                Emit(NoiseType.Gunshot, position, (float)WeaponNoisePolicy.GunshotRadius(CurrentWeaponName(player), _config.GunshotRadius) * stealthScale);
+                double radius = CurrentWeaponSuppressed(player)
+                    ? _config.SilencerRadius
+                    : WeaponNoisePolicy.GunshotRadius(CurrentWeaponName(player), _config.GunshotRadius);
+                Emit(NoiseType.Gunshot, position, (float)radius * stealthScale);
                 _lastGunshotMs = nowMs;
             }
 
@@ -134,6 +138,27 @@ namespace Extinction.Noise
         {
             Bus?.Clear();
             Logger.Debug("Noise system shut down.");
+        }
+
+        private static bool CurrentWeaponSuppressed(Ped player)
+        {
+            try
+            {
+                var arg = new GTA.Native.OutputArgument();
+                GTA.Native.Function.Call(GTA.Native.Hash.GET_CURRENT_PED_WEAPON, player, arg, true);
+                uint current = arg.GetResult<uint>();
+                foreach (var component in Survival.WeaponSuppressorPolicy.SuppressorComponents)
+                {
+                    try
+                    {
+                        if (GTA.Native.Function.Call<bool>(GTA.Native.Hash.HAS_PED_GOT_WEAPON_COMPONENT, player, current, component))
+                            return true;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return false;
         }
 
         private static string CurrentWeaponName(Ped player)

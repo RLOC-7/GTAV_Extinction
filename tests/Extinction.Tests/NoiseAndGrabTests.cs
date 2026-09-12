@@ -21,6 +21,15 @@ namespace Extinction.Tests
             Assert.Equal(expected, WeaponNoisePolicy.GunshotRadius(weapon, 90.0));
         }
 
+        [Theory]
+        [InlineData(15.0, 15.0)]
+        [InlineData(0.0, 0.0)]
+        [InlineData(-5.0, 0.0)]
+        public void SuppressedRadius(double configured, double expected)
+        {
+            Assert.Equal(expected, WeaponNoisePolicy.SuppressedRadius(configured));
+        }
+
         [Fact]
         public void MovementRadiusLevels()
         {

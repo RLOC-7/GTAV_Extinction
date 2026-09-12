@@ -12,5 +12,6 @@ namespace Extinction.Survival
         public float IconScale = 1.0f;
         public string Layout = "IconOnlyRight"; // IconOnlyRight | HorizontalCenter | VerticalLeft
         public string IconMode = "Percent";     // Percent | DayZ | None
+        public bool HideVanillaBars = true;
     }
 }

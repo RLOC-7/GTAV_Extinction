@@ -34,6 +34,41 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void RoundTripPreservesArsenal()
+        {
+            var stats = new SurvivalStats();
+            var items = new Dictionary<string, int>();
+            var arsenal = new Dictionary<string, int> { { "WEAPON_PISTOL", 60 }, { "WEAPON_CARBINERIFLE", 120 } };
+            string text = SurvivalSave.Serialize(stats, items, 0, 0, 0, 0, false, arsenal);
+
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(text, data));
+            Assert.Equal(60, data.Arsenal["WEAPON_PISTOL"]);
+            Assert.Equal(120, data.Arsenal["WEAPON_CARBINERIFLE"]);
+        }
+
+        [Fact]
+        public void ArsenalSectionRejectsNonWeapons()
+        {
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse("[Arsenal]\nWEAPON_PISTOL=60\nCannedFood=3\nWEAPON_X=-5\n", data));
+            Assert.Equal(60, data.Arsenal["WEAPON_PISTOL"]);
+            Assert.False(data.Arsenal.ContainsKey("CannedFood"));
+            Assert.False(data.Arsenal.ContainsKey("WEAPON_X"));
+        }
+
+        [Fact]
+        public void RoundTripPreservesInfectionLeftMs()
+        {
+            var stats = new SurvivalStats { InfectionStage = InfectionStage.Incubating };
+            string text = SurvivalSave.Serialize(stats, new Dictionary<string, int>(), 0, 0, 0, 0, false, null, 42500);
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(text, data));
+            Assert.Equal(InfectionStage.Incubating, data.InfectionStage);
+            Assert.Equal(42500, data.InfectionStageLeftMs);
+        }
+
+        [Fact]
         public void TolerantParseIgnoresGarbage()
         {
             var data = new SurvivalSaveData();

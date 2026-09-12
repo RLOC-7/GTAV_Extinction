@@ -32,5 +32,16 @@ namespace Extinction.Tests
             Assert.Equal(100, s.Thirst);
             Assert.Equal(0, s.Fatigue);
         }
+
+        [Fact]
+        public void ClearAfflictionsResetsImmunity()
+        {
+            var s = new SurvivalStats { IsImmune = true, InfectionStage = InfectionStage.Symptomatic };
+            s.BleedExpiries.Add(1000L);
+            s.ClearAfflictions();
+            Assert.False(s.IsImmune);
+            Assert.Equal(InfectionStage.None, s.InfectionStage);
+            Assert.Empty(s.BleedExpiries);
+        }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Extinction.Core;
 using Extinction.Loot;
+using Extinction.UI;
 using GTA;
 using GTA.Native;
 using GTA.UI;
@@ -25,6 +26,7 @@ namespace Extinction.Survival
         private int _savedInventoryVersion = -1;
         private string _savedVitals = string.Empty;
         private Zones.ZoneManager _zoneManager;
+        private Shelter.ShelterManager _shelterManager;
         private float _lastPlayerHealth = -1f;
         private long _lastCombatMs;
         private double _safeHealPerSec = 1.4;
@@ -70,13 +72,13 @@ namespace Extinction.Survival
                 IronTickPercent = cfg.GetDouble("Survival", "IronTickPercent", 10.0),
                 IronTickMs = cfg.GetInt("Survival", "IronTickMs", 10000),
                 IronDurationMs = cfg.GetInt("Survival", "IronDurationMs", 60000),
-                InfectionChance = cfg.GetDouble("Survival", "InfectionChance", 0.25),
-                ImmunityChance = cfg.GetDouble("Survival", "ImmunityChance", 0.05),
-                ExposedMs = cfg.GetInt("Survival", "ExposedMs", 30000),
-                IncubatingMs = cfg.GetInt("Survival", "IncubatingMs", 60000),
-                SymptomaticMs = cfg.GetInt("Survival", "SymptomaticMs", 90000),
-                SymptomaticDamagePerSec = cfg.GetDouble("Survival", "SymptomaticDamagePerSec", 1.0),
-                CriticalDamagePerSec = cfg.GetDouble("Survival", "CriticalDamagePerSec", 4.0),
+                InfectionChance = Math.Max(0, cfg.GetDouble("Survival", "InfectionChance", 0.25)),
+                ImmunityChance = Math.Max(0, cfg.GetDouble("Survival", "ImmunityChance", 0.05)),
+                ExposedMs = Math.Max(0, cfg.GetInt("Survival", "ExposedMs", 30000)),
+                IncubatingMs = Math.Max(0, cfg.GetInt("Survival", "IncubatingMs", 60000)),
+                SymptomaticMs = Math.Max(0, cfg.GetInt("Survival", "SymptomaticMs", 90000)),
+                SymptomaticDamagePerSec = Math.Max(0, cfg.GetDouble("Survival", "SymptomaticDamagePerSec", 1.0)),
+                CriticalDamagePerSec = Math.Max(0, cfg.GetDouble("Survival", "CriticalDamagePerSec", 4.0)),
                 MorphineHealPercent = cfg.GetDouble("Survival", "MorphineHealPercent", 30.0),
                 CriticalBlocksSprint = cfg.GetBool("Survival", "CriticalBlocksSprint", true),
                 InitialBandages = cfg.GetInt("Survival", "InitialBandages", 1),
@@ -86,23 +88,25 @@ namespace Extinction.Survival
 
             _baseMaxPerItem = cfg.GetInt("Loot", "MaxPerItem", 99);
             _inventory.MaxPerItem = _baseMaxPerItem + _backpackBonus;
-            _inventory.Add("Bandage", _config.InitialBandages);
-            _inventory.Add("Antibiotic", _config.InitialAntibiotics);
 
             _safeHealPerSec = Math.Max(0, cfg.GetDouble("SafeArea", "HealPerSec", 1.4));
             _safeCombatGraceMs = Math.Max(0, cfg.GetInt("SafeArea", "CombatGraceMs", 10000));
 
             var configPath = cfg.FilePath;
             _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_save.ini") : null;
-            LoadSave();
-            MarkSaved((long)System.Environment.TickCount);
-
             _stats = new SurvivalStats
             {
                 Hunger = Clamp01(cfg.GetDouble("Survival", "InitialHunger", 100.0)),
                 Thirst = Clamp01(cfg.GetDouble("Survival", "InitialThirst", 100.0)),
                 Fatigue = Clamp01(cfg.GetDouble("Survival", "InitialFatigue", 0.0))
             };
+            bool hadSave = LoadSave();
+            if (!hadSave)
+            {
+                _inventory.Add("Bandage", _config.InitialBandages);
+                _inventory.Add("Antibiotic", _config.InitialAntibiotics);
+            }
+            MarkSaved((long)System.Environment.TickCount);
 
             Logger.Info("Survival system initialized (enabled={0}, fatigue={1}, hunger={2:F3}/s, thirst={3:F3}/s, regenBoost={4:F1}).",
                 _config.Enabled, _config.FatigueMode, _config.HungerDrainPerSec, _config.ThirstDrainPerSec, _config.StaminaRegenBoost);
@@ -124,37 +128,33 @@ namespace Extinction.Survival
 
             try
             {
-                if (player.IsDead) { _wasDead = true; return; }
+                if (player.IsDead)
+                {
+                    if (!_wasDead)
+                    {
+                        _wasDead = true;
+                        InstantRespawn(player, nowMs);
+                    }
+                    return;
+                }
             }
             catch { return; }
-            if (_wasDead)
-            {
-                _wasDead = false;
-                CureAll();
-                _ironUntilMs = 0;
-                _vitUntilMs = 0;
-                _ivTargetBlood = -1;
-                try
-                {
-                    player.Health = player.MaxHealth;
-                    player.Armor = 0;
-                    Game.Player.WantedLevel = 0;
-                }
-                catch { }
-                TeleportToRandomLand(player, nowMs);
-                SaveNow(nowMs);
-                Logger.Info("Respawned: vitals, bleeding and infection reset.");
-                try { GTA.UI.Notification.Show("Voce morreu - status resetados"); } catch { }
-            }
+            _wasDead = false;
             if (!_spawnRestored)
             {
                 _spawnRestored = true;
                 TeleportToSavedSpawn(player);
             }
-            if (nowMs - _lastPosSaveMs > 30000)
+            if (Core.GameClock.ElapsedMs(nowMs, _lastPosSaveMs) > 30000)
             {
                 _lastPosSaveMs = nowMs;
                 SaveSpawnPosition(player);
+                if (ArsenalFingerprint(SnapshotArsenal()) != _savedArsenalFp) SaveNow(nowMs);
+            }
+            if (_pendingArsenal != null)
+            {
+                RestoreArsenal(player, _pendingArsenal);
+                _pendingArsenal = null;
             }
 
             bool isMoving = false;
@@ -219,7 +219,7 @@ namespace Extinction.Survival
             BleedPolicy.ExpireStacks(_stats.BleedExpiries, nowMs);
             UpdateInfection(nowMs);
 
-            if (_stats.BleedStacks > 0 && nowMs - _lastScentMs >= 2000)
+            if (_stats.BleedStacks > 0 && Core.GameClock.ElapsedMs(nowMs, _lastScentMs) >= 2000)
             {
                 _lastScentMs = nowMs;
                 _scentTrail.Add(new ScentDrop { Pos = new WorldPosition(player.Position.X, player.Position.Y, player.Position.Z), Ms = nowMs });
@@ -231,7 +231,7 @@ namespace Extinction.Survival
             {
                 _stats.Blood = SurvivalStats.Clamp01(_stats.Blood - bleedDrain * deltaSec);
             }
-            if (nowMs < _ironUntilMs && _config.IronTickPercent > 0 && nowMs >= _ironNextTickMs)
+            if (Core.GameClock.ElapsedMs(nowMs, _ironUntilMs) < 0 && _config.IronTickPercent > 0 && Core.GameClock.ElapsedMs(nowMs, _ironNextTickMs) >= 0)
             {
                 _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + _config.IronTickPercent);
                 _ironNextTickMs = nowMs + _config.IronTickMs;
@@ -246,7 +246,7 @@ namespace Extinction.Survival
                 _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 1.0 * deltaSec);
             }
 
-            bool grabbedNow = nowMs < _grabLockUntilMs;
+            bool grabbedNow = Core.GameClock.ElapsedMs(nowMs, _grabLockUntilMs) < 0;
             if (_config.FatigueMode == FatigueMode.Native)
             {
                 TrySetSprintEnabled(!grabbedNow);
@@ -269,15 +269,24 @@ namespace Extinction.Survival
             }
             if (dmgPerSec > 0)
             {
-                int dmg = Math.Max(1, (int)Math.Round(dmgPerSec * deltaSec));
-                try { Function.Call(Hash.APPLY_DAMAGE_TO_PED, player, dmg, false, false); } catch (Exception ex) { Logger.Debug("Survival damage failed: {0}", ex.Message); }
+                _damageCarry += dmgPerSec * deltaSec;
+                int dmg = (int)_damageCarry;
+                _damageCarry -= dmg;
+                if (dmg > 0)
+                {
+                    try { Function.Call(Hash.APPLY_DAMAGE_TO_PED, player, dmg, false, false); } catch (Exception ex) { Logger.Debug("Survival damage failed: {0}", ex.Message); }
+                }
+            }
+            else
+            {
+                _damageCarry = 0;
             }
 
             try
             {
                 if (_lastPlayerHealth >= 0 && player.Health < _lastPlayerHealth) _lastCombatMs = nowMs;
                 _lastPlayerHealth = player.Health;
-                if (_safeHealPerSec > 0 && nowMs - _lastCombatMs >= _safeCombatGraceMs && IsPlayerInSafeZone(player)
+                if (_safeHealPerSec > 0 && Core.GameClock.ElapsedMs(nowMs, _lastCombatMs) >= _safeCombatGraceMs && IsPlayerInSafeZone(player)
                     && player.Health < player.MaxHealth)
                 {
                     player.Health = Math.Min(player.MaxHealth, (int)(player.Health + _safeHealPerSec * deltaSec + 0.5));
@@ -285,7 +294,7 @@ namespace Extinction.Survival
             }
             catch (Exception ex) { Logger.Debug("Safe heal failed: {0}", ex.Message); }
 
-            try { Function.Call(Hash.DISPLAY_RADAR, _inventory.Get("Map") > 0 || AnyPanelOpen()); } catch { }
+            try { Function.Call(Hash.DISPLAY_RADAR, HasNavigation); } catch { }
 
             SaveIfDirty(nowMs);
         }
@@ -298,35 +307,18 @@ namespace Extinction.Survival
                 var pos = new WorldPosition(p.X, p.Y, p.Z);
                 if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
                 if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
-                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
-                return shelter != null && shelter.IsInTentSafezone(pos);
+                if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                return _shelterManager != null && _shelterManager.IsInTentSafezone(pos);
             }
             catch { return false; }
-        }
-
-        private bool AnyPanelOpen()
-        {
-            try
-            {
-                var inv = _context.Services.Resolve<Loot.InventoryHud>();
-                if (inv != null && inv.IsOpen) return true;
-                var trader = _context.Services.Resolve<Survivors.TraderHud>();
-                if (trader != null && trader.IsOpen) return true;
-                var shelterHud = _context.Services.Resolve<Shelter.ShelterHud>();
-                if (shelterHud != null && shelterHud.IsOpen) return true;
-                var sysmenu = _context.Services.Resolve<Debug.SystemMenuHud>();
-                if (sysmenu != null && sysmenu.IsOpen) return true;
-                var admin = _context.Services.Resolve<Debug.DebugMenuHud>();
-                if (admin != null && admin.IsOpen) return true;
-            }
-            catch { }
-            return false;
         }
 
         public void ApplyBite()
         {
             ApplyBiteWithRolls(_rng.NextDouble(), _rng.NextDouble(), _rng.NextDouble(), (long)System.Environment.TickCount);
         }
+
+        private double _damageCarry;
 
         public void ApplyBiteWithRolls(double bleedRoll, double infectRoll, double immunityRoll, long nowMs)
         {
@@ -336,14 +328,17 @@ namespace Extinction.Survival
                 if (BleedPolicy.AddStack(_stats.BleedExpiries, nowMs, _config.BleedDurationMs, _config.BleedMaxStacks))
                     Logger.Info("Bitten: bleeding (stacks={0}).", _stats.BleedStacks);
             }
-            if (PlayerInfectionPolicy.ShouldGrantImmunity(immunityRoll, _config.ImmunityChance, _stats.IsImmune, _stats.InfectionStage))
+            if (Core.GameClock.ElapsedMs(nowMs, _vitUntilMs) < 0)
+            {
+                Logger.Debug("Bite rolls: bleed={0:F2} infect={1:F2} immune={2:F2} (blocked by multivitamin, stage={3}).",
+                    bleedRoll, infectRoll, immunityRoll, _stats.InfectionStage);
+                Logger.Debug("Infection blocked by multivitamin.");
+            }
+            else if (PlayerInfectionPolicy.ShouldGrantImmunity(immunityRoll, _config.ImmunityChance, _stats.IsImmune, _stats.InfectionStage))
             {
                 _stats.IsImmune = true;
+                Notify.Show("Imune a infeccao!");
                 Logger.Info("Bitten: immune (infection resisted).");
-            }
-            else if (nowMs < _vitUntilMs)
-            {
-                Logger.Debug("Infection blocked by multivitamin.");
             }
             else if (PlayerInfectionPolicy.ShouldInfect(infectRoll, _config.InfectionChance, _stats.IsImmune, _stats.InfectionStage))
             {
@@ -351,12 +346,17 @@ namespace Extinction.Survival
                 _stats.InfectionStageUntilMs = nowMs + _config.ExposedMs;
                 Logger.Info("Bitten: infected (exposed).");
             }
+            else
+            {
+                Logger.Debug("Bite rolls: bleed={0:F2} infect={1:F2} immune={2:F2} (resisted, stage={3}).",
+                    bleedRoll, infectRoll, immunityRoll, _stats.InfectionStage);
+            }
         }
 
         private void UpdateInfection(long nowMs)
         {
             if (_stats.InfectionStage == InfectionStage.None || _stats.InfectionStage == InfectionStage.Critical) return;
-            if (nowMs < _stats.InfectionStageUntilMs) return;
+            if (Core.GameClock.ElapsedMs(nowMs, _stats.InfectionStageUntilMs) < 0) return;
             _stats.InfectionStage = PlayerInfectionPolicy.NextStage(_stats.InfectionStage);
             long duration = PlayerInfectionPolicy.StageDurationMs(_stats.InfectionStage, _config.ExposedMs, _config.IncubatingMs, _config.SymptomaticMs);
             _stats.InfectionStageUntilMs = duration > 0 ? nowMs + duration : 0;
@@ -367,15 +367,36 @@ namespace Extinction.Survival
 
         public int Antibiotics => _inventory.Get("Antibiotic");
 
+        private void PlayAnim(string action)
+        {
+            try { PlayerAnims.TryPlay(GamePlayer.TryGetPed(), _context.Configuration, action); } catch { }
+        }
+
         public void AddMedical(MedicalItem item, int count)
         {
             if (count <= 0) return;
-            _inventory.Add(item == MedicalItem.Bandage ? "Bandage" : "Antibiotic", count);
+            TryAddCapped(item == MedicalItem.Bandage ? "Bandage" : "Antibiotic", count);
+        }
+
+        public int TryAddCapped(string id, int count)
+        {
+            if (string.IsNullOrEmpty(id) || count <= 0) return 0;
+            int room = _inventory.MaxPerItem - _inventory.Get(id);
+            if (room <= 0)
+            {
+                Logger.Debug("Add capped: {0} full ({1}).", id, _inventory.MaxPerItem);
+                return 0;
+            }
+            int added = Math.Min(room, count);
+            _inventory.Add(id, added);
+            if (added < count) Logger.Debug("Add capped: {0} +{1}/{2}.", id, added, count);
+            return added;
         }
 
         public bool TryEat()
         {
             if (!_inventory.Consume("CannedFood")) return false;
+            PlayAnim("Eat");
             Logger.Info("Ate canned food from inventory.");
             RestoreHunger(100);
             return true;
@@ -384,6 +405,7 @@ namespace Extinction.Survival
         public bool TryDrink()
         {
             if (!_inventory.Consume("WaterBottle")) return false;
+            PlayAnim("Drink");
             Logger.Info("Drank water bottle from inventory.");
             RestoreThirst(100);
             return true;
@@ -391,11 +413,39 @@ namespace Extinction.Survival
 
         public bool UseBandage(long nowMs)
         {
-            if (_stats.BleedStacks <= 0) return false;
+            var player = GamePlayer.TryGetPed();
+            bool hurt = player != null && player.Exists() && player.Health < player.MaxHealth;
+            if (_stats.BleedStacks <= 0 && !hurt) return false;
             if (!_inventory.Consume("Bandage")) return false;
+            PlayAnim("Heal");
             BleedPolicy.ExpireStacks(_stats.BleedExpiries, nowMs);
             BleedPolicy.RemoveStacks(_stats.BleedExpiries, 2);
+            try
+            {
+                if (player != null && player.Exists() && !player.IsDead)
+                    player.Health = Math.Min(player.MaxHealth, player.Health + 15);
+            }
+            catch { }
             Logger.Info("Bandage used (stacks={0}, left={1}).", _stats.BleedStacks, Bandages);
+            return true;
+        }
+
+        public bool TryFillBottle()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            bool inWater = false;
+            try { inWater = Function.Call<bool>(Hash.IS_ENTITY_IN_WATER, player); } catch { }
+            if (!inWater)
+            {
+                Notify.Show("Entre na agua para encher!");
+                return false;
+            }
+            if (!_inventory.Consume("EmptyBottle")) return false;
+            PlayAnim("Drink");
+            _inventory.Add("DirtyWater", 1);
+            Logger.Info("Bottle filled with dirty water.");
+            Notify.Show("Garrafa cheia de agua suja!");
             return true;
         }
 
@@ -403,6 +453,7 @@ namespace Extinction.Survival
         {
             if (_stats.InfectionStage == InfectionStage.None) return false;
             if (!_inventory.Consume("Antibiotic")) return false;
+            PlayAnim("Heal");
             switch (_stats.InfectionStage)
             {
                 case InfectionStage.Critical:
@@ -434,6 +485,7 @@ namespace Extinction.Survival
             {
                 if (player.Health >= player.MaxHealth) return false;
                 if (!_inventory.Consume("Morphine")) return false;
+                PlayAnim("Heal");
                 double pct = _config.MorphineHealPercent * (1.0 + MedicalSkillBonus());
                 player.Health = Math.Min(player.MaxHealth, player.Health + SurvivalPolicy.HealAmount(player.MaxHealth, pct));
             }
@@ -475,6 +527,10 @@ namespace Extinction.Survival
 
         public bool HasMap => _inventory.Get("Map") > 0;
 
+        public bool HasGps => _inventory.Get("Gps") > 0;
+
+        public bool HasNavigation => HasMap || HasGps;
+
         public bool UseBackpack()
         {
             if (_backpackBonus >= 200) return false;
@@ -485,11 +541,23 @@ namespace Extinction.Survival
             return true;
         }
 
+        private bool WorldInfectionOn()
+        {
+            try
+            {
+                var infection = _context.Services.Resolve<Zombies.Infection.InfectionManager>();
+                return infection != null && infection.IsEnabled && infection.BiteTurnEnabled;
+            }
+            catch { return true; }
+        }
+
         public bool TryDrinkDirty()
         {
             if (!_inventory.Consume("DirtyWater")) return false;
+            PlayAnim("Drink");
             RestoreThirst(30);
-            ApplyBiteWithRolls(1.0, _rng.NextDouble() < 0.15 ? 0.0 : 1.0, 1.0, (long)System.Environment.TickCount);
+            if (WorldInfectionOn())
+                ApplyBiteWithRolls(1.0, _rng.NextDouble() < 0.15 ? 0.0 : 1.0, 1.0, (long)System.Environment.TickCount);
             Logger.Info("Drank dirty water.");
             return true;
         }
@@ -498,7 +566,9 @@ namespace Extinction.Survival
         {
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return false;
+            if (player.Health >= player.MaxHealth && _stats.Blood >= 100 && _stats.BleedStacks <= 0) return false;
             if (!_inventory.Consume("Medkit")) return false;
+            PlayAnim("Heal");
             try
             {
                 player.Health = player.MaxHealth;
@@ -515,6 +585,7 @@ namespace Extinction.Survival
         {
             if (_stats.Blood >= 100) return false;
             if (!_inventory.Consume("SalineBag")) return false;
+            PlayAnim("Heal");
             _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 50 * (1.0 + MedicalSkillBonus()));
             Logger.Info("Saline bag used (blood={0:F0}).", _stats.Blood);
             return true;
@@ -522,8 +593,10 @@ namespace Extinction.Survival
 
         public bool UseIron()
         {
-            if (!_inventory.Consume("IronTablets")) return false;
             long nowMs = System.Environment.TickCount;
+            if (Core.GameClock.ElapsedMs(nowMs, _ironUntilMs) < 0) return false;
+            if (!_inventory.Consume("IronTablets")) return false;
+            PlayAnim("Eat");
             _ironUntilMs = nowMs + _config.IronDurationMs;
             _ironNextTickMs = nowMs + _config.IronTickMs;
             Logger.Info("Iron tablets taken (60s regen).");
@@ -532,7 +605,9 @@ namespace Extinction.Survival
 
         public bool UseIVSalineBag()
         {
+            if (_stats.Blood >= 100) return false;
             if (!_inventory.Consume("IVSalineBag")) return false;
+            PlayAnim("Heal");
             _ivTargetBlood = Math.Min(100, _stats.Blood + 50);
             Logger.Info("IV saline started (target={0:F0}).", _ivTargetBlood);
             return true;
@@ -540,7 +615,9 @@ namespace Extinction.Survival
 
         public bool UseMultivitamin()
         {
+            if (Core.GameClock.ElapsedMs(System.Environment.TickCount, _vitUntilMs) < 0) return false;
             if (!_inventory.Consume("Multivitamin")) return false;
+            PlayAnim("Eat");
             _vitUntilMs = System.Environment.TickCount + 60000;
             Logger.Info("Multivitamin taken (60s immunity).");
             return true;
@@ -549,8 +626,10 @@ namespace Extinction.Survival
         public bool TryEatRaw()
         {
             if (!_inventory.Consume("RawMeat")) return false;
+            PlayAnim("Eat");
             RestoreHunger(30);
-            ApplyBiteWithRolls(1.0, _rng.NextDouble() < 0.15 ? 0.0 : 1.0, 1.0, (long)System.Environment.TickCount);
+            if (WorldInfectionOn())
+                ApplyBiteWithRolls(1.0, _rng.NextDouble() < 0.15 ? 0.0 : 1.0, 1.0, (long)System.Environment.TickCount);
             Logger.Info("Ate raw meat (risky).");
             return true;
         }
@@ -558,6 +637,7 @@ namespace Extinction.Survival
         public bool TryEatCooked()
         {
             if (!_inventory.Consume("CookedMeat")) return false;
+            PlayAnim("Eat");
             RestoreHunger(100);
             Logger.Info("Ate cooked meat.");
             return true;
@@ -580,19 +660,50 @@ namespace Extinction.Survival
             return true;
         }
 
+        /// <summary>
+        /// Applies inventoried ammo (AMMO:WEAPON_*) to an owned, non-melee
+        /// weapon. Makes crafted/stored ammo actually reload guns.
+        /// </summary>
+        public bool UseAmmo(string ammoId)
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            if (string.IsNullOrEmpty(ammoId)) return false;
+            string weaponName = ammoId.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase)
+                ? ammoId.Substring(5).Trim()
+                : ammoId.Trim();
+            if (!TryParseWeapon(weaponName, out var hash)) return false;
+            if (Core.WeaponPolicy.IsMeleeWeapon(hash)) return false;
+            try
+            {
+                if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) return false;
+            }
+            catch { return false; }
+            int have = 0;
+            try { have = _inventory.Get(ammoId); } catch { return false; }
+            if (have <= 0) return false;
+            try { Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, have); } catch { return false; }
+            try { _inventory.Consume(ammoId, have); } catch { }
+            Logger.Info("Ammo applied: +{0} {1}.", have, weaponName);
+            Notify.Show("+" + have + " balas!");
+            return true;
+        }
+
         private static bool TryParseWeapon(string name, out WeaponHash hash)
         {
-            if (Enum.TryParse<WeaponHash>(name, true, out hash)) return true;
+            if (Enum.TryParse<WeaponHash>(Core.WeaponNames.Normalize(name), true, out hash)) return true;
             if (uint.TryParse(name, out var raw)) { hash = (WeaponHash)raw; return true; }
             hash = default;
             return false;
         }
 
-        public bool IronActive => System.Environment.TickCount < _ironUntilMs;
+        public bool IronActive => Core.GameClock.ElapsedMs(System.Environment.TickCount, _ironUntilMs) < 0;
 
         private long _grabLockUntilMs;
         private bool _wasDead;
         private bool _spawnRestored;
+        private Dictionary<string, int> _pendingArsenal;
+        private string _savedArsenalFp = string.Empty;
         private long _lastPosSaveMs;
         private readonly List<ScentDrop> _scentTrail = new List<ScentDrop>();
         private long _lastScentMs;
@@ -622,7 +733,7 @@ namespace Extinction.Survival
             _grabLockUntilMs = nowMs + 3000;
             _stats.Fatigue = SurvivalStats.Clamp01(_stats.Fatigue + 30);
             Logger.Info("Grabbed: sprint locked 3s, +30 fatigue.");
-            try { GTA.UI.Notification.Show("Agarrado!"); } catch { }
+            try { Notify.Show("Agarrado!"); } catch { }
         }
 
         public bool ApplySuppressor()
@@ -638,20 +749,20 @@ namespace Extinction.Survival
                 string weaponName = Enum.GetName(typeof(WeaponHash), current);
                 if (!WeaponSuppressorPolicy.TryGetComponent(weaponName, out var component))
                 {
-                    Notification.Show("Arma incompativel ou sem arma!");
+                    Notify.Show("Arma incompativel ou sem arma!");
                     return false;
                 }
                 Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, player, current, component);
                 if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON_COMPONENT, player, current, component))
                 {
-                    Notification.Show("Arma incompativel ou sem arma!");
+                    Notify.Show("Arma incompativel ou sem arma!");
                     return false;
                 }
                 _inventory.Consume("Suppressor");
             }
             catch { return false; }
             Logger.Info("Suppressor attached.");
-            Notification.Show("Silenciador instalado!");
+            Notify.Show("Silenciador instalado!");
             return true;
         }
 
@@ -674,6 +785,31 @@ namespace Extinction.Survival
         {
             _stats.ClearAfflictions();
             HealAll();
+            _vitUntilMs = 0;
+            _ironUntilMs = 0;
+            _ironNextTickMs = 0;
+            _ivTargetBlood = -1;
+        }
+
+        private void InstantRespawn(Ped player, long nowMs)
+        {
+            try
+            {
+                Function.Call(Hash.REVIVE_INJURED_PED, player);
+                player.Health = player.MaxHealth;
+                player.Armor = 0;
+                Game.Player.WantedLevel = 0;
+            }
+            catch (Exception ex) { Logger.Debug("Instant revive failed: {0}", ex.Message); }
+            CureAll();
+            _ironUntilMs = 0;
+            _vitUntilMs = 0;
+            _ivTargetBlood = -1;
+            TeleportToRandomLand(player, nowMs);
+            SaveNow(nowMs);
+            Logger.Info("Respawned: vitals, bleeding and infection reset.");
+            try { Notify.Show("Voce morreu - status resetados"); } catch { }
+            Core.GameAudio.Error(_context.Configuration);
         }
 
         private void TeleportToRandomLand(Ped player, long nowMs)
@@ -687,8 +823,9 @@ namespace Extinction.Survival
                     float y = (float)(_rng.NextDouble() * 7600.0 - 3800.0);
                     var ground = Extinction.WorldGeometry.TryGetGround(x, y, 100f);
                     if (ground == null || ground.Value.Z < 1f) continue;
-                    player.Position = new GTA.Math.Vector3(ground.Value.X, ground.Value.Y, ground.Value.Z + 1f);
-                    Logger.Info("Respawned at random land {0}.", ground.Value);
+                    var clamped = Extinction.WorldGeometry.GroundClamp(ground.Value.X, ground.Value.Y, ground.Value.Z);
+                    player.Position = new GTA.Math.Vector3(clamped.X, clamped.Y, clamped.Z);
+                    Logger.Info("Respawned at random land {0}.", clamped);
                     return;
                 }
                 Logger.Debug("Random respawn found no land; keeping GTA spot.");
@@ -702,7 +839,17 @@ namespace Extinction.Survival
             {
                 if (!_spawn.HasValue) return;
                 var s = _spawn.Value;
-                player.Position = new GTA.Math.Vector3(s.X, s.Y, s.Z + 1f);
+                var p = player.Position;
+                double dx = p.X - s.X;
+                double dy = p.Y - s.Y;
+                double dz = p.Z - s.Z;
+                if (dx * dx + dy * dy + dz * dz < 4.0)
+                {
+                    Logger.Debug("Saved spawn skipped: already there.");
+                    return;
+                }
+                var clamped = Extinction.WorldGeometry.GroundClamp(s.X, s.Y, s.Z);
+                player.Position = new GTA.Math.Vector3(clamped.X, clamped.Y, clamped.Z);
                 Logger.Info("Spawned at saved position.");
             }
             catch (Exception ex) { Logger.Debug("Saved spawn failed: {0}", ex.Message); }
@@ -718,6 +865,59 @@ namespace Extinction.Survival
                 _spawn = new WorldPosition(p.X, p.Y, p.Z);
             }
             catch { }
+        }
+
+        private Dictionary<string, int> SnapshotArsenal()
+        {
+            var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists()) return result;
+                foreach (WeaponHash hash in Enum.GetValues(typeof(WeaponHash)))
+                {
+                    try
+                    {
+                        if (hash == WeaponHash.Unarmed) continue;
+                        if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) continue;
+                        int ammo = 0;
+                        try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash); } catch { }
+                        result[hash.ToString().ToUpperInvariant()] = Math.Max(0, ammo);
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception ex) { Logger.Debug("Arsenal snapshot failed: {0}", ex.Message); }
+            return result;
+        }
+
+        private static string ArsenalFingerprint(Dictionary<string, int> arsenal)
+        {
+            if (arsenal == null || arsenal.Count == 0) return string.Empty;
+            var keys = new List<string>(arsenal.Keys);
+            keys.Sort(StringComparer.OrdinalIgnoreCase);
+            var sb = new System.Text.StringBuilder();
+            foreach (var k in keys) sb.Append(k).Append('=').Append(arsenal[k]).Append(';');
+            return sb.ToString();
+        }
+
+        private void RestoreArsenal(Ped player, Dictionary<string, int> arsenal)
+        {
+            if (player == null || !player.Exists() || arsenal == null || arsenal.Count == 0) return;
+            int restored = 0;
+            foreach (var kv in arsenal)
+            {
+                try
+                {
+                    if (!TryParseWeapon(kv.Key, out var hash)) continue;
+                    bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
+                    if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(1, kv.Value), false, false);
+                    else if (kv.Value > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, kv.Value);
+                    restored++;
+                }
+                catch (Exception ex) { Logger.Debug("Arsenal restore failed for {0}: {1}", kv.Key, ex.Message); }
+            }
+            if (restored > 0) Logger.Info("Arsenal restored ({0} weapons).", restored);
         }
 
         private string VitalsSnapshot()
@@ -740,7 +940,7 @@ namespace Extinction.Survival
         private void SaveIfDirty(long nowMs)
         {
             if (string.IsNullOrEmpty(_savePath)) return;
-            if (nowMs - _lastSaveMs < 5000) return;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastSaveMs) < 5000) return;
             if (_inventory.Version == _savedInventoryVersion && VitalsSnapshot() == _savedVitals) return;
             SaveNow(nowMs);
         }
@@ -758,24 +958,39 @@ namespace Extinction.Survival
                     sy = _spawn.Value.Y;
                     sz = _spawn.Value.Z;
                 }
-                Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(_stats, _inventory.Counts, _backpackBonus, sx, sy, sz, hasSpawn));
+                var arsenal = SnapshotArsenal();
+                long infectionLeft = _stats.InfectionStage == InfectionStage.None || _stats.InfectionStage == InfectionStage.Critical
+                    ? -1
+                    : Math.Max(0, -Core.GameClock.ElapsedMs(nowMs, _stats.InfectionStageUntilMs));
+                Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(_stats, _inventory.Counts, _backpackBonus, sx, sy, sz, hasSpawn, arsenal, infectionLeft));
+                _savedArsenalFp = ArsenalFingerprint(arsenal);
                 MarkSaved(nowMs);
             }
             catch (Exception ex) { Logger.Debug("Save failed: {0}", ex.Message); }
         }
 
-        private void LoadSave()
+        private bool LoadSave()
         {
-            if (string.IsNullOrEmpty(_savePath)) return;
-            string text;
-            try
+            if (string.IsNullOrEmpty(_savePath)) return false;
+            if (Core.SaveFiles.TryReadText(_savePath, out var text) && TryLoadText(text)) return true;
+            if (Core.SaveFiles.TryReadBackupText(_savePath, out var backup) && TryLoadText(backup))
             {
-                if (!System.IO.File.Exists(_savePath)) return;
-                text = System.IO.File.ReadAllText(_savePath, System.Text.Encoding.UTF8);
+                Logger.Warning("Save file corrupt; loaded backup.");
+                return true;
             }
-            catch (Exception ex) { Logger.Debug("Save load failed: {0}", ex.Message); return; }
+            if (text != null || backup != null) Logger.Warning("Save corrupt and no backup; starting fresh.");
+            return false;
+        }
+
+        private bool TryLoadText(string text)
+        {
+            if (!Core.SaveFiles.IsSupportedVersion(text))
+            {
+                Logger.Warning("Save version unsupported; skipping.");
+                return false;
+            }
             var data = new SurvivalSaveData();
-            if (!SurvivalSave.TryParse(text, data)) return;
+            if (!SurvivalSave.TryParse(Core.SaveMigration.Migrate(text), data)) return false;
             long nowMs = System.Environment.TickCount;
             _stats.Hunger = SurvivalStats.Clamp01(data.Hunger);
             _stats.Thirst = SurvivalStats.Clamp01(data.Thirst);
@@ -790,11 +1005,23 @@ namespace Extinction.Survival
             _stats.InfectionStage = data.InfectionStage;
             _stats.InfectionStageUntilMs = data.InfectionStage == InfectionStage.None || data.InfectionStage == InfectionStage.Critical
                 ? 0
-                : nowMs + PlayerInfectionPolicy.StageDurationMs(data.InfectionStage, _config.ExposedMs, _config.IncubatingMs, _config.SymptomaticMs);
-            foreach (var kv in data.Items) _inventory.Add(kv.Key, kv.Value);
+                : nowMs + (data.InfectionStageLeftMs > 0 ? data.InfectionStageLeftMs
+                    : PlayerInfectionPolicy.StageDurationMs(data.InfectionStage, _config.ExposedMs, _config.IncubatingMs, _config.SymptomaticMs));
+            foreach (var kv in data.Items)
+            {
+                int clamped = Math.Max(0, Math.Min(kv.Value, _inventory.MaxPerItem));
+                if (clamped > 0) _inventory.Add(kv.Key, clamped);
+                if (clamped != kv.Value) Logger.Debug("Save item clamped: {0} {1}->{2}.", kv.Key, kv.Value, clamped);
+            }
             if (data.HasSpawn) _spawn = new WorldPosition(data.SpawnX, data.SpawnY, data.SpawnZ);
+            if (data.Arsenal != null && data.Arsenal.Count > 0)
+            {
+                _pendingArsenal = new Dictionary<string, int>(data.Arsenal, StringComparer.OrdinalIgnoreCase);
+                _savedArsenalFp = ArsenalFingerprint(_pendingArsenal);
+            }
             Logger.Info("Save loaded (H={0:F0} T={1:F0} F={2:F0} bleed={3}x infection={4} items={5}).",
                 _stats.Hunger, _stats.Thirst, _stats.Fatigue, _stats.BleedStacks, _stats.InfectionStage, data.Items.Count);
+            return true;
         }
 
         public void Shutdown()

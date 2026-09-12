@@ -24,6 +24,11 @@ namespace Extinction.Noise
             return fallback;
         }
 
+        public static double SuppressedRadius(double configured)
+        {
+            return configured < 0 ? 0 : configured;
+        }
+
         public static double MovementRadius(bool sprinting, bool running, bool walking)
         {
             if (sprinting) return 40;
