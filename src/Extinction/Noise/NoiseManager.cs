@@ -21,6 +21,9 @@ namespace Extinction.Noise
         private long _lastGunshotMs;
         private long _lastFootstepMs;
         private long _lastVehicleMs;
+        private long _flareUntilMs;
+        private long _lastFlareEmitMs;
+        private WorldPosition _flarePos;
 
         /// <summary>Initializes the noise system bound to a game context.</summary>
         public NoiseManager(GameContext context)
@@ -58,7 +61,11 @@ namespace Extinction.Noise
                 VehicleRadius = ReadFloat(config, "Noise", "VehicleRadius", 45f),
                 VehicleCooldownMs = config.GetInt("Noise", "VehicleCooldownMs", 1000),
                 HearingDistance = ReadFloat(config, "Noise", "HearingDistance", 80f),
-                EventLifetimeMs = config.GetInt("Noise", "EventLifetimeMs", 4000)
+                EventLifetimeMs = config.GetInt("Noise", "EventLifetimeMs", 4000),
+                FlareRadius = ReadFloat(config, "Noise", "FlareRadius", 60f),
+                FlareLifetimeMs = config.GetInt("Noise", "FlareLifetimeMs", 30000),
+                FlareRefreshMs = config.GetInt("Noise", "FlareRefreshMs", 3000),
+                FlareThrowDistance = ReadFloat(config, "Noise", "FlareThrowDistance", 20f)
             };
 
             Enabled = _config.Enabled;
@@ -94,16 +101,36 @@ namespace Extinction.Noise
 
             float stealthScale = StealthNoiseScale();
             var shooting = player.IsShooting;
+            var weaponName = CurrentWeaponName(player);
             if (shooting && !_wasShooting && nowMs - _lastGunshotMs >= _config.GunshotCooldownMs)
             {
                 double radius = CurrentWeaponSuppressed(player)
                     ? _config.SilencerRadius
-                    : WeaponNoisePolicy.GunshotRadius(CurrentWeaponName(player), _config.GunshotRadius);
+                    : WeaponNoisePolicy.GunshotRadius(weaponName, _config.GunshotRadius);
                 Emit(NoiseType.Gunshot, position, (float)radius * stealthScale);
                 _lastGunshotMs = nowMs;
             }
 
+            bool shootingEdge = shooting && !_wasShooting;
             _wasShooting = shooting;
+
+            if (FlareNoisePolicy.ShouldStart(weaponName, shootingEdge))
+            {
+                var fwd = player.ForwardVector;
+                _flarePos = FlareNoisePolicy.Landing(position.X, position.Y, position.Z, fwd.X, fwd.Y, _config.FlareThrowDistance);
+                _flareUntilMs = nowMs + _config.FlareLifetimeMs;
+            }
+
+            if (FlareNoisePolicy.IsActive(nowMs, _flareUntilMs)
+                && FlareNoisePolicy.ShouldRefresh(nowMs, _lastFlareEmitMs, _config.FlareRefreshMs))
+            {
+                Emit(NoiseType.Flare, _flarePos, _config.FlareRadius * stealthScale);
+                _lastFlareEmitMs = nowMs;
+            }
+            else if (!FlareNoisePolicy.IsActive(nowMs, _flareUntilMs))
+            {
+                _lastFlareEmitMs = 0;
+            }
 
             var inVehicle = player.IsInVehicle();
             var inMovingVehicle = false;

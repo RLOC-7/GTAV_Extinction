@@ -285,6 +285,7 @@ namespace Extinction.Debug
         {
             try
             {
+                try { var other = _context.Services.Resolve<SystemMenuHud>(); if (other != null && other.IsOpen) other.Close(); } catch { }
                 var menu = _context.Services.Resolve<DebugMenuHud>();
                 menu?.Toggle();
             }
@@ -298,6 +299,7 @@ namespace Extinction.Debug
         {
             try
             {
+                try { var other = _context.Services.Resolve<DebugMenuHud>(); if (other != null && other.IsOpen) other.Close(); } catch { }
                 var menu = _context.Services.Resolve<SystemMenuHud>();
                 menu?.Toggle();
             }
@@ -324,11 +326,7 @@ namespace Extinction.Debug
             try { menu = _context.Services.Resolve<DebugMenuHud>(); } catch { }
             if (menu == null || !menu.IsOpen) return false;
             if (key == MenuKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
-            if (key == Keys.Up) { menu.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
-            if (key == Keys.Down) { menu.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
-            if (key == Keys.Left) { menu.ChangeTab(-1); Core.GameAudio.Move(_context.Configuration); return true; }
-            if (key == Keys.Right) { menu.ChangeTab(1); Core.GameAudio.Move(_context.Configuration); return true; }
-            if (key == Keys.Enter) { menu.Activate(); Core.GameAudio.Select(_context.Configuration); return true; }
+            if (key == InventoryCloseKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
             return false;
         }
 
@@ -555,7 +553,7 @@ namespace Extinction.Debug
         {
             if (args == null || args.Count == 0)
             {
-                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine|saline|iron, inv, xp|level|skill|addexp|achievements, event [supplydrop|outbreak|convoy|helicopter|looters|rescue|raiders], zone, zones, survivors");
+                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine|saline|iron, inv, xp|level|skill|addexp|achievements, event [supplydrop|outbreak|convoy|helicopter|looters|rescue|raiders|hunters], zone, zones, survivors");
                 return true;
             }
 
@@ -872,7 +870,7 @@ namespace Extinction.Debug
             World.EventManager eventsManager = null;
             try { eventsManager = _context.Services.Resolve<World.EventManager>(); } catch { }
             if (eventsManager == null) { _context.Logger.Warning("Event system is not available."); return true; }
-            if (args.Count < 2) { _context.Logger.Info("Usage: event [supplydrop|outbreak|convoy|helicopter|looters|raiders]"); return true; }
+            if (args.Count < 2) { _context.Logger.Info("Usage: event [supplydrop|outbreak|convoy|helicopter|looters|rescue|raiders|hunters]"); return true; }
             string name = args[1].ToLowerInvariant() == "supplydrop" ? "SupplyDrop" : args[1];
             if (eventsManager.ForceEvent(name)) { _context.Logger.Info("Event triggered: {0}.", name); Notify("Evento: " + name); }
             else _context.Logger.Warning("Unknown event or no player: {0}.", args[1]);

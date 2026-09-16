@@ -1,21 +1,53 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using Extinction.Core;
-using Extinction.UI;
-using GTA;
+using Extinction.World;
 using GTA.UI;
+using LemonUI;
+using LemonUI.Menus;
 
 namespace Extinction.Debug
 {
+    /// <summary>
+    /// F9 admin menu (zombies, events, player, items, world) implemented with
+    /// LemonUI NativeMenu, same layout as the F10 system menu: one entry per
+    /// category opening a submenu. LemonUI owns navigation, sounds and
+    /// control locking while visible. Dynamic rows (zombie count, event
+    /// status, vitals, zone) refresh every tick; text comes from the pure
+    /// <see cref="AdminMenuLabels"/>.
+    /// </summary>
     public sealed class DebugMenuHud : IGameSystem, IFrequencyTickable
     {
+        private static readonly Color Neon = Color.FromArgb(255, 0, 255, 102);
+
+        private static readonly WorldEventType[] EventOrder =
+        {
+            WorldEventType.SupplyDrop,
+            WorldEventType.Outbreak,
+            WorldEventType.Convoy,
+            WorldEventType.Helicopter,
+            WorldEventType.Looters,
+            WorldEventType.Rescue,
+            WorldEventType.Raiders,
+            WorldEventType.Hunters
+        };
+
         private readonly GameContext _context;
         private readonly DebugManager _debugManager;
-        private readonly List<MenuTab> _tabs = new List<MenuTab>();
-        private MenuTheme _theme = MenuTheme.Default();
-        private int _tab;
-        private int _cursor;
+        private ObjectPool _pool;
+        private NativeMenu _menu;
+        private NativeMenu _zombieMenu;
+        private NativeMenu _eventMenu;
+        private NativeMenu _playerMenu;
+        private NativeMenu _itemMenu;
+        private NativeMenu _worldMenu;
+        private NativeItem _zombieInfoItem;
+        private readonly NativeItem[] _eventItems = new NativeItem[8];
+        private NativeItem _playerInfoItem;
+        private NativeCheckboxItem _debugItem;
+        private NativeCheckboxItem _overlayItem;
+        private NativeItem _zoneItem;
+        private bool _suppressRestore;
 
         public DebugMenuHud(GameContext context, DebugManager debugManager)
         {
@@ -25,76 +57,276 @@ namespace Extinction.Debug
 
         public TickFrequency TickFrequency => TickFrequency.EveryFrame;
 
-        public bool IsOpen { get; private set; }
+        public bool IsOpen => AnyMenuOpen();
 
         private Logger Logger => _context.Logger;
 
+        /// <summary>True when the main menu or any submenu is visible.</summary>
+        private bool AnyMenuOpen()
+        {
+            try
+            {
+                return (_menu != null && _menu.Visible)
+                    || (_zombieMenu != null && _zombieMenu.Visible)
+                    || (_eventMenu != null && _eventMenu.Visible)
+                    || (_playerMenu != null && _playerMenu.Visible)
+                    || (_itemMenu != null && _itemMenu.Visible)
+                    || (_worldMenu != null && _worldMenu.Visible);
+            }
+            catch { return false; }
+        }
+
+        private bool AnySubmenuVisible()
+        {
+            try
+            {
+                return (_zombieMenu != null && _zombieMenu.Visible)
+                    || (_eventMenu != null && _eventMenu.Visible)
+                    || (_playerMenu != null && _playerMenu.Visible)
+                    || (_itemMenu != null && _itemMenu.Visible)
+                    || (_worldMenu != null && _worldMenu.Visible);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Keeps exactly one menu visible: opening a submenu hides the
+        /// parent even if LemonUI leaves both visible (overlap + dual
+        /// navigation). Safe to call redundantly (same-value assigns no-op).
+        /// </summary>
+        private void OnSubmenuShown(object sender, EventArgs e)
+        {
+            try { if (_menu != null && _menu.Visible) _menu.Visible = false; } catch { }
+        }
+
+        /// <summary>
+        /// Restores the parent when a submenu closes, unless the whole
+        /// session is being hidden (Toggle/Close suppress the restore).
+        /// Converges with LemonUI's own Back() parent restore.
+        /// </summary>
+        private void OnSubmenuClosed(object sender, EventArgs e)
+        {
+            try
+            {
+                if (_suppressRestore) return;
+                if (_menu != null && !_menu.Visible && !AnySubmenuVisible()) _menu.Visible = true;
+            }
+            catch { }
+        }
+
         public void Initialize()
         {
-            _tabs.Add(new MenuTab("Zumbis", new List<MenuItem>
+            _pool = new ObjectPool();
+            _menu = new NativeMenu("ADMIN", "Extinction v" + ModInfo.Version);
+            _pool.Add(_menu);
+
+            BuildZombieMenu();
+            BuildEventMenu();
+            BuildPlayerMenu();
+            BuildItemMenu();
+            BuildWorldMenu();
+
+            Logger.Info("Debug menu initialized (F9, LemonUI).");
+        }
+
+        private NativeMenu NewSubmenu(string title, string subtitle)
+        {
+            var menu = new NativeMenu(title, subtitle);
+            _pool.Add(menu);
+            menu.Shown += OnSubmenuShown;
+            menu.Closed += OnSubmenuClosed;
+            var entry = new NativeSubmenuItem(menu, _menu) { Title = title };
+            ApplyNeon(entry);
+            _menu.Add(entry);
+            return menu;
+        }
+
+        private static void ApplyNeon(NativeItem item)
+        {
+            try
             {
-                new MenuItem("Spawn 5 zumbis", () => _debugManager.SpawnZombies(5)),
-                new MenuItem("Spawn 20 zumbis", () => _debugManager.SpawnZombies(20)),
-                new MenuItem("Spawn horda", () => _debugManager.SpawnHorde()),
-                new MenuItem("Limpar zumbis", () => _debugManager.ClearAllZombies()),
-                new MenuItem("Contar (log)", () => _debugManager.LogZombies())
-            }));
-            RebuildEventsTab();
-            _tabs.Add(new MenuTab("Player", new List<MenuItem>
+                item.Colors.BackgroundHovered = Neon;
+                item.Colors.TitleHovered = Color.Black;
+            }
+            catch { }
+        }
+
+        private NativeItem AddAction(NativeMenu menu, string title, Action action)
+        {
+            var item = new NativeItem(title);
+            item.Activated += (sender, e) =>
             {
-                new MenuItem("Curar tudo", () => _debugManager.CheatHeal()),
-                new MenuItem("Curar status", () => _debugManager.CheatCure()),
-                new MenuItem("Comer", () => _debugManager.CheatEat()),
-                new MenuItem("Beber", () => _debugManager.CheatDrink()),
-                new MenuItem("+1000 XP", () => _debugManager.CheatXp(1000)),
-                new MenuItem("Debug: ON/OFF", () => _debugManager.ToggleDebug()),
-                new MenuItem("Overlay: ON/OFF", () => _debugManager.ToggleOverlay())
-            }));
-            _tabs.Add(new MenuTab("Itens", new List<MenuItem>
+                try { action(); } catch (Exception ex) { Logger.Debug("Admin action failed: {0}", ex.Message); }
+            };
+            ApplyNeon(item);
+            menu.Add(item);
+            return item;
+        }
+
+        private void BuildZombieMenu()
+        {
+            _zombieMenu = NewSubmenu("Zumbis", "Spawn e limpeza");
+            _zombieInfoItem = new NativeItem("Zumbis: ?");
+            _zombieInfoItem.Activated += (sender, e) => Safe(() => _debugManager.LogZombies());
+            ApplyNeon(_zombieInfoItem);
+            _zombieMenu.Add(_zombieInfoItem);
+
+            AddAction(_zombieMenu, "Spawn 5 zumbis", () => _debugManager.SpawnZombies(5));
+            AddAction(_zombieMenu, "Spawn 20 zumbis", () => _debugManager.SpawnZombies(20));
+            AddAction(_zombieMenu, "Spawn horda", () => _debugManager.SpawnHorde());
+            AddAction(_zombieMenu, "Limpar zumbis", () => _debugManager.ClearAllZombies());
+            AddAction(_zombieMenu, "Contar (log)", () => _debugManager.LogZombies());
+        }
+
+        private void BuildEventMenu()
+        {
+            _eventMenu = NewSubmenu("Eventos", "Forcar evento");
+            for (int i = 0; i < EventOrder.Length; i++)
             {
-                new MenuItem("Bandage x5", () => _debugManager.GiveItem("Bandage", 5)),
-                new MenuItem("Antibiotic x3", () => _debugManager.GiveItem("Antibiotic", 3)),
-                new MenuItem("Medkit x2", () => _debugManager.GiveItem("Medkit", 2)),
-                new MenuItem("Morphine x2", () => _debugManager.GiveItem("Morphine", 2)),
-                new MenuItem("Soro x2", () => _debugManager.GiveItem("SalineBag", 2)),
-                new MenuItem("Sulfato x3", () => _debugManager.GiveItem("IronTablets", 3)),
-                new MenuItem("Comida x5", () => _debugManager.GiveItem("CannedFood", 5)),
-                new MenuItem("Agua x5", () => _debugManager.GiveItem("WaterBottle", 5)),
-                new MenuItem("Ouro x20", () => _debugManager.GiveItem("Gold", 20)),
-                new MenuItem("Tecido x10", () => _debugManager.GiveItem("Cloth", 10)),
-                new MenuItem("Sucata x10", () => _debugManager.GiveItem("Scrap", 10)),
-                new MenuItem("Metal x5", () => _debugManager.GiveItem("Metal", 5)),
-                new MenuItem("Tabua x10", () => _debugManager.GiveItem("Plank", 10)),
-                new MenuItem("Areia x10", () => _debugManager.GiveItem("Sand", 10)),
-                new MenuItem("Pedra x10", () => _debugManager.GiveItem("Stone", 10)),
-                new MenuItem("Cimento x5", () => _debugManager.GiveItem("Cement", 5)),
-                new MenuItem("Corda x5", () => _debugManager.GiveItem("Rope", 5)),
-                new MenuItem("Lona x5", () => _debugManager.GiveItem("Canvas", 5)),
-                new MenuItem("Fita x5", () => _debugManager.GiveItem("DuctTape", 5)),
-                new MenuItem("Cloro x3", () => _debugManager.GiveItem("Chlorine", 3)),
-                new MenuItem("Kit reparo x3", () => _debugManager.GiveItem("RepairKit", 3)),
-                new MenuItem("Mochila x1", () => _debugManager.GiveItem("Backpack", 1)),
-                new MenuItem("Colete x1", () => _debugManager.GiveItem("Vest", 1)),
-                new MenuItem("Silenciador x1", () => _debugManager.GiveItem("Suppressor", 1)),
-                new MenuItem("Tenda x1", () => _debugManager.GiveItem("Tent", 1))
-            }));
-            _tabs.Add(new MenuTab("Mundo", new List<MenuItem>
+                var type = EventOrder[i];
+                var item = new NativeItem(AdminMenuLabels.EventLabel(type));
+                string id = type.ToString();
+                item.Activated += (sender, e) => Safe(() => _debugManager.FireEvent(id));
+                ApplyNeon(item);
+                _eventMenu.Add(item);
+                _eventItems[i] = item;
+            }
+        }
+
+        private void BuildPlayerMenu()
+        {
+            _playerMenu = NewSubmenu("Player", "Cheats e status");
+            _playerInfoItem = new NativeItem("H:? T:? F:? Nv:?");
+            _playerInfoItem.Activated += (sender, e) => Safe(() => _debugManager.LogStatus());
+            ApplyNeon(_playerInfoItem);
+            _playerMenu.Add(_playerInfoItem);
+
+            AddAction(_playerMenu, "Curar tudo", () => _debugManager.CheatHeal());
+            AddAction(_playerMenu, "Curar status", () => _debugManager.CheatCure());
+            AddAction(_playerMenu, "Comer", () => _debugManager.CheatEat());
+            AddAction(_playerMenu, "Beber", () => _debugManager.CheatDrink());
+            AddAction(_playerMenu, "+1000 XP", () => _debugManager.CheatXp(1000));
+
+            _debugItem = new NativeCheckboxItem("Debug", _debugManager.IsDebugEnabled);
+            _debugItem.CheckboxChanged += (sender, e) => Safe(() =>
             {
-                new MenuItem("Noise burst", () => _debugManager.BurstNoise()),
-                new MenuItem("Zona atual (log)", () => _debugManager.LogZone()),
-                new MenuItem("Status (log)", () => _debugManager.LogStatus())
-            }));
-            _theme = MenuTheme.FromConfig(_context.Configuration);
-            Logger.Info("Debug menu initialized ({0} tabs).", _tabs.Count);
+                if (_debugManager.IsDebugEnabled != _debugItem.Checked) _debugManager.ToggleDebug();
+            });
+            _playerMenu.Add(_debugItem);
+
+            _overlayItem = new NativeCheckboxItem("Overlay", _debugManager.OverlayVisible);
+            _overlayItem.CheckboxChanged += (sender, e) => Safe(() =>
+            {
+                if (_debugManager.OverlayVisible != _overlayItem.Checked) _debugManager.ToggleOverlay();
+            });
+            _playerMenu.Add(_overlayItem);
+
+            ApplyNeon(_debugItem);
+            ApplyNeon(_overlayItem);
+        }
+
+        private void BuildItemMenu()
+        {
+            _itemMenu = NewSubmenu("Itens", "Dar item");
+            Give("Bandage", 5, "Bandage x5");
+            Give("Antibiotic", 3, "Antibiotic x3");
+            Give("Medkit", 2, "Medkit x2");
+            Give("Morphine", 2, "Morphine x2");
+            Give("SalineBag", 2, "Soro x2");
+            Give("IronTablets", 3, "Sulfato x3");
+            Give("CannedFood", 5, "Comida x5");
+            Give("WaterBottle", 5, "Agua x5");
+            Give("Gold", 20, "Ouro x20");
+            Give("Cloth", 10, "Tecido x10");
+            Give("Scrap", 10, "Sucata x10");
+            Give("Metal", 5, "Metal x5");
+            Give("Plank", 10, "Tabua x10");
+            Give("Nails", 20, "Pregos x20");
+            Give("BarbedWire", 5, "Arame farpado x5");
+            Give("Sand", 10, "Areia x10");
+            Give("Stone", 10, "Pedra x10");
+            Give("Cement", 5, "Cimento x5");
+            Give("Rope", 5, "Corda x5");
+            Give("Canvas", 5, "Lona x5");
+            Give("DuctTape", 5, "Fita x5");
+            Give("Chlorine", 3, "Cloro x3");
+            Give("RepairKit", 3, "Kit reparo x3");
+            Give("Backpack", 1, "Mochila x1");
+            Give("Vest", 1, "Colete x1");
+            Give("Suppressor", 1, "Silenciador x1");
+            Give("Tent", 1, "Tenda x1");
+            Give("DirtyWater", 5, "Agua suja x5");
+            Give("Map", 1, "Mapa x1");
+            Give("Gps", 1, "GPS x1");
+            Give("EmptyBottle", 5, "Garrafa vazia x5");
+            Give("CarbonFiber", 5, "Fibra de carbono x5");
+            Give("Alcohol", 5, "Alcool x5");
+            Give("Battery", 3, "Bateria x3");
+            Give("Matches", 5, "Fosforos x5");
+            Give("Plastic", 5, "Plastico x5");
+            Give("RawMeat", 5, "Carne crua x5");
+            Give("CookedMeat", 5, "Carne cozida x5");
+            Give("VehicleParts", 5, "Pecas de veiculo x5");
+            Give("WeaponsParts", 5, "Pecas de arma x5");
+            Give("Wood", 5, "Madeira x5");
+            Give("Multivitamin", 3, "Multivitaminico x3");
+            Give("IVStartKit", 2, "Kit de acesso venoso x2");
+            Give("IVSalineBag", 2, "Bolsa de soro IV x2");
+            Give("Rags", 5, "Trapos x5");
+            Give("PlasticExplosive", 2, "Explosivo plastico x2");
+            Give("RemoteDet", 2, "Detonador remoto x2");
+            Give("PipeBomb", 1, "Bomba caseira x1");
+            Give("Workbench", 1, "Bancada portatil x1");
+            Give("Electronics", 5, "Eletronicos x5");
+            Give("Parkmeter", 1, "Parquimetro x1");
+            Give("Lockpick", 3, "Gazua x3");
+        }
+
+        private void Give(string id, int count, string label)
+        {
+            AddAction(_itemMenu, label, () => _debugManager.GiveItem(id, count));
+        }
+
+        private void BuildWorldMenu()
+        {
+            _worldMenu = NewSubmenu("Mundo", "Ruido, zona e status");
+            _zoneItem = new NativeItem("Zona: ?");
+            _zoneItem.Activated += (sender, e) => Safe(() => _debugManager.LogZone());
+            ApplyNeon(_zoneItem);
+            _worldMenu.Add(_zoneItem);
+
+            AddAction(_worldMenu, "Noise burst", () => _debugManager.BurstNoise());
+            AddAction(_worldMenu, "Zona atual (log)", () => _debugManager.LogZone());
+            AddAction(_worldMenu, "Status (log)", () => _debugManager.LogStatus());
+        }
+
+        private void Safe(Action action)
+        {
+            try { action(); } catch (Exception ex) { Logger.Debug("Admin action failed: {0}", ex.Message); }
         }
 
         public void Toggle()
         {
-            IsOpen = !IsOpen;
-            _tab = 0;
-            _cursor = 0;
-            if (IsOpen) { CloseOtherMenus(); RebuildEventsTab(); Core.GameAudio.Select(_context.Configuration); }
-            else Core.GameAudio.Back(_context.Configuration);
+            if (_menu == null) return;
+            if (AnyMenuOpen())
+            {
+                _suppressRestore = true;
+                try { _pool?.HideAll(); } catch { }
+                finally { _suppressRestore = false; }
+            }
+            else
+            {
+                CloseOtherMenus();
+                RefreshDynamicLabels();
+                _menu.Visible = true;
+            }
+        }
+
+        public void Close()
+        {
+            _suppressRestore = true;
+            try { _pool?.HideAll(); } catch { }
+            finally { _suppressRestore = false; }
         }
 
         private void CloseOtherMenus()
@@ -105,139 +337,97 @@ namespace Extinction.Debug
             try { var m = _context.Services.Resolve<SystemMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
         }
 
-        private void RebuildEventsTab()
-        {
-            var statuses = _debugManager.EventStatuses();
-            var items = new List<MenuItem>();
-            string[] names = { "SupplyDrop", "Outbreak", "Convoy", "Helicopter", "Looters", "Rescue", "Raiders" };
-            string[] labels = { "Supply drop", "Surto", "Comboio", "Helicoptero", "Saqueadores", "Resgate", "Saqueadores de base" };
-            for (int i = 0; i < names.Length; i++)
-            {
-                string id = names[i];
-                string suffix = string.Empty;
-                foreach (var s in statuses)
-                {
-                    if (s.Type.ToString() == id)
-                    {
-                        if (!s.Enabled) suffix = " [OFF]";
-                        else if (s.ActiveCount > 0) suffix = $" (ativo {s.ActiveCount})";
-                        else if (s.CooldownLeftMs > 0) suffix = $" ({s.CooldownLeftMs / 1000}s)";
-                        break;
-                    }
-                }
-                items.Add(new MenuItem(labels[i] + suffix, () => _debugManager.FireEvent(id)));
-            }
-            for (int i = 0; i < _tabs.Count; i++)
-            {
-                if (_tabs[i].Name == "Eventos") { _tabs[i] = new MenuTab("Eventos", items); return; }
-            }
-            _tabs.Insert(1, new MenuTab("Eventos", items));
-        }
-
-        public void Close()
-        {
-            IsOpen = false;
-        }
-
-        public void MoveCursor(int delta)
-        {
-            if (!IsOpen || _tabs.Count == 0) return;
-            var items = _tabs[_tab].Items;
-            if (items.Count == 0) return;
-            _cursor = Math.Max(0, Math.Min(items.Count - 1, _cursor + delta));
-        }
-
-        public void ChangeTab(int delta)
-        {
-            if (!IsOpen || _tabs.Count == 0) return;
-            _tab = (_tab + delta + _tabs.Count) % _tabs.Count;
-            _cursor = 0;
-        }
-
-        public void Activate()
-        {
-            if (!IsOpen || _tabs.Count == 0) return;
-            var items = _tabs[_tab].Items;
-            if (_cursor < 0 || _cursor >= items.Count) return;
-            try { items[_cursor].Action(); } catch { }
-        }
-
         public void Tick()
         {
             if (!IsOpen) return;
-            var player = GamePlayer.TryGetPed();
-            if (player == null || !player.Exists()) { Close(); return; }
-            Draw();
-        }
-
-        private void Draw()
-        {
-            var theme = _theme;
-            float s = theme.Scale;
-            float w = 420f * s;
-            float lineH = 24f * s;
-            var items = _tabs[_tab].Items;
-            float h = 64f * s + lineH * (items.Count + 1) + 44f * s;
-            var panel = MenuGeometry.PanelTopLeft(w / s, h / s, s);
-            float x = panel.X;
-            float y = panel.Y;
-            float y0 = y + 64f * s;
-
-            string tabs = string.Empty;
-            for (int i = 0; i < _tabs.Count; i++)
+            try
             {
-                tabs += (i == _tab ? "[" + _tabs[i].Name + "] " : _tabs[i].Name + " ");
+                RefreshDynamicLabels();
+                _pool.Process();
             }
-            MenuChrome.DrawPanel(theme, panel, "ADMIN", tabs.Trim(), "←/→ abas | Enter executa | F11 fecha");
-
-            for (int i = 0; i < items.Count; i++)
+            catch (Exception ex)
             {
-                bool selected = i == _cursor;
-                float rowY = y0 + lineH * i;
-                if (selected)
-                {
-                    MenuChrome.DrawRowHighlight(theme, x, rowY, w, lineH);
-                }
-
-                DrawLine((selected ? "> " : "  ") + items[i].Label, x + 12f * s, rowY, 0.24f * s,
-                    selected ? theme.Accent : theme.Text, Alignment.Left);
+                Logger.Debug("Admin menu tick failed: {0}", ex.Message);
             }
         }
 
-        private static void DrawLine(string text, float x, float topY, float textScale, Color color, Alignment align = Alignment.Center)
+        private void RefreshDynamicLabels()
         {
             try
             {
-                var txt = new TextElement(text, new PointF(x, topY), textScale, color, GTA.UI.Font.ChaletLondon, align, false, true);
-                txt.Draw();
+                var zombies = Resolve<Zombies.ZombieManager>();
+                if (_zombieInfoItem != null)
+                {
+                    _zombieInfoItem.Title = zombies != null
+                        ? AdminMenuLabels.ZombieLine(zombies.ZombieCount, zombies.TargetPopulation)
+                        : "Zumbis: ?";
+                }
+
+                var events = Resolve<World.EventManager>();
+                var statuses = events != null ? events.GetStatus() : null;
+                for (int i = 0; i < EventOrder.Length; i++)
+                {
+                    if (_eventItems[i] == null) continue;
+                    var type = EventOrder[i];
+                    string title = AdminMenuLabels.EventLabel(type);
+                    if (statuses != null)
+                    {
+                        foreach (var s in statuses)
+                        {
+                            if (s.Type == type) { title += AdminMenuLabels.EventSuffix(s); break; }
+                        }
+                    }
+                    _eventItems[i].Title = title;
+                }
+
+                var survival = Resolve<Survival.SurvivalManager>();
+                int level = 1;
+                try
+                {
+                    var progression = Resolve<Progression.ProgressionManager>();
+                    if (progression != null) level = progression.State.Level;
+                }
+                catch { }
+                if (_playerInfoItem != null)
+                {
+                    var s = survival != null ? survival.Stats : null;
+                    _playerInfoItem.Title = s != null
+                        ? AdminMenuLabels.PlayerLine(s.Hunger, s.Thirst, s.Fatigue, level)
+                        : "H:? T:? F:? Nv:?";
+                }
+
+                var zones = Resolve<Zones.ZoneManager>();
+                if (_zoneItem != null)
+                {
+                    _zoneItem.Title = zones != null
+                        ? AdminMenuLabels.ZoneLine(zones.CurrentZoneName, zones.CurrentThreat.ToString())
+                        : "Zona: ?";
+                }
+
+                if (_debugItem != null && _debugItem.Checked != _debugManager.IsDebugEnabled)
+                {
+                    _debugItem.Checked = _debugManager.IsDebugEnabled;
+                }
+                if (_overlayItem != null && _overlayItem.Checked != _debugManager.OverlayVisible)
+                {
+                    _overlayItem.Checked = _debugManager.OverlayVisible;
+                }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Logger.Debug("Admin menu refresh failed: {0}", ex.Message);
+            }
         }
 
-        public void Shutdown() { }
-
-        private sealed class MenuTab
+        private T Resolve<T>() where T : class
         {
-            public string Name;
-            public List<MenuItem> Items;
-
-            public MenuTab(string name, List<MenuItem> items)
-            {
-                Name = name;
-                Items = items;
-            }
+            try { return _context.Services.Resolve<T>(); }
+            catch { return null; }
         }
 
-        private sealed class MenuItem
+        public void Shutdown()
         {
-            public string Label;
-            public Action Action;
-
-            public MenuItem(string label, Action action)
-            {
-                Label = label;
-                Action = action;
-            }
+            try { _pool?.HideAll(); } catch { }
         }
     }
 }

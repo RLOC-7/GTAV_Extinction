@@ -110,7 +110,7 @@ namespace Extinction.World
                 float x = playerPos.X + (float)Math.Cos(angle) * dist;
                 float y = playerPos.Y + (float)Math.Sin(angle) * dist;
                 var ground = Extinction.WorldGeometry.TryGetGround(x, y, playerPos.Z);
-                if (ground != null) { pos = ground; break; }
+                if (ground != null && !IsSafePosition(ground.Value)) { pos = ground; break; }
             }
             if (pos == null) return;
 
@@ -161,6 +161,22 @@ namespace Extinction.World
             }
             _vehicles.Clear();
             Logger.Debug("Abandoned vehicles shut down.");
+        }
+
+        private Zones.ZoneManager _zoneManager;
+        private Shelter.ShelterManager _shelterManager;
+
+        /// <summary>No wrecks inside tent protection or Threat=Safe zones.</summary>
+        private bool IsSafePosition(Core.WorldPosition pos)
+        {
+            try
+            {
+                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
+                if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
+                if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                return _shelterManager != null && _shelterManager.IsInTentSafezone(pos);
+            }
+            catch { return false; }
         }
     }
 }

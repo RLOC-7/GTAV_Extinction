@@ -48,7 +48,20 @@ namespace Extinction.Zombies.Infection
         /// <summary>Whether a per-ped chance roll (0..1) succeeds.</summary>
         public static bool RollSucceeds(InfectionConfig config, double roll)
         {
-            return config != null && config.ChancePerCandidate > 0 && roll < config.ChancePerCandidate;
+            return RollSucceeds(config, roll, false);
+        }
+
+        /// <summary>Whether a per-ped chance roll succeeds, with the night multiplier applied.</summary>
+        public static bool RollSucceeds(InfectionConfig config, double roll, bool isNight)
+        {
+            if (config == null) return false;
+            double chance = config.ChancePerCandidate;
+            if (isNight)
+            {
+                double mult = config.NightConvertMult < 1.0 ? 1.0 : config.NightConvertMult;
+                chance = Math.Min(1.0, chance * mult);
+            }
+            return chance > 0 && roll < chance;
         }
 
         /// <summary>
@@ -94,11 +107,27 @@ namespace Extinction.Zombies.Infection
             bool driverIsPlayer,
             bool driverIsMissionEntity)
         {
+            return ShouldDeleteTrafficVehicle(
+                featureEnabled, totalInfection, deleteTraffic,
+                driverExists, driverIsPlayer, driverIsMissionEntity, false);
+        }
+
+        /// <summary>Same, but never touches the vehicle the player is riding.</summary>
+        public static bool ShouldDeleteTrafficVehicle(
+            bool featureEnabled,
+            bool totalInfection,
+            bool deleteTraffic,
+            bool driverExists,
+            bool driverIsPlayer,
+            bool driverIsMissionEntity,
+            bool vehicleHasPlayer)
+        {
             if (!featureEnabled || !totalInfection || !deleteTraffic)
             {
                 return false;
             }
 
+            if (vehicleHasPlayer) return false;
             return driverExists && !driverIsPlayer && !driverIsMissionEntity;
         }
 
@@ -117,6 +146,48 @@ namespace Extinction.Zombies.Infection
         public static bool ShouldClearCops(bool featureEnabled, bool totalInfection, bool clearCops)
         {
             return featureEnabled && totalInfection && clearCops;
+        }
+
+        /// <summary>
+        /// Whether an NPC aircraft must go: it has a non-player, non-mission
+        /// pilot and the airframe itself is not mission-critical (event heli).
+        /// </summary>
+        public static bool ShouldClearAircraft(bool driverExists, bool driverIsPlayer, bool driverIsMission, bool vehicleIsMission)
+        {
+            return ShouldClearAircraft(driverExists, driverIsPlayer, driverIsMission, vehicleIsMission, false);
+        }
+
+        /// <summary>Same, but never touches the aircraft the player is riding.</summary>
+        public static bool ShouldClearAircraft(bool driverExists, bool driverIsPlayer, bool driverIsMission, bool vehicleIsMission, bool vehicleHasPlayer)
+        {
+            if (vehicleHasPlayer) return false;
+            if (vehicleIsMission) return false;
+            return driverExists && !driverIsPlayer && !driverIsMission;
+        }
+
+        /// <summary>
+        /// Whether a loose ped must go in a dead world: only zombies,
+        /// hostiles, neutral survivors, animals, mission peds, corpses and
+        /// the player (or its vehicle) stay. Everything else is removed so
+        /// the streets hold no normal civilians.
+        /// </summary>
+        public static bool ShouldDeleteLoosePed(
+            bool isDead,
+            bool isPlayer,
+            bool isMission,
+            bool isAnimal,
+            bool isZombie,
+            bool isSurvivor,
+            bool inPlayerVehicle)
+        {
+            if (isDead) return false;
+            if (isPlayer) return false;
+            if (isMission) return false;
+            if (isAnimal) return false;
+            if (isZombie) return false;
+            if (isSurvivor) return false;
+            if (inPlayerVehicle) return false;
+            return true;
         }
 
         /// <summary>

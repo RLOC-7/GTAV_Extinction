@@ -161,6 +161,11 @@ namespace Extinction.Progression
                         _aliveIds.Add(snap.Id);
                         continue;
                     }
+                    if (!snap.FinalDeath)
+                    {
+                        _aliveIds.Add(snap.Id);
+                        continue;
+                    }
                     if (!_aliveIds.Remove(snap.Id)) continue;
                     if (nowMs - snap.SpawnTimeMs < 15000) continue;
                     if (playerPos.DistanceTo(snap.Position) > 60f) continue;

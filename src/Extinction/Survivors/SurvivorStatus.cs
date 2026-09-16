@@ -26,6 +26,21 @@ namespace Extinction.Survivors
 
         public WorldPosition GuardPoint { get; set; }
 
+        /// <summary>
+        /// Max chase distance from GuardPoint before breaking combat and
+        /// walking back (event guards). 0 = no leash (legacy behavior).
+        /// </summary>
+        public float LeashRadius { get; set; }
+
+        /// <summary>True while roaming a hostile foot patrol.</summary>
+        public bool IsPatroller { get; set; }
+
+        /// <summary>Center of the patrol route.</summary>
+        public WorldPosition PatrolAnchor { get; set; }
+
+        /// <summary>Current patrol waypoint.</summary>
+        public WorldPosition PatrolWaypoint { get; set; }
+
         public WorldPosition LastKnownThreat { get; set; }
 
         public int TargetPedHandle { get; set; } = -1;

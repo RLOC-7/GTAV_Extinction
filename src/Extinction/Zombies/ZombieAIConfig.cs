@@ -54,6 +54,12 @@ namespace Extinction.Zombies
         /// <summary>Radius (meters) inside which the zombie scans for hated peds to hunt.</summary>
         public float SensingRange = 90f;
 
+        /// <summary>Frontal arc (degrees) inside which a quiet target is seen; outside it sneaks by.</summary>
+        public float SneakArcDeg = 100f;
+
+        /// <summary>Distance (meters) inside which even a sneaking target is noticed.</summary>
+        public float SneakRevealDistance = 6f;
+
         /// <summary>Minimum milliseconds between two target scans per zombie.</summary>
         public long TargetScanIntervalMs = 2000;
 

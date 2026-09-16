@@ -18,6 +18,9 @@ namespace Extinction.Noise
         Vehicle = 2,
 
         /// <summary>A screamer's scream.</summary>
-        Scream = 3
+        Scream = 3,
+
+        /// <summary>A flare fired/thrown by the player (long-lived lure).</summary>
+        Flare = 4
     }
 }

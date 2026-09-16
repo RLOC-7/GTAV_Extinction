@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Text;
 using Extinction.Core;
 using Extinction.Loot;
@@ -37,6 +38,7 @@ namespace Extinction.Shelter
         private WorldPosition _ghostPos;
         private float _ghostRot;
         private Prop _ghostProp;
+        private bool _pieceFrame;
 
         public bool IsPlacing => !string.IsNullOrEmpty(_placingBuildId);
 
@@ -80,7 +82,7 @@ namespace Extinction.Shelter
 
         public ShelterManager(GameContext context) { _context = context; }
 
-        public TickFrequency TickFrequency => TickFrequency.Regular;
+        public TickFrequency TickFrequency => TickFrequency.EveryFrame;
 
         private Logger Logger => _context.Logger;
 
@@ -137,7 +139,15 @@ namespace Extinction.Shelter
                     if (def != null && def.IsDoor && !shift)
                     {
                         piece.Locked = !piece.Locked;
-                        ApplyCollision(piece);
+                        bool isGateSystem = def.Id.Equals("BUILD_IRONGATE", StringComparison.OrdinalIgnoreCase)
+                            || def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase);
+                        if (isGateSystem)
+                        {
+                            ApplyGateFreeze(piece.Prop, true);
+                            ApplyGateState(piece, def);
+                        }
+                        else if (def.SlideMeters > 0f) ApplyGateState(piece, def);
+                        else ApplyCollision(piece);
                         SaveShelter();
                         Notify.Show(piece.Locked ? "Trancada!" : "Destrancada!");
                         return true;
@@ -656,6 +666,9 @@ namespace Extinction.Shelter
             Logger.Info("Recipes loaded ({0} total, {1} basic).", _recipes.Count, basic);
         }
 
+        /// <summary>Streaming budget for construction models (big map pieces stream slowly).</summary>
+        private const int ModelRequestMs = 5000;
+
         private Prop TryCreateProp(string[] candidates, WorldPosition pos, float heading, bool missionFlag)
         {
             foreach (var name in candidates)
@@ -664,7 +677,7 @@ namespace Extinction.Shelter
                 {
                     var model = new Model(name);
                     if (!model.IsValid) continue;
-                    model.Request(2000);
+                    model.Request(ModelRequestMs);
                     if (!model.IsLoaded) continue;
                     var prop = GTA.World.CreateProp(model, new Vector3(pos.X, pos.Y, pos.Z), false, false);
                     model.MarkAsNoLongerNeeded();
@@ -683,20 +696,24 @@ namespace Extinction.Shelter
             return null;
         }
 
-        private static bool ModelAvailable(string[] candidates)
+        private bool ModelAvailable(string[] candidates)
         {
             foreach (var name in candidates)
             {
                 try
                 {
                     var model = new Model(name);
-                    if (!model.IsValid) continue;
-                    model.Request(2000);
+                    bool valid = model.IsValid;
+                    model.Request(ModelRequestMs);
                     bool loaded = model.IsLoaded;
                     model.MarkAsNoLongerNeeded();
-                    if (loaded) return true;
+                    Logger.Debug("Model check {0}: valid={1} loaded={2}.", name, valid, loaded);
+                    if (valid && loaded) return true;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Model check {0} threw: {1}", name, ex.Message);
+                }
             }
             return false;
         }
@@ -719,7 +736,8 @@ namespace Extinction.Shelter
             }
             if (!ModelAvailable(def.PropCandidates))
             {
-                Notify.Show("Modelo indisponivel!");
+                Logger.Warning("No prop model available for {0} ({1}).", def.Id, string.Join(",", def.PropCandidates));
+                Notify.Show($"Modelo indisponivel! ({def.PropCandidates[0]})");
                 return true;
             }
             _placingBuildId = def.Id;
@@ -751,6 +769,8 @@ namespace Extinction.Shelter
             var forward = player.ForwardVector;
             _ghostPos = Extinction.WorldGeometry.GroundClamp(
                 playerPos.X + forward.X * 3f, playerPos.Y + forward.Y * 3f, playerPos.Z);
+            var gdef = Buildables.ById(_placingBuildId);
+            if (gdef != null && gdef.ZOffset != 0f) _ghostPos = new WorldPosition(_ghostPos.X, _ghostPos.Y, _ghostPos.Z + gdef.ZOffset);
             _ghostRot = player.Heading;
             SpawnGhost();
         }
@@ -896,18 +916,38 @@ namespace Extinction.Shelter
         public bool NudgePlacing(System.Windows.Forms.Keys key, bool fine)
         {
             if (!IsPlacing) return false;
-            float step = fine ? 0.1f : 0.5f;
-            float rot = fine ? 5f : 15f;
-            float hstep = fine ? 0.1f : 0.5f;
-            if (key == System.Windows.Forms.Keys.Up) { UpdateGhost(0f, step, 0f); return true; }
-            if (key == System.Windows.Forms.Keys.Down) { UpdateGhost(0f, -step, 0f); return true; }
-            if (key == System.Windows.Forms.Keys.Left) { UpdateGhost(-step, 0f, 0f); return true; }
-            if (key == System.Windows.Forms.Keys.Right) { UpdateGhost(step, 0f, 0f); return true; }
+            if (key == System.Windows.Forms.Keys.T)
+            {
+                _pieceFrame = !_pieceFrame;
+                Notify.Show(_pieceFrame ? "Eixo: peça" : "Eixo: mundo");
+                return true;
+            }
+            PlacementPolicy.NudgeSteps(fine, out float step, out float rot, out float hstep);
+            if (key == System.Windows.Forms.Keys.Up) { NudgeGhost(0f, step); return true; }
+            if (key == System.Windows.Forms.Keys.Down) { NudgeGhost(0f, -step); return true; }
+            if (key == System.Windows.Forms.Keys.Left) { NudgeGhost(-step, 0f); return true; }
+            if (key == System.Windows.Forms.Keys.Right) { NudgeGhost(step, 0f); return true; }
             if (key == System.Windows.Forms.Keys.Z) { UpdateGhost(0f, 0f, -rot); return true; }
             if (key == System.Windows.Forms.Keys.X) { UpdateGhost(0f, 0f, rot); return true; }
             if (key == System.Windows.Forms.Keys.PageUp) { UpdateGhostHeight(hstep); return true; }
             if (key == System.Windows.Forms.Keys.PageDown) { UpdateGhostHeight(-hstep); return true; }
             return false;
+        }
+
+        /// <summary>Arrow nudge honoring the active frame (world or piece).</summary>
+        private void NudgeGhost(float dx, float dy)
+        {
+            if (_pieceFrame)
+            {
+                var moved = PlacementPolicy.NudgeHeading(_ghostPos, _ghostRot, dx, dy);
+                _ghostPos = new WorldPosition(moved.X, moved.Y, _ghostPos.Z);
+                if (_ghostProp != null && _ghostProp.Exists())
+                {
+                    try { _ghostProp.Position = new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z); } catch { }
+                }
+                return;
+            }
+            UpdateGhost(dx, dy, 0f);
         }
 
         public void ConfirmPlacing()
@@ -937,13 +977,21 @@ namespace Extinction.Shelter
                     {
                         var gp = _ghostProp != null && _ghostProp.Exists() ? _ghostProp.Position : new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
                         float heading = _ghostProp != null && _ghostProp.Exists() ? _ghostProp.Heading : _ghostRot;
+                        bool isGateSystemEdit = def.Id.Equals("BUILD_IRONGATE", StringComparison.OrdinalIgnoreCase)
+                            || def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase);
+                        if (isGateSystemEdit) UnregisterGateDoor(piece);
                         piece.Prop.Position = new Vector3(gp.X, gp.Y, gp.Z);
                         piece.Prop.Heading = heading;
                         piece.Pos = new WorldPosition(gp.X, gp.Y, gp.Z);
                         piece.Heading = heading;
                         Function.Call(Hash.SET_ENTITY_VISIBLE, piece.Prop, true);
                         Function.Call(Hash.SET_ENTITY_ALPHA, piece.Prop, 255, false);
-                        ApplyCollision(piece);
+                        if (isGateSystemEdit)
+                        {
+                            ApplyGateFreeze(piece.Prop, true);
+                            ApplyGateState(piece, def);
+                        }
+                        else ApplyCollision(piece);
                     }
                     catch { }
                 }
@@ -977,9 +1025,24 @@ namespace Extinction.Shelter
                 CancelPlacing();
                 return;
             }
-            var placed = new PlacedPiece { BuildId = def.Id, Prop = prop, Pos = _ghostPos, Heading = _ghostRot, Locked = false };
+            bool startLocked = def.IsDoor;
+            var placed = new PlacedPiece { BuildId = def.Id, Prop = prop, Pos = _ghostPos, Heading = _ghostRot, Locked = startLocked };
             SolidifyAdopted(prop, def.Id);
             _pieces.Add(placed);
+            bool isGateSystemPlaced = def.Id.Equals("BUILD_IRONGATE", StringComparison.OrdinalIgnoreCase)
+                || def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase);
+            if (isGateSystemPlaced)
+            {
+                UnregisterGateDoor(placed);
+                ApplyGateFreeze(prop, true);
+                ApplyGateState(placed, def);
+            }
+            else if (def.SlideMeters > 0f)
+            {
+                UnregisterGateDoor(placed);
+                ApplyGateFreeze(prop, true);
+                ApplyGateState(placed, def);
+            }
             ClearGhost();
             _placingBuildId = null;
             SaveShelter();
@@ -992,7 +1055,10 @@ namespace Extinction.Shelter
             if (_touchedHeight) return;
             var ground = Extinction.WorldGeometry.TryGetGround(_ghostPos.X, _ghostPos.Y, _ghostPos.Z);
             if (ground == null) return;
-            _ghostPos = ground.Value;
+            var sdef = Buildables.ById(_placingBuildId);
+            WorldPosition effective = ground.Value;
+            if (sdef != null && sdef.ZOffset != 0f) effective = new WorldPosition(ground.Value.X, ground.Value.Y, ground.Value.Z + sdef.ZOffset);
+            _ghostPos = effective;
             if (_ghostProp != null && _ghostProp.Exists())
             {
                 try { _ghostProp.Position = new Vector3(_ghostPos.X, _ghostPos.Y, _ghostPos.Z); } catch { }
@@ -1106,6 +1172,7 @@ namespace Extinction.Shelter
                     }
                 }
                 try { if (piece.Prop != null && piece.Prop.Exists()) piece.Prop.Delete(); } catch { }
+                UnregisterGateDoor(piece);
                 _pieces.RemoveAt(_editingIndex);
                 SaveShelter();
                 Notify.Show("Recolhido (50%)!");
@@ -1133,6 +1200,7 @@ namespace Extinction.Shelter
         {
             if (piece.Prop == null || !piece.Prop.Exists()) return;
             var def = Buildables.ById(piece.BuildId);
+            if (def != null && def.SlideMeters > 0f) return;
             bool locked = def == null || !def.IsDoor || piece.Locked;
             try { Function.Call(Hash.SET_ENTITY_COLLISION, piece.Prop, locked, true); } catch { }
         }
@@ -1149,8 +1217,8 @@ namespace Extinction.Shelter
             {
                 if (_shelterBlip != null) { try { _shelterBlip.Delete(); } catch { } _shelterBlip = null; }
                 _shelterBlip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, Position.X, Position.Y, Position.Z);
-                _shelterBlip.Sprite = BlipSprite.Standard;
-                _shelterBlip.Color = BlipColor.Yellow;
+                _shelterBlip.Sprite = BlipSprite.Safehouse;
+                _shelterBlip.Color = BlipColor.Green;
                 _shelterBlip.Name = "Abrigo";
             }
             catch (Exception ex) { Logger.Debug("Shelter blip failed: {0}", ex.Message); }
@@ -1193,6 +1261,7 @@ namespace Extinction.Shelter
             ClearGhost();
             foreach (var piece in _pieces)
             {
+                UnregisterGateDoor(piece);
                 try { if (piece.Prop != null && piece.Prop.Exists()) piece.Prop.Delete(); } catch { }
                 piece.Prop = null;
             }
@@ -1293,11 +1362,25 @@ namespace Extinction.Shelter
                 bool locked = true;
                 if (sec.TryGetValue("Locked", out var lRaw)) bool.TryParse(lRaw, out locked);
                 var def = Buildables.ById(id);
+                // Old FENCEGATE manual saves were at ground+1m (ZOffset); hinged needs ground
+                if (def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase))
+                {
+                    var g = Extinction.WorldGeometry.TryGetGround(pos.X, pos.Y, pos.Z);
+                    if (g != null && pos.Z - g.Value.Z > 0.6f) pos = g.Value;
+                }
                 var prop = TryCreateProp(def.PropCandidates, pos, heading, true);
                 if (prop == null) continue;
                 var piece = new PlacedPiece { BuildId = def.Id, Prop = prop, Pos = pos, Heading = heading, Locked = locked };
                 _pieces.Add(piece);
-                ApplyCollision(piece);
+                bool isGateSystem = def.Id.Equals("BUILD_IRONGATE", StringComparison.OrdinalIgnoreCase)
+                    || def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase);
+                if (isGateSystem)
+                {
+                    UnregisterGateDoor(piece);
+                    ApplyGateFreeze(prop, true);
+                    ApplyGateState(piece, def);
+                }
+                else ApplyCollision(piece);
             }
             if (values.TryGetValue("Shelter", out var shelterSec)
                 && shelterSec.TryGetValue("HasWorkbench", out var hasBench) && bool.TryParse(hasBench, out var hb) && hb
@@ -1338,10 +1421,14 @@ namespace Extinction.Shelter
         }
 
         private long _lastDriftMs;
+        private long _lastManualMs;
 
         public void Tick()
         {
             long nowMs = System.Environment.TickCount;
+            try { TickDoorPrompt(); } catch { }
+            try { TickPlacingStatus(); } catch { }
+            try { TickManualGates(nowMs); } catch { }
             if (Core.GameClock.ElapsedMs(nowMs, _lastDriftMs) < 5000) return;
             _lastDriftMs = nowMs;
             try
@@ -1358,9 +1445,140 @@ namespace Extinction.Shelter
                 {
                     if (piece.Prop != null && piece.Prop.Exists())
                     {
+                        var def = Buildables.ById(piece.BuildId);
+                        if (def != null && def.SlideMeters > 0f) continue;
                         Recheck(piece.Prop, piece.Pos, piece.BuildId);
                     }
                 }
+            }
+            catch { }
+        }
+
+        private void TickManualGates(long nowMs)
+        {
+            long dt = nowMs - _lastManualMs;
+            if (_lastManualMs == 0) dt = 0;
+            if (dt < 0) dt = 0;
+            if (dt > 100) dt = 100;
+            _lastManualMs = nowMs;
+            if (dt == 0) return;
+            foreach (var piece in _pieces)
+            {
+                if (piece.SlideDir == 0) continue;
+                var def = Buildables.ById(piece.BuildId);
+                if (def == null || !def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase)) continue;
+                if (piece.Prop == null || !piece.Prop.Exists()) { piece.SlideDir = 0; continue; }
+                piece.SlideT += piece.SlideDir * (dt / SlideAnim.DurationMs);
+                bool done = false;
+                if (piece.SlideT >= 1f) { piece.SlideT = 1f; done = true; }
+                else if (piece.SlideT <= 0f) { piece.SlideT = 0f; done = true; }
+                var off = SlideAnim.LateralOffset(piece.Heading, def.SlideMeters, SlideAnim.Ease(piece.SlideT));
+                try { piece.Prop.Position = new Vector3(piece.Pos.X + off.X, piece.Pos.Y + off.Y, piece.Pos.Z); } catch { }
+                bool solid = piece.Locked || piece.SlideT < 0.5f;
+                try { Function.Call(Hash.SET_ENTITY_COLLISION, piece.Prop, solid, true); } catch { }
+                if (done)
+                {
+                    piece.SlideDir = 0;
+                    Logger.Info("Gate {0} manual slide done (locked={1}).", piece.BuildId, piece.Locked);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Portao deslizante: mesmo mecanismo do SP_ZombiesMod
+        // (PropExt.SetStateOfDoor): portas nascem DESCONGELADAS para o
+        // motor mover, e o toggle aciona o door-system por modelo+posicao
+        // (nativa 0xF82D8F1926A02C3D), sem ADD, sem hash proprio, sem
+        // animacao por frame. O motor desliza pelo trilho do arquetipo.
+        // ------------------------------------------------------------------
+        private static readonly Hash DoorSetStateHash = (Hash)0xF82D8F1926A02C3DUL;
+        private static readonly Hash RemoveDoorFromSystemHash = (Hash)0x464D8E1427156FE4UL;
+
+        private static uint GateDoorHash(WorldPosition pos)
+        {
+            try { return unchecked((uint)GTA.Game.GenerateHash($"EXT_GATE_{pos.X:F1}_{pos.Y:F1}_{pos.Z:F1}")); }
+            catch { return unchecked((uint)(pos.X.GetHashCode() ^ pos.Y.GetHashCode() ^ pos.Z.GetHashCode())); }
+        }
+
+        /// <summary>Drives a door-archetype prop through the engine door
+        /// system by model + current position. For hinged gates (FENCEGATE,
+        /// like Franklin's house) heading toggles open/closed; for sliding
+        /// gates heading stays closed and locked drives the slide.</summary>
+        private void ApplyGateState(PlacedPiece piece, Buildable def = null)
+        {
+            try
+            {
+                if (piece.Prop == null || !piece.Prop.Exists()) return;
+                var p = piece.Prop.Position;
+                uint model = unchecked((uint)piece.Prop.Model.Hash);
+                int heading = 0;
+                if (def != null && def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase))
+                    heading = piece.Locked ? 0 : 1;
+                Function.Call(DoorSetStateHash, model, p.X, p.Y, p.Z, piece.Locked, heading, 1);
+                Logger.Info("Gate {0} door state set locked={1} heading={2}.", piece.BuildId, piece.Locked, heading);
+            }
+            catch (Exception ex) { Logger.Debug("Gate door state failed: {0}", ex.Message); }
+        }
+
+        /// <summary>Sliding gates stay dynamic (unfrozen) so the engine can
+        /// move them; every other piece stays frozen.</summary>
+        private static void ApplyGateFreeze(Prop prop, bool sliding)
+        {
+            try
+            {
+                if (prop != null && prop.Exists()) Function.Call(Hash.FREEZE_ENTITY_POSITION, prop, !sliding);
+            }
+            catch { }
+        }
+
+        private static void UnregisterGateDoor(PlacedPiece piece)
+        {
+            try
+            {
+                uint door = GateDoorHash(piece.Pos);
+                Function.Call(RemoveDoorFromSystemHash, door);
+            }
+            catch { }
+        }
+
+        private void TickDoorPrompt()
+        {
+            if (!HasShelter || IsPlacing) return;
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return;
+            try { if (player.IsInVehicle()) return; } catch { return; }
+            var playerPos = ToWorld(player.Position);
+            int index = NearestPiece(playerPos, 3f);
+            if (index < 0 || index >= _pieces.Count) return;
+            var piece = _pieces[index];
+            var def = Buildables.ById(piece.BuildId);
+            if (def == null || !def.IsDoor) return;
+            string label = (piece.Locked ? "E Abrir " : "E Fechar ") + def.Label;
+            DrawPrompt(label);
+        }
+
+        private void TickPlacingStatus()
+        {
+            if (!IsPlacing) return;
+            DrawStatus(PlacementPolicy.GhostStatus(_ghostPos.X, _ghostPos.Y, _ghostPos.Z, _ghostRot, _pieceFrame));
+        }
+
+        private static void DrawStatus(string label)
+        {
+            try
+            {
+                var txt = new TextElement(label, new PointF(640f, 632f), 0.30f, Color.FromArgb(255, 200, 200, 200), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
+                txt.Draw();
+            }
+            catch { }
+        }
+
+        private static void DrawPrompt(string label)
+        {
+            try
+            {
+                var txt = new TextElement(label, new PointF(640f, 600f), 0.35f, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
+                txt.Draw();
             }
             catch { }
         }

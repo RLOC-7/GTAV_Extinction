@@ -30,6 +30,9 @@ namespace Extinction.Zombies
         /// <summary>Chance (0..1) that an attack swing becomes a jumping ragdoll tackle.</summary>
         public double JumpAttackChance = 0.0;
 
+        /// <summary>Night multiplier for the tackle chance (20h-4h, floor 1).</summary>
+        public double NightTackleMult = 1.0;
+
         /// <summary>Chance (0..1) that an attack swing becomes a grab (half damage, no sprint, fatigue).</summary>
         public double GrabChance = 0.0;
 

@@ -93,6 +93,10 @@ namespace Extinction.Survivors
                     GoToGuardPoint();
                     break;
 
+                case SurvivorState.Patrol:
+                    GoToWaypoint();
+                    break;
+
                 case SurvivorState.Hold:
                     StandStill();
                     break;
@@ -168,6 +172,38 @@ namespace Extinction.Survivors
                     0.5f);
             }
             catch (Exception ex) { _logger.Debug("Guard task failed for survivor {0}: {1}", Status.Id, ex.Message); }
+        }
+
+        /// <summary>Re-issues the walk task to the current patrol waypoint.</summary>
+        public void RetaskPatrol()
+        {
+            GoToWaypoint();
+        }
+
+        private void GoToWaypoint()
+        {
+            var w = Status.PatrolWaypoint;
+            if (Status.Position.DistanceTo(w) < _aiConfig.PatrolArriveRadius)
+            {
+                StandStill();
+                return;
+            }
+
+            try
+            {
+                Function.Call(
+                    Hash.TASK_FOLLOW_NAV_MESH_TO_COORD,
+                    Ped,
+                    w.X,
+                    w.Y,
+                    w.Z,
+                    _aiConfig.WalkSpeed,
+                    -1,
+                    0.5f,
+                    false,
+                    0.5f);
+            }
+            catch (Exception ex) { _logger.Debug("Patrol task failed for survivor {0}: {1}", Status.Id, ex.Message); }
         }
 
         private void FocusCombat(Ped threat)

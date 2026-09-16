@@ -55,6 +55,8 @@ namespace Extinction.Loot
                 case "ELECTRONICS": return 0.3;
                 case "PARKMETER": return 4.0;
                 case "LOCKPICK": return 0.2;
+                case "NAILS": return 0.05;
+                case "BARBEDWIRE": return 0.6;
                 default:
                     if (id.StartsWith("BUILD_", StringComparison.OrdinalIgnoreCase)) return 2.5;
                     return DefaultUnitKg;

@@ -80,6 +80,45 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void LeashedGuardBreaksCombatFarFromPost()
+        {
+            var ai = new SurvivorAI(new SurvivorAIConfig());
+            var s = Survivor(SurvivorType.Military, SurvivorFaction.Hostile);
+            s.State = SurvivorState.Combat;
+            s.Position = P(100, 0);
+            s.GuardPoint = P(0, 0);
+            s.LeashRadius = 40f;
+            ai.Update(s, Threat(10f), 100);
+            Assert.Equal(SurvivorState.Guard, s.State);
+        }
+
+        [Fact]
+        public void LeashedGuardKeepsFightingNearPost()
+        {
+            var ai = new SurvivorAI(new SurvivorAIConfig());
+            var s = Survivor(SurvivorType.Military, SurvivorFaction.Hostile);
+            s.State = SurvivorState.Combat;
+            s.Position = P(10, 0);
+            s.GuardPoint = P(0, 0);
+            s.LeashRadius = 40f;
+            ai.Update(s, Threat(10f), 100);
+            Assert.Equal(SurvivorState.Combat, s.State);
+        }
+
+        [Fact]
+        public void UnleashedGuardKeepsChasingFar()
+        {
+            var ai = new SurvivorAI(new SurvivorAIConfig());
+            var s = Survivor(SurvivorType.Military, SurvivorFaction.Hostile);
+            s.State = SurvivorState.Combat;
+            s.Position = P(100, 0);
+            s.GuardPoint = P(0, 0);
+            s.LeashRadius = 0f;
+            ai.Update(s, Threat(10f), 100);
+            Assert.Equal(SurvivorState.Combat, s.State);
+        }
+
+        [Fact]
         public void OrderedGuardKeepsPostWithLeaderNear()
         {
             var ai = new SurvivorAI(new SurvivorAIConfig());
@@ -157,6 +196,39 @@ namespace Extinction.Tests
             Assert.True(SurvivorPolicy.CanAfford(10, 5));
             Assert.True(SurvivorPolicy.CanAfford(5, 5));
             Assert.False(SurvivorPolicy.CanAfford(4, 5));
+        }
+
+        [Fact]
+        public void PatrollerEngagesVisibleThreat()
+        {
+            var ai = new SurvivorAI(new SurvivorAIConfig());
+            var s = Survivor(SurvivorType.Bandit, SurvivorFaction.Hostile);
+            s.IsPatroller = true;
+            s.State = SurvivorState.Patrol;
+            ai.Update(s, Threat(20f), 100);
+            Assert.Equal(SurvivorState.Combat, s.State);
+        }
+
+        [Fact]
+        public void PatrollerKeepsPatrollingWhenCalm()
+        {
+            var ai = new SurvivorAI(new SurvivorAIConfig());
+            var s = Survivor(SurvivorType.Bandit, SurvivorFaction.Hostile);
+            s.IsPatroller = true;
+            s.State = SurvivorState.Patrol;
+            ai.Update(s, CalmLeader(), 100);
+            Assert.Equal(SurvivorState.Patrol, s.State);
+        }
+
+        [Fact]
+        public void PatrollerReturnsToPatrolAfterFight()
+        {
+            var ai = new SurvivorAI(new SurvivorAIConfig());
+            var s = Survivor(SurvivorType.Bandit, SurvivorFaction.Hostile);
+            s.IsPatroller = true;
+            s.State = SurvivorState.Combat;
+            ai.Update(s, CalmLeader(), 100);
+            Assert.Equal(SurvivorState.Patrol, s.State);
         }
     }
 }

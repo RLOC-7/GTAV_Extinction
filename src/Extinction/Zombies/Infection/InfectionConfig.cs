@@ -19,6 +19,9 @@ namespace Extinction.Zombies.Infection
         /// <summary>Per-candidate chance that a screened ped is converted on a sweep.</summary>
         public double ChancePerCandidate = 0.35;
 
+        /// <summary>Night multiplier for the per-candidate chance (20h-4h, floor 1).</summary>
+        public double NightConvertMult = 1.5;
+
         /// <summary>Hard cap on conversions per sweep.</summary>
         public int MaxConvertsPerTick = 3;
 

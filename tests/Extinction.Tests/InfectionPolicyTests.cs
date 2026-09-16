@@ -89,6 +89,18 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void RollSucceedsAppliesNightMultiplier()
+        {
+            var config = Config();
+            config.NightConvertMult = 2.0;
+            Assert.True(InfectionPolicy.RollSucceeds(config, 0.5, true));
+            Assert.False(InfectionPolicy.RollSucceeds(config, 0.5, false));
+            Assert.False(InfectionPolicy.RollSucceeds(config, 0.99, true));
+            config.NightConvertMult = 0.5;
+            Assert.False(InfectionPolicy.RollSucceeds(config, 0.5, true));
+        }
+
+        [Fact]
         public void EffectivePedDensityIsZeroUnderTotalInfection()
         {
             var config = Config();
@@ -225,6 +237,38 @@ namespace Extinction.Tests
             config.TotalInfection = false;
 
             Assert.False(InfectionPolicy.ShouldDeleteSurvivor(config, true, false));
+        }
+
+        [Fact]
+        public void ShouldClearAircraftKeepsMissionPlayerAndEmpty()
+        {
+            Assert.True(InfectionPolicy.ShouldClearAircraft(true, false, false, false));
+            Assert.False(InfectionPolicy.ShouldClearAircraft(false, false, false, false));
+            Assert.False(InfectionPolicy.ShouldClearAircraft(true, true, false, false));
+            Assert.False(InfectionPolicy.ShouldClearAircraft(true, false, true, false));
+            Assert.False(InfectionPolicy.ShouldClearAircraft(true, false, false, true));
+            Assert.False(InfectionPolicy.ShouldClearAircraft(true, false, false, false, true));
+        }
+
+        [Fact]
+        public void ShouldDeleteLoosePedKeepsWorldCast()
+        {
+            Assert.True(InfectionPolicy.ShouldDeleteLoosePed(false, false, false, false, false, false, false));
+            Assert.False(InfectionPolicy.ShouldDeleteLoosePed(true, false, false, false, false, false, false));
+            Assert.False(InfectionPolicy.ShouldDeleteLoosePed(false, true, false, false, false, false, false));
+            Assert.False(InfectionPolicy.ShouldDeleteLoosePed(false, false, true, false, false, false, false));
+            Assert.False(InfectionPolicy.ShouldDeleteLoosePed(false, false, false, true, false, false, false));
+            Assert.False(InfectionPolicy.ShouldDeleteLoosePed(false, false, false, false, true, false, false));
+            Assert.False(InfectionPolicy.ShouldDeleteLoosePed(false, false, false, false, false, true, false));
+            Assert.False(InfectionPolicy.ShouldDeleteLoosePed(false, false, false, false, false, false, true));
+        }
+
+        [Fact]
+        public void ShouldDeleteTrafficVehicleKeepsPlayerRide()
+        {
+            Assert.True(InfectionPolicy.ShouldDeleteTrafficVehicle(true, true, true, true, false, false, false));
+            Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(true, true, true, true, false, false, true));
+            Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(true, true, true, false, false, false, false));
         }
     }
 }

@@ -13,5 +13,14 @@ namespace Extinction.World
         public long WreckLifeMs = 600000;
         public float WreckSpotRadius = 4f;
         public string WreckLootTable = "Military";
+        // Fase C sensorial ([Event.Helicopter]). Defaults reproduce legacy.
+        public string Model = "BUZZARD";
+        public string PilotModel = "S_M_M_PILOT_01";
+        public float CrashNoiseRadius = 150f;
+        public string CrashBlipSprite = "Dead";
+        public string CrashBlipColor = "GreyDark";
+        public string CrashBlipName = "Queda de helicoptero";
+        public string NotifyRecon = "Helicoptero de reconhecimento!";
+        public string NotifyCrash = "Helicoptero caiu! Vasculhe os destrocos!";
     }
 }

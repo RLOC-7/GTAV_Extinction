@@ -152,6 +152,7 @@ namespace Extinction.Debug
             AddPartyItem("Embarcar", PartyBoard);
             AddPartyItem("Desembarcar", PartyExit);
             AddPartyItem("Recrutar", PartyRecruit);
+            AddPartyItem("Reagrupar", PartyRegroup);
             AddPartyItem("Curar seguidor", PartyHeal);
 
             var partyEntry = new NativeSubmenuItem(_partyMenu, _menu) { Title = "Party" };
@@ -477,6 +478,11 @@ namespace Extinction.Debug
         private void PartyRecruit()
         {
             try { PartyManager()?.TryRecruit(); } catch { }
+        }
+
+        private void PartyRegroup()
+        {
+            try { PartyManager()?.Regroup(); } catch { }
         }
 
         private void PartyHeal()

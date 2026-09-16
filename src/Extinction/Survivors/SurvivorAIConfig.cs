@@ -6,6 +6,9 @@ namespace Extinction.Survivors
 
         public float GuardRange = 3f;
 
+        /// <summary>Distance (meters) that counts as reaching a patrol waypoint.</summary>
+        public float PatrolArriveRadius = 3f;
+
         public float AttackRange = 2.2f;
 
         public float LoseThreatDistance = 40f;

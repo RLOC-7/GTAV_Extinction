@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Text;
 using Extinction.Core;
 using Extinction.UI;
@@ -33,6 +34,10 @@ namespace Extinction.Survivors
         private long _spawnIntervalMs = 15000;
         private float _spawnRingMin = 40f;
         private float _spawnRingMax = 80f;
+        private double _patrolChance = 0.3;
+        private float _patrolRadius = 40f;
+        private int _patrolGroupMin = 2;
+        private int _patrolGroupMax = 4;
         private long _lastSpawnMs;
         private int _nextId;
         private bool _relationshipEstablished;
@@ -73,6 +78,10 @@ namespace Extinction.Survivors
             _spawnIntervalMs = Math.Max(2000, cfg.GetInt("Survivors", "SpawnIntervalMs", 15000));
             _spawnRingMin = Math.Max(10f, (float)cfg.GetDouble("Survivors", "SpawnRingMin", 40.0));
             _spawnRingMax = Math.Max(_spawnRingMin + 1f, (float)cfg.GetDouble("Survivors", "SpawnRingMax", 80.0));
+            _patrolChance = Math.Max(0.0, Math.Min(1.0, cfg.GetDouble("Survivors", "PatrolChance", 0.3)));
+            _patrolRadius = Math.Max(10f, (float)cfg.GetDouble("Survivors", "PatrolRadius", 40.0));
+            _patrolGroupMin = Math.Max(1, cfg.GetInt("Survivors", "PatrolGroupMin", 2));
+            _patrolGroupMax = Math.Max(_patrolGroupMin, cfg.GetInt("Survivors", "PatrolGroupMax", 4));
             _orderRadius = Math.Max(10f, (float)cfg.GetDouble("Survivors", "OrderRadius", 50.0));
             _vehicleBoardRadius = Math.Max(5f, (float)cfg.GetDouble("Survivors", "FollowerVehicleRadius", 15.0));
 
@@ -219,9 +228,11 @@ namespace Extinction.Survivors
             {
                 _lastSpawnMs = nowMs;
                 MaybeSpawnAmbient(player, nowMs);
+                MaybeSpawnPatrol(player, nowMs);
             }
 
             UpdateSurvivors(player, nowMs);
+            try { TickRecruitPrompt(player); } catch { }
         }
 
         public bool IsSurvivor(int handle)
@@ -272,6 +283,96 @@ namespace Extinction.Survivors
             return true;
         }
 
+        /// <summary>Proximity prompt for recruit/orders/shop near survivors.</summary>
+        private void TickRecruitPrompt(Ped player)
+        {
+            try
+            {
+                if (player == null || !player.Exists() || player.IsDead) return;
+                if (player.IsInVehicle()) return;
+            }
+            catch { return; }
+            var playerPos = ToWorld(player.Position);
+            SurvivorInstance nearest = null;
+            float nearestDist = 3.5f;
+            bool traderNear = false;
+            foreach (var instance in _instances)
+            {
+                if (!instance.Entity.IsValid) continue;
+                float d = playerPos.DistanceTo(instance.Entity.Status.Position);
+                if (d >= nearestDist) continue;
+                if (instance.Entity.Status.Type == SurvivorType.Trader) { traderNear = true; continue; }
+                nearestDist = d;
+                nearest = instance;
+            }
+            if (nearest == null)
+            {
+                if (traderNear) DrawPrompt("E Mercador");
+                return;
+            }
+            var status = nearest.Entity.Status;
+            if (!status.IsFollower && status.Faction == SurvivorFaction.Hostile) return;
+            string label;
+            if (status.IsFollower) label = "E Ordens";
+            else if (status.State == SurvivorState.Combat) label = "Em combate...";
+            else
+            {
+                var reason = SurvivorPolicy.RecruitBlockReason(FollowerCount, _maxFollowers, status.Faction, status.Type);
+                label = reason ?? ("E Recrutar " + status.Type);
+            }
+            DrawPrompt(label);
+        }
+
+        private static void DrawPrompt(string label)
+        {
+            try
+            {
+                var txt = new TextElement(label, new PointF(640f, 560f), 0.35f, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
+                txt.Draw();
+            }
+            catch { }
+        }
+
+        /// <summary>Teleports followers to the player (manual regroup).</summary>
+        public bool Regroup()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            try
+            {
+                if (player.IsInVehicle()) { Notify.Show("A pé!"); return true; }
+            }
+            catch { return false; }
+            var playerPos = ToWorld(player.Position);
+            var followers = new List<SurvivorInstance>();
+            foreach (var instance in _instances)
+            {
+                if (!instance.Entity.IsValid || !instance.Entity.Status.IsFollower) continue;
+                followers.Add(instance);
+            }
+            if (followers.Count == 0) { Notify.Show("Sem seguidores!"); return true; }
+            int moved = 0;
+            int skipped = 0;
+            for (int i = 0; i < followers.Count; i++)
+            {
+                var status = followers[i].Entity.Status;
+                var ped = followers[i].Entity.Ped;
+                if (ped == null || !ped.Exists() || ped.IsDead || status.State == SurvivorState.Combat) { skipped++; continue; }
+                var spot = SurvivorPolicy.RegroupSpot(playerPos.X, playerPos.Y, playerPos.Z, i, followers.Count, 2.5f);
+                var ground = Extinction.WorldGeometry.TryGetGround(spot.X, spot.Y, playerPos.Z);
+                var dest = ground ?? spot;
+                try
+                {
+                    ped.Position = new Vector3(dest.X, dest.Y, dest.Z + 0.5f);
+                    moved++;
+                }
+                catch { }
+            }
+            Notify.Show(skipped > 0 ? $"Reagrupados ({moved}, {skipped} em combate)" : $"Reagrupados ({moved})");
+            Logger.Info("Regrouped {0} followers ({1} skipped in combat).", moved, skipped);
+            return true;
+        }
+
         public bool TryRecruit()
         {
             var player = GamePlayer.TryGetPed();
@@ -299,6 +400,11 @@ namespace Extinction.Survivors
                 return true;
             }
 
+            if (status.Faction == SurvivorFaction.Hostile)
+            {
+                return false;
+            }
+
             if (status.State == SurvivorState.Combat)
             {
                 Logger.Info("Survivor {0} cannot join mid-combat.", status.Id);
@@ -308,13 +414,16 @@ namespace Extinction.Survivors
 
             if (!SurvivorPolicy.ShouldRecruit(FollowerCount, _maxFollowers, status.Faction, false, status.Type))
             {
+                var reason = SurvivorPolicy.RecruitBlockReason(FollowerCount, _maxFollowers, status.Faction, status.Type) ?? "Ele se recusa";
+                if (reason == "Grupo cheio") reason = $"Grupo cheio ({FollowerCount}/{_maxFollowers})";
                 Logger.Info("Survivor {0} cannot join (followers={1}).", status.Id, FollowerCount);
-                Notify.Show(FollowerCount >= _maxFollowers ? "Grupo cheio (8/8)" : "Ele se recusa");
+                Notify.Show(reason);
                 return true;
             }
 
             status.IsFollower = true;
             status.HoldPosition = false;
+            status.IsPatroller = false;
             status.State = SurvivorState.Follow;
             status.GuardPoint = status.Position;
             status.TargetPedHandle = -1;
@@ -762,6 +871,7 @@ namespace Extinction.Survivors
         {
             status.IsFollower = false;
             status.HoldPosition = false;
+            status.IsPatroller = false;
             status.State = SurvivorState.Guard;
             status.GuardPoint = status.Position;
             Logger.Info("Survivor {0} dismissed.", status.Id);
@@ -784,6 +894,38 @@ namespace Extinction.Survivors
             if (pos == null) return;
             if (IsSafePosition(pos.Value)) return;
             Spawn(pos.Value, null, nowMs);
+        }
+
+        /// <summary>
+        /// Spawns a hostile foot patrol: a Bandit group sharing one anchor,
+        /// each walking waypoints until it sees a threat.
+        /// </summary>
+        private void MaybeSpawnPatrol(Ped player, long nowMs)
+        {
+            int ambient = 0;
+            foreach (var i in _instances)
+            {
+                if (!i.Entity.Status.IsFollower) ambient++;
+            }
+            if (!PatrolPolicy.ShouldSpawnPatrol(_random.NextDouble(), _patrolChance, ambient, _maxSurvivors)) return;
+            var pos = RingPoint(ToWorld(player.Position), _spawnRingMin, _spawnRingMax);
+            if (pos == null) return;
+            if (IsSafePosition(pos.Value)) return;
+            int want = PatrolPolicy.GroupSize(_random.NextDouble(), _patrolGroupMin, _patrolGroupMax);
+            int spawned = 0;
+            for (int i = 0; i < want; i++)
+            {
+                var p = RingPoint(pos.Value, 2f, 6f) ?? pos.Value;
+                var ped = SpawnAt(p, SurvivorType.Bandit, false);
+                if (ped == null || _instances.Count == 0) continue;
+                var status = _instances[_instances.Count - 1].Entity.Status;
+                status.IsPatroller = true;
+                status.State = SurvivorState.Patrol;
+                status.PatrolAnchor = pos.Value;
+                status.PatrolWaypoint = PatrolPolicy.NextWaypoint(pos.Value, _patrolRadius, _random.NextDouble(), _random.NextDouble());
+                spawned++;
+            }
+            if (spawned > 0) Logger.Info("Hostile patrol spawned ({0}) at {1}.", spawned, pos.Value);
         }
 
         private bool IsSafePosition(Core.WorldPosition pos)
@@ -815,10 +957,10 @@ namespace Extinction.Survivors
             return Spawn(pos, SurvivorType.Civilian, nowMs);
         }
 
-        public Ped SpawnAt(WorldPosition pos, SurvivorType type, bool guard, bool hostile = false, string weaponOverride = null)
+        public Ped SpawnAt(WorldPosition pos, SurvivorType type, bool guard, bool hostile = false, string weaponOverride = null, float leashRadius = 0f)
         {
             long nowMs = Environment.TickCount;
-            var ped = Spawn(pos, type, nowMs, hostile: hostile, weaponOverride: weaponOverride);
+            var ped = Spawn(pos, type, nowMs, hostile: hostile, weaponOverride: weaponOverride, leashRadius: leashRadius);
             if (ped == null || _instances.Count == 0) return ped;
             if (guard)
             {
@@ -829,7 +971,7 @@ namespace Extinction.Survivors
             return ped;
         }
 
-        private Ped Spawn(WorldPosition pos, SurvivorType? forceType, long nowMs, string modelOverride = null, float? healthOverride = null, bool asFollower = false, bool hostile = false, string weaponOverride = null)
+        private Ped Spawn(WorldPosition pos, SurvivorType? forceType, long nowMs, string modelOverride = null, float? healthOverride = null, bool asFollower = false, bool hostile = false, string weaponOverride = null, float leashRadius = 0f)
         {
             var type = forceType ?? PickType();
             var config = _typeConfigs[type];
@@ -843,9 +985,9 @@ namespace Extinction.Survivors
             {
                 var model = new Model(modelName);
                 if (!model.IsValid) return null;
-                model.Request(2000);
+                model.Request(5000);
                 long start = Environment.TickCount;
-                while (!model.IsLoaded && Environment.TickCount - start < 2000)
+                while (!model.IsLoaded && Environment.TickCount - start < 5000)
                 {
                     GTA.Script.Yield();
                 }
@@ -862,7 +1004,8 @@ namespace Extinction.Survivors
                 Health = healthOverride.HasValue ? Math.Min(config.MaxHealth, Math.Max(1f, healthOverride.Value)) : config.MaxHealth,
                 IsFollower = asFollower,
                 State = asFollower ? SurvivorState.Follow : SurvivorState.Idle,
-                ModelName = modelName
+                ModelName = modelName,
+                LeashRadius = leashRadius
             };
             var entity = new SurvivorEntity(ped, status, _aiConfig, _context.Logger);
             _instances.Add(new SurvivorInstance(entity));
@@ -971,6 +1114,12 @@ namespace Extinction.Survivors
                 TryHostileDrive(instance, player, playerPos, nowMs);
                 _ai.Update(status, perception, nowMs);
                 entity.ApplyState(_ai, player, threat, nowMs);
+                if (status.State == SurvivorState.Patrol && status.IsPatroller
+                    && PatrolPolicy.Arrived(status.Position.DistanceTo(status.PatrolWaypoint), _aiConfig.PatrolArriveRadius))
+                {
+                    status.PatrolWaypoint = PatrolPolicy.NextWaypoint(status.PatrolAnchor, _patrolRadius, _random.NextDouble(), _random.NextDouble());
+                    try { entity.RetaskPatrol(); } catch { }
+                }
             }
         }
 

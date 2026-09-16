@@ -8,6 +8,7 @@ namespace Extinction.Survivors
         Combat = 3,
         Flee = 4,
         Dead = 5,
-        Hold = 6
+        Hold = 6,
+        Patrol = 7
     }
 }

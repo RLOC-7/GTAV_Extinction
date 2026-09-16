@@ -9,5 +9,7 @@ namespace Extinction.Zombies
         public bool IsDead;
         public long SpawnTimeMs;
         public WorldPosition Position;
+        /// <summary>Dead with no revive scheduled (the only death that pays XP).</summary>
+        public bool FinalDeath;
     }
 }

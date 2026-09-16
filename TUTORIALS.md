@@ -168,7 +168,7 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 | Novos itens | `IVSalineBag` (+50 sangue gradual), `Multivitamin` (imune 60s), `CookedMeat` (fogueira), `RawMeat` (risco), `PipeBomb` (equipa), `RepairKit` agora de `VehicleParts+Metal`; recursos: `Alcohol/Battery/Matches/Plastic/Wood/Rags/VehicleParts/WeaponsParts`. | — |
 | Morte e mapa | Morreu = nasce aleatório no mapa (terra) + status resetados; posição salva a cada 30s (volta de onde parou); sem item `Mapa` = sem minimap e sem barras HP/stamina. | — |
 | Tenda 100m | Safezone de 100m na tenda (spawn/conversão bloqueados, perseguição entra); com `Mapa`, caçadores (`Chasing/Attacking/Searching`) marcados de vermelho. | — |
-| Drop defendido | 6 militares guardam a caixa + 35% de bandidos; tiers rebalanceados. | — |
+| Drop defendido | Airdrop militar: aviso da região → Titan sobrevoa e solta a caixa de paraquedas (fumaça vermelha); 6 militares + Jeep guardam, blip exato só de perto; 30min para saquear ou eles evacuam. | — |
 | `U` | Abre o painel de skills (`↑/↓` + `Enter` gasta ponto, `Esc` fecha). | — |
 | `/extinction xp` | Mostra nível, XP, pontos e dificuldade. | — |
 | `/extinction skill [nome]` | Gasta 1 ponto na skill (combat/survival/scavenging/medical/engineering/stealth). | — |
@@ -248,9 +248,10 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) abrem o fantasma **3m à frente** (nada pelo `E`); o fantasma **vira** a peça final (posição exata). | — |
 | `R` | Traz o fantasma para a frente do player. | — |
 | Scroll do mouse | Gira a peça (15° por notch, 5° com `Shift`); a arma é restaurada. | — |
-| `PgUp` / `PgDn` | Sobe/desce a peça (0.5m, 0.1m com `Shift`); sem mexer, altura = solo. | — |
-| `↑/↓/←/→` | Move em passos fixos (0.5m, 0.1m com `Shift`). | — |
-| `Z` / `X` | Giram em passos (15°, 5° com `Shift`). | — |
+| `PgUp` / `PgDn` | Sobe/desce a peça (0.5m, 0.02m com `Shift`); sem mexer, altura = solo. | — |
+| `↑/↓/←/→` | Move em passos fixos (0.5m, **0.02m com `Shift`**). | — |
+| `Z` / `X` | Giram em passos (15°, **1° com `Shift`**). | — |
+| `T` | Alterna eixo do movimento: mundo ↔ peça (frente/lado). Posição/heading/eixo ao vivo na tela. | — |
 | `R` | Alterna mira livre / ancorado. | — |
 | `Enter` / `E` / `Backspace` | No modo construção: confirma / recolhe (50%) / cancela. | — |
 | Peças sólidas | Tenda, bancada e peças colidem (só porta/portão destrancados atravessam); posição cravada no fantasma + correção de deriva. | — |

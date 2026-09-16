@@ -27,7 +27,6 @@ namespace Extinction.Zombies.Infection
         private InfectionConfig _config = new InfectionConfig();
         private ZombieManager _zombieManager;
         private Zones.ZoneManager _zoneManager;
-        private Shelter.ShelterManager _shelterManager;
         private Progression.ProgressionManager _progressionManager;
         private long _lastSweepMs;
         private long _lastSeedMs;
@@ -80,20 +79,6 @@ namespace Extinction.Zombies.Infection
             catch { return 1.0; }
         }
 
-        private bool IsPlayerInSafeZone(Ped player)
-        {
-            try
-            {
-                var p = player.Position;
-                var pos = new WorldPosition(p.X, p.Y, p.Z);
-                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
-                if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
-                if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
-                return _shelterManager != null && _shelterManager.IsInTentSafezone(pos);
-            }
-            catch { return false; }
-        }
-
         private Logger Logger => _context.Logger;
 
         /// <inheritdoc />
@@ -107,6 +92,7 @@ namespace Extinction.Zombies.Infection
                 Radius = ReadFloat(config, "Infection", "Radius", 60f),
                 IntervalMs = Math.Max(100, config.GetInt("Infection", "IntervalMs", 2500)),
                 ChancePerCandidate = config.GetDouble("Infection", "ChancePerCandidate", 0.35),
+                NightConvertMult = Math.Max(1.0, config.GetDouble("Infection", "NightConvertMult", 1.5)),
                 MaxConvertsPerTick = Math.Max(1, config.GetInt("Infection", "MaxConvertsPerTick", 3)),
                 MinSpawnDistance = ReadFloat(config, "Infection", "MinSpawnDistance", 12f),
                 MaxConvertFraction = Math.Max(0f, ReadFloat(config, "Infection", "MaxConvertFraction", 0.5f)),
@@ -163,11 +149,6 @@ namespace Extinction.Zombies.Infection
             }
 
             var nowMs = (long)Environment.TickCount;
-
-            if (IsPlayerInSafeZone(player))
-            {
-                return;
-            }
 
             if (!_config.TotalInfection)
             {
@@ -233,6 +214,9 @@ namespace Extinction.Zombies.Infection
 
             var converted = 0;
             var convertedHandles = _config.TotalInfection ? new HashSet<int>() : null;
+            float hour = 12f;
+            try { hour = (float)GTA.World.CurrentTimeOfDay.TotalHours; } catch { }
+            bool isNight = ZombieNightPolicy.IsNight(hour);
             foreach (var ped in candidates)
             {
                 if (converted >= budget)
@@ -245,7 +229,7 @@ namespace Extinction.Zombies.Infection
                     continue;
                 }
 
-                if (!InfectionPolicy.RollSucceeds(_config, _random.NextDouble()))
+                if (!InfectionPolicy.RollSucceeds(_config, _random.NextDouble(), isNight))
                 {
                     continue;
                 }

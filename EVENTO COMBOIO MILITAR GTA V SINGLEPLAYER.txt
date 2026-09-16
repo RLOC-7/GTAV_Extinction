@@ -1,0 +1,1369 @@
+# EVENTO COMBOIO MILITAR — GTA V SINGLEPLAYER
+
+## 1. OBJETIVO
+
+Criar um evento dinâmico de **Comboio Militar** para um mod de apocalipse/zumbis no GTA V Singleplayer.
+
+O evento deve simular um comboio militar transportando suprimentos, equipamentos ou recursos importantes por uma rota previamente definida.
+
+O comboio será composto por veículos militares escoltados por soldados fortemente armados.
+
+O objetivo do jogador será localizar, interceptar e neutralizar o comboio para ter acesso à carga militar.
+
+O evento deve funcionar como um evento temporário e dinâmico do mundo, podendo ser encontrado pelo jogador durante a exploração.
+
+---
+
+# 2. CONCEITO DO EVENTO
+
+Fluxo principal:
+
+```text
+WAITING
+   ↓
+LOCATION_SELECTED
+   ↓
+EVENT_ANNOUNCED
+   ↓
+CONVOY_SPAWNED
+   ↓
+CONVOY_DEPARTING
+   ↓
+CONVOY_TRAVELING
+   ↓
+PLAYER_DETECTED
+   ↓
+COMBAT / ESCORT
+   ↓
+CONVOY_STOPPED
+   ↓
+CARGO_AVAILABLE
+   ↓
+LOOT
+   ↓
+EVENT_COMPLETED
+```
+
+Estados alternativos:
+
+```text
+CONVOY_DESTINATION_REACHED
+EVENT_EXPIRED
+CONVOY_ESCAPED
+EVENT_ABORTED
+EVENT_CANCELLED
+```
+
+---
+
+# 3. INTERVALO ENTRE EVENTOS
+
+O evento deve possuir um cooldown configurável.
+
+Configuração padrão:
+
+```text
+EventInterval = 1 hora
+```
+
+O sistema não deve permitir dois Comboios Militares ativos simultaneamente.
+
+Exemplo:
+
+```csharp
+if (IsEventActive)
+    return;
+```
+
+Depois que o evento terminar:
+
+```text
+EVENT COMPLETED
+        ↓
+CLEANUP
+        ↓
+COOLDOWN
+        ↓
+1 HORA
+        ↓
+NOVO COMBOIO
+```
+
+O intervalo deve ser configurável.
+
+---
+
+# 4. DURAÇÃO DO EVENTO
+
+O Comboio deve possuir um tempo máximo de atividade.
+
+Configuração recomendada:
+
+```text
+EventDuration = 30 minutos
+```
+
+O tempo deve começar quando o comboio iniciar sua movimentação.
+
+Se o jogador não interceptar o comboio dentro desse período, o evento deve ser encerrado.
+
+```text
+30:00
+29:59
+29:58
+...
+00:01
+00:00
+   ↓
+EVENT_EXPIRED
+```
+
+---
+
+# 5. SELEÇÃO DA ROTA
+
+O comboio deve utilizar uma rota previamente configurada.
+
+Cada rota deve possuir:
+
+```text
+RouteName
+StartPosition
+DestinationPosition
+Waypoints
+Speed
+Direction
+```
+
+Exemplo:
+
+```text
+ROUTE: Sandy Shores → Los Santos
+
+START
+  🚙
+  🚙
+  🚛
+  🚙
+   ↓
+   ↓
+   ↓
+   ↓
+DESTINATION
+```
+
+A rota deve ser composta por vários pontos intermediários.
+
+Exemplo:
+
+```csharp
+Waypoints =
+{
+    Vector3(...),
+    Vector3(...),
+    Vector3(...),
+    Vector3(...),
+    Vector3(...)
+};
+```
+
+O sistema deve fazer os veículos seguirem esses pontos em sequência.
+
+---
+
+# 6. ROTAS
+
+Evitar gerar a rota completamente aleatória na primeira versão.
+
+Utilizar rotas pré-configuradas e testadas.
+
+Isso permite garantir que:
+
+* os veículos consigam trafegar;
+* não atravessem prédios;
+* não entrem em locais impossíveis;
+* não fiquem presos;
+* a rota tenha boas áreas de combate;
+* o comboio passe por regiões interessantes.
+
+Posteriormente pode ser implementado um sistema de geração dinâmica.
+
+---
+
+# 7. EXEMPLO DE ROTAS
+
+Possíveis rotas:
+
+```text
+Sandy Shores
+     ↓
+Grapeseed
+     ↓
+Paleto Bay
+```
+
+ou:
+
+```text
+Fort Zancudo
+     ↓
+Great Chaparral
+     ↓
+Sandy Shores
+```
+
+ou:
+
+```text
+Paleto Bay
+     ↓
+Paleto Forest
+     ↓
+Mount Chiliad
+     ↓
+Sandy Shores
+```
+
+As rotas devem ser configuráveis.
+
+---
+
+# 8. COMPOSIÇÃO DO COMBOIO
+
+O comboio deve ser composto por múltiplos veículos.
+
+Configuração inicial recomendada:
+
+```text
+1 × veículo líder
+1 × caminhão militar de transporte
+2 × veículos de escolta
+```
+
+Total:
+
+```text
+4 veículos
+```
+
+Exemplo:
+
+```text
+        🚙
+      ESCOLTA
+         ↓
+
+        🚛
+    TRANSPORTE
+         ↓
+
+        🚙
+      ESCOLTA
+         ↓
+
+        🚙
+      RETAGUARDA
+```
+
+A quantidade deve ser configurável.
+
+---
+
+# 9. VEÍCULO PRINCIPAL
+
+O veículo central deve transportar os suprimentos.
+
+Pode ser:
+
+* caminhão militar;
+* caminhão de carga;
+* veículo blindado;
+* caminhão de transporte militar.
+
+Configuração:
+
+```csharp
+CargoVehicleModel = "...";
+```
+
+Esse veículo deve possuir o loot principal do evento.
+
+---
+
+# 10. VEÍCULOS DE ESCOLTA
+
+Os veículos de escolta devem proteger o transporte.
+
+Exemplo:
+
+```text
+Lead Escort
+Cargo Truck
+Side Escort
+Rear Escort
+```
+
+Cada veículo deve possuir sua própria posição relativa dentro do comboio.
+
+---
+
+# 11. FORMAÇÃO
+
+Os veículos devem tentar manter uma formação.
+
+Exemplo:
+
+```text
+                  DIREÇÃO
+                     ↓
+
+                  🚙
+               ESCOLTA
+
+                  🚛
+                CARGA
+
+             🚙       🚙
+          ESCOLTA   RETAGUARDA
+```
+
+A distância entre os veículos deve ser configurável.
+
+Exemplo:
+
+```text
+EscortDistance = 15m
+RearDistance = 20m
+```
+
+Evitar que os veículos fiquem colados uns nos outros.
+
+---
+
+# 12. SOLDADOS
+
+Cada veículo deve possuir soldados.
+
+Quantidade inicial sugerida:
+
+```text
+Lead Escort     = 2 soldados
+Cargo Vehicle   = 2 soldados
+Side Escort     = 2 soldados
+Rear Escort     = 2 soldados
+```
+
+Total:
+
+```text
+8 soldados
+```
+
+A quantidade deve ser configurável.
+
+---
+
+# 13. EQUIPAMENTO
+
+Os soldados devem utilizar equipamentos militares.
+
+Cada NPC pode possuir:
+
+* rifle de assalto;
+* carabina;
+* metralhadora;
+* pistola secundária;
+* colete;
+* munição.
+
+As armas devem ser configuráveis.
+
+Exemplo:
+
+```csharp
+DefenderWeapons =
+{
+    "WEAPON_CARBINERIFLE",
+    "WEAPON_ASSAULTRIFLE",
+    "WEAPON_COMBATMG"
+};
+```
+
+---
+
+# 14. COMPORTAMENTO NORMAL
+
+Enquanto o jogador não interferir:
+
+```text
+Comboio
+   ↓
+Segue rota
+   ↓
+Mantém formação
+   ↓
+Veículos acompanham líder
+   ↓
+Chega ao destino
+```
+
+Os NPCs não devem atacar pedestres aleatórios ou abandonar o comboio sem motivo.
+
+---
+
+# 15. DETECÇÃO DO JOGADOR
+
+O comboio deve possuir um sistema de detecção.
+
+Possíveis parâmetros:
+
+```text
+DetectionDistance = 100m
+```
+
+Quando o jogador entrar na área de detecção:
+
+```text
+PLAYER DETECTED
+       ↓
+ESCORT ALERT
+       ↓
+COMBAT MODE
+```
+
+A distância deve ser configurável.
+
+---
+
+# 16. ALERTA DO COMBOIO
+
+Quando o jogador for detectado, os soldados devem entrar em estado de alerta.
+
+Exemplo:
+
+```text
+NORMAL
+   ↓
+ALERT
+   ↓
+COMBAT
+```
+
+O comportamento pode incluir:
+
+* olhar para o jogador;
+* sacar armas;
+* reduzir velocidade;
+* parar o comboio;
+* procurar cobertura;
+* sair dos veículos;
+* atacar o jogador.
+
+---
+
+# 17. COMPORTAMENTO DE COMBATE
+
+Quando o jogador atacar o comboio:
+
+```text
+PLAYER ATTACK
+      ↓
+ESCORT ALERT
+      ↓
+VEHICLES SLOW DOWN
+      ↓
+SOLDIERS EXIT
+      ↓
+COMBAT
+```
+
+Os soldados devem priorizar proteger o veículo de carga.
+
+---
+
+# 18. PROTEÇÃO DO CAMINHÃO
+
+O veículo de carga deve ser tratado como o principal objetivo do evento.
+
+Os soldados devem priorizar:
+
+```text
+1. Proteger caminhão
+2. Atacar jogador
+3. Permanecer próximos ao comboio
+```
+
+Se o jogador estiver atacando o caminhão, alguns soldados podem permanecer próximos dele enquanto outros enfrentam o jogador.
+
+---
+
+# 19. VEÍCULOS DE ESCOLTA DURANTE COMBATE
+
+Durante uma emboscada, os veículos de escolta podem:
+
+### Opção A — Bloqueio
+
+O veículo da frente para ou reduz a velocidade para impedir a passagem do jogador.
+
+### Opção B — Fuga
+
+O caminhão tenta continuar até o destino enquanto os veículos de escolta protegem sua retirada.
+
+### Opção C — Combate
+
+Os veículos param e os soldados desembarcam.
+
+A implementação deve priorizar inicialmente:
+
+```text
+Comboio detecta jogador
+        ↓
+Escoltas param
+        ↓
+Soldados desembarcam
+        ↓
+Caminhão permanece protegido
+```
+
+Posteriormente pode ser implementado um comportamento de fuga.
+
+---
+
+# 20. DESTRUIÇÃO DE VEÍCULOS
+
+O sistema deve detectar quando um veículo do comboio for destruído.
+
+Exemplo:
+
+```text
+Escort Destroyed
+Cargo Destroyed
+Leader Destroyed
+```
+
+Se um veículo de escolta for destruído:
+
+```text
+Continuar evento
+```
+
+Se o caminhão principal for destruído:
+
+```text
+Cargo Vehicle Destroyed
+        ↓
+Cargo becomes accessible
+```
+
+O jogador poderá recuperar os suprimentos dos destroços.
+
+---
+
+# 21. CARGA MILITAR
+
+O caminhão principal deve possuir uma carga militar.
+
+Após o veículo ser parado ou destruído, o jogador poderá acessar os suprimentos.
+
+Exemplo:
+
+```text
+🚛 CAMINHÃO
+     ↓
+📦 📦 📦
+SUPRIMENTOS
+```
+
+O loot pode incluir:
+
+```text
+ARMAS
+MUNIÇÃO
+MEDICAMENTOS
+COMIDA
+ÁGUA
+EQUIPAMENTOS
+ITENS RAROS
+```
+
+O sistema de loot deve ser configurável.
+
+---
+
+# 22. INTERAÇÃO COM A CARGA
+
+O jogador deve precisar se aproximar do veículo/carga para acessar o loot.
+
+Exemplo:
+
+```text
+PlayerDistance <= 3m
+```
+
+Então:
+
+```text
+[ E ] SAQUEAR SUPRIMENTOS
+```
+
+A distância de interação deve ser configurável.
+
+---
+
+# 23. BLIP
+
+O comboio não deve necessariamente revelar sua posição exata imediatamente.
+
+A primeira notificação deve informar apenas a região.
+
+Exemplo:
+
+```text
+⚠ COMBOIO MILITAR
+
+Um comboio militar foi avistado
+transportando suprimentos.
+
+Região: Sandy Shores
+```
+
+Opcionalmente, após o jogador chegar próximo à região, pode ser criado um blip temporário.
+
+---
+
+# 24. SISTEMA DE RADIUS ZONE
+
+Quando o jogador estiver próximo da região do evento, criar uma RadiusZone.
+
+Configuração sugerida:
+
+```text
+Radius = 200m
+Shape = Circle
+Center = CurrentConvoyPosition
+```
+
+Diferentemente do Airdrop, essa zona pode ser **móvel**, acompanhando o comboio.
+
+Exemplo:
+
+```text
+        ┌──────────────────┐
+        │    RadiusZone    │
+        │                  │
+        │      🚙 🚛 🚙    │
+        │                  │
+        └──────────────────┘
+```
+
+A zona deve acompanhar a posição do comboio enquanto ele estiver em movimento.
+
+Se o projeto já possui uma implementação de `RadiusZone`, reutilizá-la.
+
+---
+
+# 25. BLIP DO COMBOIO
+
+O blip deve representar o comboio e acompanhar sua posição.
+
+Se habilitado:
+
+```text
+Blip.Position = CargoVehicle.Position
+```
+
+O blip deve atualizar conforme o caminhão se deslocar.
+
+Após o encerramento:
+
+```text
+RemoveBlip()
+```
+
+---
+
+# 26. NOTIFICAÇÕES
+
+Utilizar notificações para criar sensação de evento dinâmico.
+
+Exemplos:
+
+### Evento iniciado
+
+```text
+⚠ COMBOIO MILITAR DETECTADO
+
+Um comboio militar está transportando
+suprimentos pela região de Sandy Shores.
+```
+
+### Comboio próximo
+
+```text
+🚨 ATENÇÃO
+
+Movimentação militar detectada nas proximidades.
+```
+
+### Jogador detectado
+
+```text
+🚨 COMBOIO EM ALERTA
+
+Os militares detectaram sua presença!
+```
+
+### Carga acessível
+
+```text
+📦 SUPRIMENTOS DISPONÍVEIS
+
+O caminhão militar foi neutralizado.
+```
+
+### Evento concluído
+
+```text
+✓ COMBOIO NEUTRALIZADO
+
+Os suprimentos foram recuperados.
+```
+
+---
+
+# 27. DESTINO
+
+O comboio deve possuir um destino final.
+
+Se chegar ao destino sem ser interceptado:
+
+```text
+CONVOY_DESTINATION_REACHED
+        ↓
+EVENT_COMPLETED
+        ↓
+CLEANUP
+```
+
+Opcionalmente, o comboio pode desaparecer após entrar em uma área segura.
+
+---
+
+# 28. ESCAPE
+
+O comboio não deve ficar eternamente esperando o jogador.
+
+Se o jogador não interferir:
+
+```text
+Start
+ ↓
+Travel
+ ↓
+Destination
+ ↓
+Escape
+ ↓
+Cleanup
+```
+
+Isso evita deixar veículos e NPCs permanentemente no mundo.
+
+---
+
+# 29. TEMPO PARA INTERCEPTAÇÃO
+
+O jogador terá:
+
+```text
+30 minutos
+```
+
+para interceptar o comboio.
+
+Se o tempo terminar:
+
+```text
+EVENT_EXPIRED
+```
+
+O comboio deve continuar sua rota e posteriormente ser removido.
+
+---
+
+# 30. COMPORTAMENTO APÓS EXPIRAÇÃO
+
+Ao expirar:
+
+```text
+Timer = 0
+    ↓
+Stop Event Logic
+    ↓
+Convoy continues route
+    ↓
+Convoy reaches safe extraction point
+    ↓
+Entities removed
+```
+
+Não simplesmente deletar o comboio na frente do jogador.
+
+A remoção deve ocorrer de forma natural, preferencialmente quando os veículos estiverem suficientemente distantes.
+
+---
+
+# 31. EXTRACTION POINT
+
+Cada rota deve possuir um ponto de extração.
+
+Exemplo:
+
+```csharp
+ExtractionPoint
+{
+    Position = Vector3(...),
+    Radius = 100f
+}
+```
+
+Quando o comboio entrar nessa área:
+
+```text
+CONVOY_ESCAPED
+```
+
+e o evento termina.
+
+---
+
+# 32. SISTEMA DE LOOT
+
+O loot deve ser gerado apenas quando o jogador tiver acesso à carga.
+
+Exemplo:
+
+```csharp
+MilitaryConvoyLoot
+{
+    Weapons
+    Ammo
+    Medical
+    Food
+    Water
+    Equipment
+    RareItems
+}
+```
+
+O loot deve possuir raridade/configuração.
+
+Exemplo:
+
+```text
+Common
+Uncommon
+Rare
+Unique
+```
+
+---
+
+# 33. SISTEMA DE ESTADOS
+
+Utilizar uma máquina de estados.
+
+Exemplo:
+
+```csharp
+public enum MilitaryConvoyState
+{
+    Waiting,
+    SelectingRoute,
+    Announced,
+    Spawning,
+    Departing,
+    Traveling,
+    Alert,
+    Combat,
+    CargoExposed,
+    LootAvailable,
+    DestinationReached,
+    Escaped,
+    Completed,
+    Expired,
+    Cancelled
+}
+```
+
+Cada estado deve possuir responsabilidades específicas.
+
+---
+
+# 34. ESTRUTURA DE CLASSES
+
+Separar as responsabilidades.
+
+Sugestão:
+
+```text
+MilitaryConvoyEventManager
+MilitaryConvoyRouteManager
+MilitaryConvoyVehicleController
+MilitaryConvoyEscortController
+MilitaryConvoyLootManager
+MilitaryConvoyNotificationManager
+MilitaryConvoyZoneManager
+MilitaryConvoyCleanupManager
+```
+
+Se o projeto já possuir classes equivalentes, reutilizar os sistemas existentes.
+
+Não criar sistemas duplicados.
+
+---
+
+# 35. ESTRUTURA DO EVENTO
+
+Exemplo:
+
+```text
+MilitaryConvoyEvent
+│
+├── State
+├── Config
+├── CurrentRoute
+├── CurrentWaypoint
+│
+├── Vehicles
+│   ├── LeadEscort
+│   ├── CargoVehicle
+│   ├── SideEscort
+│   └── RearEscort
+│
+├── Soldiers
+│
+├── Cargo
+├── Loot
+├── Zone
+├── Blip
+│
+└── Timer
+```
+
+---
+
+# 36. CONFIGURAÇÃO
+
+Todos os valores importantes devem ficar centralizados.
+
+Exemplo:
+
+```csharp
+public class MilitaryConvoyConfig
+{
+    public TimeSpan EventInterval =
+        TimeSpan.FromHours(1);
+
+    public TimeSpan EventDuration =
+        TimeSpan.FromMinutes(30);
+
+    public int EscortVehicleCount = 3;
+
+    public int SoldiersPerVehicle = 2;
+
+    public float DetectionDistance = 100f;
+
+    public float ZoneRadius = 200f;
+
+    public float LootInteractionDistance = 3f;
+
+    public float FormationDistance = 15f;
+
+    public float ConvoySpeed = 12f;
+
+    public bool EnableBlip = true;
+
+    public bool EnableNotifications = true;
+}
+```
+
+---
+
+# 37. CONTROLE DAS ENTIDADES
+
+O evento deve manter referências de todas as entidades criadas.
+
+Exemplo:
+
+```csharp
+Vehicle LeadVehicle;
+Vehicle CargoVehicle;
+Vehicle SideVehicle;
+Vehicle RearVehicle;
+
+List<Ped> ConvoySoldiers;
+
+Blip ConvoyBlip;
+
+RadiusZone ConvoyZone;
+```
+
+Isso permite fazer cleanup corretamente.
+
+---
+
+# 38. CLEANUP
+
+Criar um método central:
+
+```csharp
+CleanupEvent()
+```
+
+Responsável por:
+
+```text
+Remover veículos
+Remover NPCs
+Remover blip
+Remover RadiusZone
+Remover efeitos
+Cancelar timers
+Limpar loot
+Limpar referências
+Resetar estado
+```
+
+O método deve ser chamado em:
+
+```text
+SUCCESS
+EXPIRED
+ESCAPED
+CANCELLED
+ABORTED
+```
+
+---
+
+# 39. PREVENÇÃO DE DUPLICAÇÃO
+
+O sistema deve impedir:
+
+* dois comboios simultâneos;
+* veículos duplicados;
+* NPCs duplicados;
+* múltiplos blips;
+* múltiplas zonas;
+* múltiplos timers;
+* múltiplos loot containers.
+
+Exemplo:
+
+```csharp
+if (IsEventActive)
+    return;
+```
+
+Além disso, cada estado deve impedir que sua ação de inicialização seja executada várias vezes.
+
+---
+
+# 40. PERFORMANCE
+
+Evitar executar lógica pesada a cada frame.
+
+Separar:
+
+### Atualização frequente
+
+```text
+Posição do comboio
+Distância do jogador
+Estado dos veículos
+Estado dos NPCs
+```
+
+### Atualização periódica
+
+```text
+Timer
+Detecção
+Estado da rota
+Validação de entidades
+```
+
+### Eventos
+
+```text
+VehicleDestroyed
+PlayerDetected
+DestinationReached
+CargoExposed
+EventExpired
+```
+
+Priorizar eventos/callbacks quando o framework utilizado permitir.
+
+---
+
+# 41. SEGURANÇA CONTRA ENTIDADES INVÁLIDAS
+
+O sistema deve verificar se as entidades ainda existem.
+
+Exemplo conceitual:
+
+```csharp
+if (CargoVehicle == null || !CargoVehicle.Exists())
+{
+    HandleCargoVehicleDestroyed();
+}
+```
+
+O mesmo deve ser feito para:
+
+* soldados;
+* veículos;
+* blip;
+* zona;
+* objetos de loot.
+
+---
+
+# 42. COMBOIO DEVE PARECER NATURAL
+
+O principal objetivo visual é evitar que pareça simplesmente um grupo de veículos teleportados para o mapa.
+
+A sequência deve parecer:
+
+```text
+🚙
+  🚛
+    🚙
+      🚙
+```
+
+com:
+
+* espaçamento;
+* velocidade consistente;
+* curvas suaves;
+* veículos seguindo a rota;
+* escoltas protegendo o caminhão;
+* reação ao jogador.
+
+---
+
+# 43. POSSIBILIDADE DE EMBOSCADA
+
+O sistema deve permitir futuramente eventos especiais.
+
+Exemplo:
+
+```text
+COMBOIO
+   ↓
+ENTRA EM REGIÃO DE ZUMBIS
+   ↓
+ZUMBIS ATACAM COMBOIO
+   ↓
+MILITARES COMBATEM ZUMBIS
+   ↓
+PLAYER PODE INTERVIR
+```
+
+Essa mecânica deve ser considerada na arquitetura, mas não é obrigatória na primeira implementação.
+
+---
+
+# 44. FUTURAS EXPANSÕES
+
+A arquitetura deve permitir posteriormente:
+
+### Comboio de suprimentos
+
+```text
+Comida
+Água
+Medicamentos
+```
+
+### Comboio de armas
+
+```text
+Armas
+Munição
+Explosivos
+```
+
+### Comboio blindado
+
+```text
+Blindados
+Militares
+Carga rara
+```
+
+### Comboio de sobreviventes
+
+```text
+Civis
+Militares
+Veículos
+```
+
+### Comboio infectado
+
+```text
+Veículos abandonados
+Zumbis
+Loot
+```
+
+### Comboio sob ataque
+
+```text
+Militares × Zumbis
+       ↓
+     Player
+```
+
+---
+
+# 45. FLUXO COMPLETO
+
+```text
+                    WAITING
+                       │
+                       │ 1 HORA
+                       ▼
+              SELECT ROUTE
+                       │
+                       ▼
+                  ANNOUNCED
+                       │
+                       ▼
+               SPAWN CONVOY
+                       │
+                       ▼
+               DEPARTING
+                       │
+                       ▼
+               TRAVELING
+                       │
+              ┌────────┴────────┐
+              │                 │
+              ▼                 ▼
+        PLAYER DETECTED    DESTINATION
+              │                 │
+              ▼                 ▼
+            ALERT            ESCAPED
+              │                 │
+              ▼                 │
+           COMBAT               │
+              │                 │
+       ┌──────┴──────┐          │
+       │             │          │
+       ▼             ▼          │
+ CARGO DESTROYED   CARGO        │
+       │           STOPPED      │
+       └──────┬──────┘          │
+              ▼                 │
+        LOOT AVAILABLE          │
+              │                 │
+              ▼                 │
+          PLAYER LOOTS          │
+              │                 │
+              ▼                 │
+          COMPLETED             │
+              │                 │
+              └────────┬────────┘
+                       ▼
+                    CLEANUP
+                       │
+                       ▼
+                  COOLDOWN
+                       │
+                       ▼
+                    1 HORA
+                       │
+                       ▼
+                 NOVO EVENTO
+```
+
+---
+
+# 46. CRITÉRIOS DE ACEITAÇÃO
+
+O evento será considerado funcional quando:
+
+* [ ] O evento iniciar automaticamente respeitando o cooldown.
+* [ ] Uma rota válida for selecionada.
+* [ ] A região for anunciada ao jogador.
+* [ ] O comboio spawnar corretamente.
+* [ ] Os veículos formarem o comboio.
+* [ ] Os veículos seguirem a rota.
+* [ ] Os soldados permanecerem associados aos veículos.
+* [ ] O caminhão principal transportar a carga.
+* [ ] A RadiusZone acompanhar o comboio.
+* [ ] O jogador puder encontrar o comboio.
+* [ ] Os soldados detectarem o jogador.
+* [ ] O comboio entrar em estado de alerta.
+* [ ] Os soldados desembarcarem durante o combate.
+* [ ] Os veículos de escolta protegerem o caminhão.
+* [ ] O caminhão poder ser destruído/parado.
+* [ ] A carga ficar disponível.
+* [ ] O jogador puder saquear a carga.
+* [ ] O loot for gerado corretamente.
+* [ ] O comboio puder escapar caso não seja interceptado.
+* [ ] O evento expirar corretamente.
+* [ ] O cleanup remover todas as entidades.
+* [ ] Não existirem veículos/NPCs órfãos.
+* [ ] Não existirem dois eventos simultâneos.
+* [ ] O próximo evento respeitar o cooldown de 1 hora.
+
+---
+
+# 47. REGRA PRINCIPAL DO DESIGN
+
+O evento deve parecer uma ocorrência natural do mundo do GTA V e não uma missão tradicional iniciada por menu.
+
+O jogador deve sentir que:
+
+> "Existe um comboio militar passando pela região e eu posso decidir se vou atrás dele."
+
+O evento deve funcionar sem obrigar o jogador a iniciar uma missão manualmente.
+
+A prioridade é criar uma experiência dinâmica, emergente e reutilizável dentro do mundo aberto.
+
+**Uma diferença que eu faria em relação ao Airdrop:** no comboio, eu não usaria uma `RadiusZone` fixa. Faria a zona **acompanhar o veículo de carga** enquanto o comboio estiver em movimento. Isso deixa o sistema muito mais coerente.
+
+E tem uma mecânica que pode deixar esse evento **muito melhor para o seu mod de apocalipse**: o comboio não precisa simplesmente ficar esperando o jogador. Ele pode ter três comportamentos dependendo da situação:
+
+```text
+NORMAL
+🚙 → 🚛 → 🚙 → 🚙
+       ↓
+   segue rota
+
+
+PLAYER DETECTADO
+🚙 → 🚛 ← 🚙
+      ↓
+  escoltas protegem
+      ↓
+  soldados desembarcam
+
+
+CAMINHÃO DESTRUÍDO
+💥 🚛
+      ↓
+📦 CARGA EXPOSTA
+      ↓
+🧟 ZUMBIS podem ser atraídos
+      ↓
+⚔ PLAYER × MILITARES × ZUMBIS
+```
+
+Essa última situação, **comboio destruído + barulho atraindo zumbis**, combina especialmente bem com o estilo de apocalipse que você está desenvolvendo. 🧟‍♂️🔥

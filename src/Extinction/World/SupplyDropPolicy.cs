@@ -30,8 +30,12 @@ namespace Extinction.World
 
         public static string[] CrateModels(SupplyDropTier tier)
         {
+            // Every tier resolves at least one preferred model so the
+            // release-time spawn and the announce-time pre-warm always have
+            // something to request (empty lists used to skip both).
             if (tier == SupplyDropTier.Military) return new[] { "prop_mil_crate_01" };
-            return new string[0];
+            if (tier == SupplyDropTier.Base) return new[] { "ch_prop_ch_crate_01a" };
+            return new[] { "ex_prop_crate_closed_bc" };
         }
 
         public static SupplyDropTier TierForTable(string table)

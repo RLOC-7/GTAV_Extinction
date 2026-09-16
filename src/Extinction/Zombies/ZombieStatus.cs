@@ -45,6 +45,15 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond the zombie died, when applicable.</summary>
         public long DeathTimeMs { get; set; }
 
+        /// <summary>Whether this death was already processed for get-up-again.</summary>
+        public bool DeathProcessed { get; set; }
+
+        /// <summary>How many times this zombie already got back up.</summary>
+        public int ReviveCount { get; set; }
+
+        /// <summary>Game-clock millisecond a scheduled revive fires (0 = none).</summary>
+        public long ReviveAtMs { get; set; }
+
         /// <summary>
         /// True while the zombie belongs to a horde. Horde members skip the
         /// distance culling so a migrating horde does not fall apart.

@@ -41,6 +41,7 @@ namespace Extinction.Zombies
                 result.MovementClipSet = config.GetString(section, "MovementClipSet", config.GetString("Zombie", "MovementClipSet", result.MovementClipSet));
                 result.Chance = config.GetDouble(section, "Chance", result.Chance);
                 result.JumpAttackChance = config.GetDouble(section, "JumpAttackChance", result.JumpAttackChance);
+                result.NightTackleMult = Math.Max(1.0, config.GetDouble(section, "NightTackleMult", result.NightTackleMult));
                 result.GrabChance = config.GetDouble(section, "GrabChance", config.GetDouble("Zombie", "GrabChance", result.GrabChance));
                 result.PlayAudio = config.GetBool(section, "PlayAudio", result.PlayAudio);
                 result.MuteSpeech = config.GetBool(section, "MuteSpeech", config.GetBool("Zombie", "MuteSpeech", result.MuteSpeech));
@@ -173,6 +174,8 @@ namespace Extinction.Zombies
                     ai.HeightGiveUpMs = config.GetInt(section, "HeightGiveUpMs", (int)ai.HeightGiveUpMs);
                 }
                 ai.SensingRange = ReadFloat(config, section, "SensingRange", ai.SensingRange);
+                ai.SneakArcDeg = ReadFloat(config, section, "SneakArcDeg", ai.SneakArcDeg);
+                ai.SneakRevealDistance = ReadFloat(config, section, "SneakRevealDistance", ai.SneakRevealDistance);
                 ai.TargetScanIntervalMs = config.GetInt(section, "TargetScanIntervalMs", (int)ai.TargetScanIntervalMs);
                 return ai;
         }

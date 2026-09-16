@@ -16,6 +16,8 @@ namespace Extinction.Tests
             Assert.Equal(0.02, InventoryWeight.UnitKg("AMMO:PISTOL"));
             Assert.Equal(3.0, InventoryWeight.UnitKg("WEAPON_KNIFE"));
             Assert.Equal(2.5, InventoryWeight.UnitKg("BUILD_WALL"));
+            Assert.Equal(0.05, InventoryWeight.UnitKg("Nails"));
+            Assert.Equal(0.6, InventoryWeight.UnitKg("BarbedWire"));
             Assert.Equal(0.5, InventoryWeight.UnitKg("UNKNOWN_ITEM"));
             Assert.Equal(0.0, InventoryWeight.UnitKg(null));
         }

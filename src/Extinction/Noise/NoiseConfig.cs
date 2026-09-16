@@ -35,5 +35,17 @@ namespace Extinction.Noise
 
         /// <summary>How long a noise event stays hearable (milliseconds).</summary>
         public long EventLifetimeMs = 4000;
+
+        /// <summary>How far a burning player flare carries (meters).</summary>
+        public float FlareRadius = 60f;
+
+        /// <summary>How long a player flare keeps burning (milliseconds).</summary>
+        public long FlareLifetimeMs = 30000;
+
+        /// <summary>Re-emit cadence while a flare burns (must stay under EventLifetimeMs).</summary>
+        public long FlareRefreshMs = 3000;
+
+        /// <summary>Estimated throw distance ahead of the player (meters).</summary>
+        public float FlareThrowDistance = 20f;
     }
 }

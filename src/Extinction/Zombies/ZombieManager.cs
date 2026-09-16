@@ -36,8 +36,10 @@ namespace Extinction.Zombies
 
         private ZombieTypeConfig[] _typeConfigs = new ZombieTypeConfig[(int)ZombieType.Soldier + 1];
         private ZombieSpawnerConfig _spawnerConfig = new ZombieSpawnerConfig();
+
         private ZombieDespawnConfig _despawnConfig = new ZombieDespawnConfig();
 
+        private ReviveConfig _reviveConfig = new ReviveConfig();
         private NoiseManager _noiseManager;
         private IPopulationDirector _populationDirector;
         private InfectionManager _infectionManager;
@@ -343,6 +345,15 @@ namespace Extinction.Zombies
                 ExHordeGraceMs = config.GetInt("Despawn", "ExHordeGraceMs", 60000)
             };
 
+            _reviveConfig = new ReviveConfig
+            {
+                Enabled = config.GetBool("Revive", "Enabled", true),
+                Chance = Math.Max(0.0, Math.Min(1.0, config.GetDouble("Revive", "GetUpChance", 0.35))),
+                DelayMs = Math.Max(1000, config.GetInt("Revive", "GetUpDelayMs", 10000)),
+                MaxRevives = Math.Max(0, config.GetInt("Revive", "MaxRevives", 1)),
+                PauseRadiusM = ReadFloat(config, "Revive", "PauseRadiusM", 3f)
+            };
+
                 _ambientModelChance = Math.Max(0, Math.Min(1, config.GetDouble("Spawn", "AmbientModelChance", 0.5)));
                 _runnerNightWeight = Math.Max(1.0, config.GetDouble("Zombie", "RunnerNightWeight", 2.0));
                 _spawnQueueBatchSize = Math.Max(1, config.GetInt("Horde", "SpawnBatchSize", 2));
@@ -487,7 +498,7 @@ namespace Extinction.Zombies
 
             var nowMs = (long)Environment.TickCount;
             var playerPos = ToWorld(player.Position);
-            if (IsSafePosition(playerPos))
+            if (IsSafePosition(playerPos) || IsPlayerAirborne(player, playerPos))
             {
                 return 0;
             }
@@ -590,16 +601,6 @@ namespace Extinction.Zombies
                 return -1;
             }
 
-            try
-            {
-                var pp = ped.Position;
-                if (IsSafePosition(new WorldPosition(pp.X, pp.Y, pp.Z)))
-                {
-                    return -1;
-                }
-            }
-            catch { }
-
             var nowMs = (long)Environment.TickCount;
 
             if (AliveCount >= _spawnerConfig.MaxGlobal)
@@ -691,7 +692,8 @@ namespace Extinction.Zombies
                     Type = status.Type.ToString(),
                     IsDead = status.State == ZombieState.Dead,
                     SpawnTimeMs = status.SpawnTimeMs,
-                    Position = status.Position
+                    Position = status.Position,
+                    FinalDeath = status.State == ZombieState.Dead && status.ReviveAtMs <= 0
                 });
             }
             return list;
@@ -829,6 +831,8 @@ namespace Extinction.Zombies
         private void UpdateZombies(Ped player, long nowMs)
         {
             var playerPos = ToWorld(player.Position);
+            float hour = 12f;
+            try { hour = (float)GTA.World.CurrentTimeOfDay.TotalHours; } catch { }
 
             for (var i = _instances.Count - 1; i >= 0; i--)
             {
@@ -864,7 +868,10 @@ namespace Extinction.Zombies
                 instance.AI.Update(status, perception, nowMs);
 
                 var roll = instance.TypeConfig.JumpAttackChance > 0 || instance.TypeConfig.GrabChance > 0 ? _random.NextDouble() : 1.0;
+                entity.JumpAttackChance = Math.Min(1.0, instance.TypeConfig.JumpAttackChance * ZombieNightPolicy.NightFactor(hour, instance.TypeConfig.NightTackleMult));
                 entity.ApplyState(instance.AI, target, nowMs, roll);
+                MaybeScheduleRevive(instance, nowMs);
+                MaybeRevive(instance, playerPos, nowMs);
                 if (status.State == ZombieState.Attacking && !status.PackHowled)
                 {
                     status.PackHowled = true;
@@ -960,6 +967,105 @@ namespace Extinction.Zombies
                     RemoveAt(i);
                 }
             }
+        }
+
+        /// <summary>
+        /// Whether the player slips by unseen: behind the zombie's frontal
+        /// arc, quiet (no sprint, shots or engine) and outside reveal range.
+        /// Noise-driven investigation still applies separately.
+        /// </summary>
+        private bool IsSneakingPast(ZombieInstance instance, Ped target, float distance, ZombieAIConfig aiConfig)
+        {
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists() || player.IsDead) return false;
+                if (target == null || !target.Exists() || target.Handle != player.Handle) return false;
+                bool noisy = player.IsSprinting || player.IsShooting;
+                try { if (player.IsInVehicle()) noisy = true; } catch { }
+                var zped = instance.Entity.Ped;
+                if (zped == null || !zped.Exists()) return false;
+                var status = instance.Entity.Status;
+                float bearing = SneakPolicy.AngleTo(status.Position.X, status.Position.Y, target.Position.X, target.Position.Y);
+                float diff = SneakPolicy.FacingDifference(zped.Heading, bearing);
+                return SneakPolicy.IsHidden(diff, distance, aiConfig.SneakArcDeg, aiConfig.SneakRevealDistance, noisy);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Schedules get-up-again once per death. Only clean kills roll;
+        /// headshots, fire and explosions stay dead.
+        /// </summary>
+        private void MaybeScheduleRevive(ZombieInstance instance, long nowMs)
+        {
+            var status = instance.Entity.Status;
+            if (status.State != ZombieState.Dead || status.DeathProcessed) return;
+            status.DeathProcessed = true;
+            try
+            {
+                var kind = ClassifyKill(instance.Entity.Ped);
+                if (RevivePolicy.ShouldRevive(_random.NextDouble(), kind, status.ReviveCount, _reviveConfig))
+                {
+                    status.ReviveAtMs = nowMs + _reviveConfig.DelayMs;
+                    Logger.Debug("Zombie {0} will get up ({1}).", status.Id, kind);
+                }
+            }
+            catch (Exception ex) { Logger.Debug("Revive schedule failed: {0}", ex.Message); }
+        }
+
+        private static readonly HashSet<WeaponHash> ExplosiveCauses = new HashSet<WeaponHash>
+        {
+            WeaponHash.Grenade, WeaponHash.GrenadeLauncher, WeaponHash.RPG,
+            WeaponHash.StickyBomb, WeaponHash.ProximityMine, WeaponHash.PipeBomb
+        };
+
+        private const int HeadBoneId = 31086;
+
+        private static KillKind ClassifyKill(Ped ped)
+        {
+            try
+            {
+                if (ped == null || !ped.Exists()) return KillKind.Normal;
+                if (ped.IsOnFire) return KillKind.Burning;
+                var cause = ped.CauseOfDeath;
+                if (cause == WeaponHash.Molotov || cause == WeaponHash.PetrolCan) return KillKind.Burning;
+                if (ExplosiveCauses.Contains(cause)) return KillKind.Exploded;
+                using (var bone = new OutputArgument())
+                {
+                    if (Function.Call<bool>(Hash.GET_PED_LAST_DAMAGE_BONE, ped, bone)
+                        && bone.GetResult<int>() == HeadBoneId) return KillKind.Headshot;
+                    Function.Call(Hash.CLEAR_PED_LAST_DAMAGE_BONE, ped);
+                }
+            }
+            catch { }
+            return KillKind.Normal;
+        }
+
+        /// <summary>
+        /// Brings a scheduled corpse back up. Paused while the player is
+        /// close so loot is never stolen mid-search.
+        /// </summary>
+        private void MaybeRevive(ZombieInstance instance, WorldPosition playerPos, long nowMs)
+        {
+            var status = instance.Entity.Status;
+            if (status.State != ZombieState.Dead || status.ReviveAtMs <= 0) return;
+            try
+            {
+                bool playerNear = status.Position.DistanceTo(playerPos) <= _reviveConfig.PauseRadiusM;
+                if (!RevivePolicy.ReviveDue(nowMs, status.ReviveAtMs, playerNear)) return;
+                var ped = instance.Entity.Ped;
+                if (ped == null || !ped.Exists()) { status.ReviveAtMs = 0; return; }
+                ped.Health = (int)Math.Max(1f, status.MaxHealth);
+                status.Health = status.MaxHealth;
+                status.State = ZombieState.Idle;
+                status.ReviveCount++;
+                status.ReviveAtMs = 0;
+                status.DeathProcessed = false;
+                status.AttackRequested = false;
+                Logger.Info("Zombie {0} got back up (#{1}).", status.Id, status.ReviveCount);
+            }
+            catch (Exception ex) { Logger.Debug("Revive failed: {0}", ex.Message); }
         }
 
         /// <summary>
@@ -1090,7 +1196,11 @@ namespace Extinction.Zombies
                             perception.TargetDistance,
                             hasLos,
                             aiConfig);
-                        if (perception.CanSeeTarget) status.LastSeenTargetMs = nowMs;
+                        if (perception.CanSeeTarget)
+                        {
+                            if (IsSneakingPast(instance, target, perception.TargetDistance, aiConfig)) perception.CanSeeTarget = false;
+                            else status.LastSeenTargetMs = nowMs;
+                        }
                     }
                 }
                 catch (Exception)
@@ -1477,8 +1587,30 @@ namespace Extinction.Zombies
             return false;
         }
 
+        private bool IsPlayerAirborne(Ped player, WorldPosition playerPos)
+        {
+            try
+            {
+                if (player.IsInVehicle())
+                {
+                    var veh = player.CurrentVehicle;
+                    if (veh != null && veh.Exists())
+                    {
+                        if (veh.ClassType == VehicleClass.Helicopters || veh.ClassType == VehicleClass.Planes) return true;
+                        // High above ground while in any vehicle (e.g. heli at 200m)
+                        var g = WorldGeometry.TryGetGround(playerPos.X, playerPos.Y, 1000f);
+                        if (g.HasValue && playerPos.Z - g.Value.Z > 35f) return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private WorldPosition PickCandidate(WorldPosition playerPos)
         {
+            // Always spawn on ground below the candidate XY, never at the
+            // player's air altitude (prevents sky zombies hitting heli rotors).
             for (var attempt = 0; attempt < MaxSpawnAttempts; attempt++)
             {
                 var angle = (float)(_random.NextDouble() * Math.PI * 2.0);
@@ -1488,14 +1620,32 @@ namespace Extinction.Zombies
                 var x = playerPos.X + (float)Math.Cos(angle) * offset;
                 var y = playerPos.Y + (float)Math.Sin(angle) * offset;
 
-                var ground = WorldGeometry.TryGetGround(x, y, playerPos.Z);
-                if (ground.HasValue)
+                // Probe from high above to reliably hit ground, even when player is in a heli at 300m.
+                WorldPosition? ground = null;
+                try
                 {
-                    return ground.Value;
+                    float gz = GTA.World.GetGroundHeight(new Vector3(x, y, 1000f));
+                    if (gz > 1f && gz < 1000f) ground = new WorldPosition(x, y, gz);
+                    else ground = WorldGeometry.TryGetGround(x, y, 1000f);
                 }
+                catch { ground = WorldGeometry.TryGetGround(x, y, 1000f); }
+
+                if (ground.HasValue) return ground.Value;
+
+                var fallback = WorldGeometry.TryGetGround(x, y, 1000f);
+                if (fallback.HasValue) return fallback.Value;
             }
 
-            return new WorldPosition(playerPos.X, playerPos.Y, playerPos.Z);
+            // Fallback: ground under player, never the player's air position.
+            try
+            {
+                float gz = GTA.World.GetGroundHeight(new Vector3(playerPos.X, playerPos.Y, 1000f));
+                if (gz > 1f) return new WorldPosition(playerPos.X, playerPos.Y, gz);
+            }
+            catch { }
+            var pg = WorldGeometry.TryGetGround(playerPos.X, playerPos.Y, 1000f);
+            if (pg.HasValue) return pg.Value;
+            return WorldGeometry.GroundClamp(playerPos.X, playerPos.Y, 1000f);
         }
 
         private const long LosCheckIntervalMs = 1000;

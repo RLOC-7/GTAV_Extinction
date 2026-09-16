@@ -5,6 +5,51 @@ All notable changes to GTA V: Extinction will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Airdrop militar com flyby.** `SupplyDrop` evoluído: pontos fixos `[Airdrop.*]` (banda de proximidade do player + fallback no anel), anúncio da região antes do ponto exato, Titan em voo cinemático sobre o alvo (imune ao congelamento fora do streaming), release com clamp sobre o ponto anunciado, queda física com paraquedas e retry espaçado, pouso plano validado + assentamento ao se aproximar, 6 guardas com leash + Jeep único, blip exato só a ≤50m, 30min de timer do pouso com evacuação encenada ao expirar (guardas saem de Jeep) e cooldown de 60min. `AirdropPolicy`/`EvacPolicy` puras + testes; `DropFlybyEnabled/LocateMinM/LocateMaxM/ReleaseClampM/MaxSlopeDz/GuardLeashM/Evac*/NotifyAnnounced/NotifyExpired`.
+
+## [0.12.5] - 2026-09-12
+
+### Added
+
+- **Menu F9 no layout do F10.** `DebugMenuHud` reescrito sobre LemonUI (`ObjectPool` + `NativeMenu`): 5 submenus (Zumbis/Eventos/Player/Itens/Mundo), mesma identidade neon e padrão anti-overlap do F10. Textos dinâmicos extraídos para `AdminMenuLabels` pura + `AdminMenuLabelsTests`.
+- **F9 com infos ao vivo.** Refresh por tick: `Zumbis: X/Y`, sufixos dos 7 eventos (`[OFF]`/`ativo N`/`Ns`), vitais + nível no Player e `Zona (Threat)` no Mundo; checkboxes de Debug/Overlay sincronizados.
+- **Menu F9 com todos os itens.** Submenu Itens completo (52 entradas): faltavam Água suja, Mapa, GPS, Garrafa vazia, Fibra de carbono, Álcool, Bateria, Fósforos, Plástico, Carnes, Peças, Madeira, Multivitamínico, acessos IV, Trapos, Explosivo/Detonador, Bomba caseira, Bancada, Eletrônicos, Parquímetro e Gazua.
+- **Portão de ferro deslizante.** `BUILD_IRONGATE` corre 4m de lado (estilo aeroporto, ~1.5s com easing) ao destrancar e volta ao trancar; colisão libera na abertura e fecha ao concluir; peças novas nascem fechadas e o load reposiciona conforme `Locked`.
+- **Portão igual ao SP_ZombiesMod.** Portas deslizantes nascem descongeladas (`IsPositionFrozen=false` só para portas) e o E aciona o door-system por modelo+posição (nativa `0xF82D8F1926A02C3D`), sem ADD/hash/ratio nem animação por frame — o motor desliza pelo trilho do arquétipo; colisão e drift correction saíram da frente.
+- **Levantar de novo (Fase A da paridade).** Morte limpa rola `Revive.GetUpChance` de reanimar após `GetUpDelayMs`; headshot (último osso = cabeça), fogo e explosão nunca levantam; timer pausa a 3m do player; XP só na morte final; `MaxRevives=0` desliga. Regra pura `RevivePolicy` + `RevivePolicyTests`.
+- **Stealth por trás (Fase B da paridade).** Fora do arco frontal (`SneakArcDeg`) + quieto + além de `SneakRevealDistance`, o player não é adquirido; sprint/tiro/motor deduram; ruído continua puxando investigação. `SneakPolicy` pura + `SneakPolicyTests`.
+- **Flare distrai (Fase C da paridade).** Pistola/flare do player acende isca de 30s no ponto de queda (re-emitida a cada 3s); idle investiga via barramento atual. `FlareNoisePolicy` pura + `FlareNoisePolicyTests`; `[Noise] FlareRadius/LifetimeMs/RefreshMs/ThrowDistance`.
+- **Noite agressiva (Fase D da paridade).** `[Infection] NightConvertMult` (conversão x à noite) e `[Type.Runner] NightTackleMult` (tackle x à noite), no padrão do `RunnerNightWeight`; helper puro `NightFactor/EffectiveChance` + testes.
+- **Hit squad motorizado (P1 hostis).** Novo evento `Hunters`: carro comum + 3–4 bandidos armados que dirigem até o player, desembarcam e assaultam; blip vermelho + aviso; dissolve se wipe ou >500m. `HuntersPolicy` pura + `HuntersPolicyTests`; chaves `[Events] Hunters*`; F9 + `event hunters`.
+- **Patrulhas a pé (P2 hostis).** Novo `SurvivorState.Patrol`: grupos de 2–4 bandits vagando em anel, engajam à vista e voltam a patrulhar; `PatrolPolicy` pura + testes; `[Survivors] PatrolChance/Radius/GroupMin/Max`.
+- **Pacote tático (P3).** Prompt `E Recrutar/Ordens/Mercador` com motivo da recusa; `Reagrupar` no Party (manual, fora de combate); blip verde + rota no rescue.
+- **Comboio militar refeito.** 4 veículos em formação (líder/carga/2 escoltas, 8 soldados) por 3 rotas fixas; anúncio só com região, blip da carga revela a 150m; alerta/desembarque a 100m; carga destruída atrai zumbis; fuga no fim da rota; expira em 30min. `ConvoyRoutePolicy` + testes; chaves `[Events] Convoy*`.
+- **Drop sem caixa fantasma.** `LandPackage` com retorno + verificação (aborta com `WARNING` em vez de deixar marcador sem caixa/loot), clamp de 150m no pouso, modelo do crate fixado até pousar, re-anexo do blip na fase 2 e retry do loot spot.
+- **Drop com preload + retry.** Modelos da caixa pré-carregados no anúncio (sem travar); abort por falta de modelo não queima o cooldown (refaz em ~4min, com backoff após 3 falhas).
+- **Hostil não recruta, corpo saqueável.** `E` em hostil (vivo ou morto) cai direto no loot — sem "Facção hostil!" bloqueando o saque; prompt some para hostis.
+- **Mundo morto total (densidades).** `KillTrafficScripts` termina geradores na raiz (`traffick_air/ground`, `emergencycall`, táxis, lojas — lista editável, só volta com restart); `AircraftCleanup` deleta helis/aviões com piloto NPC em qualquer lugar (missão/player/evento poupados); `ShouldClearAircraft` puro + testes.
+- **Purga no load + streaming de modelos.** `PurgeWorld` única no init remove trânsito dirigido e civis soltos do mapa todo (poupa tela/missão/nossos); log de scripts terminados; `Request` de construção 2000→5000ms (peças grandes de mapa).
+- **Mapa só nosso.** `DistantTraffic` default OFF; `ClearCivilians` remove civis soltos no raio (ficam zumbis/hostis/neutros/missão/animais/corpos); táxi com você dentro nunca é deletado; estacionados mantidos (loot).
+- **Portão de grade animado.** `BUILD_FENCEGATE` usa o mesmo sistema do portão de ferro (descongelada + door-system por modelo+posição no E).
+- **Safe estéril + conversão total.** Sem abandonados dentro do `TentRadius`/zona Safe; `ConvertPed` e sweeps convertem em qualquer lugar (safe não bloqueia mais); loads de evento/sobrevivente com `Request` 5000ms (crate abortado e hunters curto eram timeout sob carga).
+- **Ajuste fino preciso.** `Shift` = passo micro (0.02m / 1° / 0.02m altura); `T` alterna eixo mundo ↔ peça; posição/heading/eixo ao vivo na tela durante o posicionamento.
+- **Ponte de madeira com pallet.** `BUILD_WOODENBRIDGE` agora usa `bkr_prop_coke_pallet_01a` (prop avulso com colisão) mantendo `cs1_11b_bridge_sml` de fallback; receita intacta.
+- **Revisão dos crafts (modelos testados).** Receitas conferidas item a item (ponte/cerca/arame = spec); `Cerca` nova (`BUILD_SANDYFENCE`, `sc1_00d_fencedoor`, 3x Metal + 15x Pregos + 10x Sucata, só bancada) separada do `Portão de cerca`; `Cerca` de madeira agora usa `prop_fncwood_01a`; escada usa `prop_air_stair_01`; `prop_gate_01`/`prop_fnc_wood_01`/`prop_stairs_01` removidos (não existem no jogo).
+- **Prompt do portão + física durante o deslize.** Perto de porta/portão aparece `E Abrir/Fechar <nome>` (ou `Abrindo...`/`Fechando...`); a colisão só libera após metade do curso — sem atravessar o portão fechado. Toggle e fim do deslize registrados no log.
+
+- **Recursos Pregos e Arame farpado.** Novos itens `Nails`/`BarbedWire` (labels PT, pesos 0.05/0.6kg): loot em `[Loot.Store]` (14/8), `[Loot.Vehicle]` (8) e `[Loot.Corpse]` (6), venda no `[Trader]` (2/4 ouro) e atalhos no menu debug de itens.
+- **Novas peças construtíveis (só bancada).** `BUILD_WOODENBRIDGE` (Ponte de madeira, `cs1_11b_bridge_sml`: 15x Tábua + 50x Pregos + 10x Corda), `BUILD_FENCEGATE` (Portão de cerca com trava, `sc1_00d_fencedoor`: 3x Metal + 15x Pregos + 10x Sucata) e `BUILD_WIREFENCE` (Cerca de arame, `prop_fnclink_02gate5`: 10x Metal + 2x Arame farpado + 15x Pregos).
+
+### Changed
+
+- **Portão de ferro refeito.** `BUILD_IRONGATE` passa a usar `prop_gate_prison_01` (com `prop_gate_01` de fallback) e nova receita de bancada (5x Metal + 20x Pregos + 15x Sucata).
+- **Blip do abrigo: casinha verde-limão.** `Safehouse` (40) + `Green` (2) no lugar de `Standard` amarelo.
+- **Diagnóstico de prop indisponível.** `ModelAvailable` loga `valid/loaded` por candidato e o aviso mostra o modelo (`Modelo indisponivel! (prop)`); falha total também vai ao log com a lista de candidatos.
+
 ## [0.12.4] - 2026-09-11
 
 ### Added

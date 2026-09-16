@@ -143,5 +143,55 @@ namespace Extinction.Tests
             Assert.Equal(4, inv.Get("ELECTRONICS"));
             Assert.Equal(0, inv.Get("PARKMETER"));
         }
+
+        private static Recipe WoodenBridgeRecipe()
+        {
+            var recipe = new Recipe("BuildWoodenBridge", "BUILD_WOODENBRIDGE", 1);
+            recipe.Ingredients["PLANK"] = 15;
+            recipe.Ingredients["NAILS"] = 50;
+            recipe.Ingredients["ROPE"] = 10;
+            return recipe;
+        }
+
+        [Fact]
+        public void WoodenBridgeCraftConsumesExactIngredients()
+        {
+            var inv = new Inventory();
+            inv.Add("PLANK", 15);
+            inv.Add("NAILS", 50);
+            inv.Add("ROPE", 10);
+            var recipe = WoodenBridgeRecipe();
+
+            Assert.True(CraftingPolicy.CanCraft(
+                new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase)
+                {
+                    { "PLANK", 15 }, { "NAILS", 50 }, { "ROPE", 10 }
+                }, recipe));
+            Assert.True(CraftingPolicy.ApplyCraft(inv, recipe, 0.0));
+            Assert.Equal(1, inv.Get("BUILD_WOODENBRIDGE"));
+            Assert.Equal(0, inv.Get("PLANK"));
+            Assert.Equal(0, inv.Get("NAILS"));
+            Assert.Equal(0, inv.Get("ROPE"));
+        }
+
+        [Fact]
+        public void IronGateCraftNeedsNailsAndScrap()
+        {
+            var recipe = new Recipe("BuildIronGate", "BUILD_IRONGATE", 1);
+            recipe.Ingredients["METAL"] = 5;
+            recipe.Ingredients["NAILS"] = 20;
+            recipe.Ingredients["SCRAP"] = 15;
+
+            var inv = new Inventory();
+            inv.Add("METAL", 5);
+            inv.Add("NAILS", 19);
+            inv.Add("SCRAP", 15);
+            Assert.False(CraftingPolicy.ApplyCraft(inv, recipe, 0.0));
+            Assert.Equal(0, inv.Get("BUILD_IRONGATE"));
+
+            inv.Add("NAILS", 1);
+            Assert.True(CraftingPolicy.ApplyCraft(inv, recipe, 0.0));
+            Assert.Equal(1, inv.Get("BUILD_IRONGATE"));
+        }
     }
 }

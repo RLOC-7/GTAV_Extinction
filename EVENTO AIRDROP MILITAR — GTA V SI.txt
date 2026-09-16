@@ -1,0 +1,1098 @@
+# EVENTO AIRDROP MILITAR — GTA V SINGLEPLAYER
+
+## 1. Objetivo
+
+Criar um evento dinâmico de **Airdrop Militar** para um mod de apocalipse/zumbis no GTA V Singleplayer.
+
+O evento deve simular uma operação real de lançamento de suprimentos militares:
+
+1. Uma região do mapa é selecionada como ponto de queda.
+2. O evento é anunciado ao jogador.
+3. Um avião cargueiro militar entra no mapa seguindo uma rota reta.
+4. O avião passa exatamente sobre o ponto de lançamento.
+5. A caixa de suprimentos é lançada/ejetada do avião.
+6. A caixa cai até o solo utilizando física/parachute.
+7. Um sinalizador de fumaça vermelha marca visualmente o local.
+8. Seis soldados militares fortemente armados protegem os suprimentos.
+9. Um Jeep militar permanece próximo ao ponto de queda, simulando o veículo utilizado pela equipe de segurança.
+10. O jogador precisa chegar ao local e enfrentar os soldados para obter os suprimentos.
+11. O jogador possui **30 minutos** para alcançar e saquear a caixa.
+12. Caso o jogador não chegue dentro do tempo, os soldados evacuam os suprimentos e o evento é encerrado.
+13. Um novo evento pode ser iniciado somente após o intervalo configurado de **1 hora**.
+
+---
+
+# 2. CICLO DO EVENTO
+
+O evento deve possuir estados claramente definidos.
+
+```text
+WAITING
+   ↓
+LOCATION_SELECTED
+   ↓
+ANNOUNCED
+   ↓
+AIRCRAFT_APPROACHING
+   ↓
+DROP_SEQUENCE
+   ↓
+CRATE_DESCENDING
+   ↓
+CRATE_LANDED
+   ↓
+COMBAT_ACTIVE
+   ↓
+LOOT_AVAILABLE
+   ↓
+EVENT_COMPLETED
+```
+
+Também devem existir estados de falha:
+
+```text
+EVENT_EXPIRED
+EVENT_CANCELLED
+EVENT_ABORTED
+```
+
+---
+
+# 3. INTERVALO ENTRE EVENTOS
+
+O sistema deve controlar automaticamente o intervalo entre Airdrops.
+
+### Configuração padrão
+
+```text
+EventInterval = 1 hora
+EventDuration = 30 minutos
+```
+
+O evento não deve iniciar outro Airdrop enquanto o evento atual estiver ativo.
+
+Depois que o evento terminar:
+
+```text
+Evento encerrado
+        ↓
+Cooldown de 1 hora
+        ↓
+Novo local selecionado
+        ↓
+Novo Airdrop
+```
+
+O sistema deve permitir alterar esses valores futuramente através de configuração.
+
+Exemplo:
+
+```csharp
+AirdropEventInterval = TimeSpan.FromHours(1);
+AirdropEventDuration = TimeSpan.FromMinutes(30);
+```
+
+---
+
+# 4. SELEÇÃO DO LOCAL
+
+O sistema deve possuir uma lista de possíveis regiões de Airdrop.
+
+O ponto deve ser escolhido aleatoriamente entre locais previamente configurados.
+
+Cada local deve possuir:
+
+```text
+Nome da região
+Coordenadas
+Heading
+Raio permitido
+Altura do avião
+Direção de aproximação
+Direção de saída
+```
+
+Exemplo conceitual:
+
+```csharp
+AirdropLocation
+{
+    Name = "Paleto Forest",
+    Position = Vector3(...),
+    AircraftHeading = ...,
+    DropRadius = 50f
+}
+```
+
+O sistema deve evitar selecionar locais inválidos, como:
+
+* interior de prédios;
+* áreas extremamente inclinadas;
+* água;
+* locais inacessíveis;
+* túneis;
+* áreas onde a caixa possa atravessar o mapa;
+* locais onde o avião não consiga realizar a trajetória.
+
+Idealmente, deve existir uma verificação de segurança antes de confirmar o local.
+
+---
+
+# 5. ANÚNCIO DO EVENTO
+
+Assim que o local for definido, o jogador deve receber uma notificação informando a região onde ocorrerá o Airdrop.
+
+Exemplo:
+
+```text
+⚠ AIRDROP MILITAR
+
+Um avião militar foi detectado transportando suprimentos.
+
+Região: Sandy Shores
+
+Prepare-se para recuperar os suprimentos.
+```
+
+A notificação deve informar a **região**, mas não necessariamente revelar imediatamente a posição exata da caixa.
+
+Objetivo:
+
+* criar expectativa;
+* fazer o jogador se deslocar até a região;
+* evitar entregar imediatamente a localização precisa.
+
+---
+
+# 6. AVIÃO CARGUEIRO
+
+O evento deve utilizar um avião cargueiro militar.
+
+O avião deve:
+
+1. Spawnar longe do jogador.
+2. Estar suficientemente distante para não aparecer instantaneamente.
+3. Seguir uma trajetória reta.
+4. Passar sobre o ponto de Airdrop.
+5. Realizar o lançamento exatamente quando estiver sobre o alvo.
+6. Continuar sua trajetória após o lançamento.
+7. Sair da área do evento.
+8. Ser removido posteriormente para evitar entidades desnecessárias.
+
+### Trajetória
+
+A trajetória deve ser calculada utilizando:
+
+```text
+DropPosition
+AircraftHeading
+AircraftSpawnDistance
+AircraftAltitude
+AircraftExitDistance
+```
+
+Exemplo:
+
+```text
+              AVIÃO
+                ↓
+                ↓
+                ↓
+                ↓
+             DROP
+              📦
+              🔴
+```
+
+O avião deve cruzar o ponto de lançamento em linha reta.
+
+---
+
+# 7. DETECÇÃO DOS 500 METROS
+
+Quando o avião estiver a aproximadamente **500 metros do ponto de lançamento**, iniciar a preparação do Drop.
+
+```text
+AircraftDistance <= 500m
+        ↓
+Preparar Airdrop
+        ↓
+Criar RadiusZone
+        ↓
+Ativar efeitos/eventos relacionados
+```
+
+Importante:
+
+A distância deve ser calculada entre:
+
+```text
+Aircraft.Position
+```
+
+e
+
+```text
+Drop.Position
+```
+
+Preferencialmente utilizando distância 2D ou 3D conforme o comportamento desejado.
+
+---
+
+# 8. RADIUS ZONE
+
+Ao atingir aproximadamente 500 metros do ponto de lançamento, criar uma **RadiusZone circular de 200 metros**.
+
+Visualmente:
+
+```text
+                 200m
+          ┌─────────────────┐
+       ┌──┘                 └──┐
+     ┌─┘                       └─┐
+    │                             │
+    │           📦 DROP           │
+    │              🔴             │
+    │                             │
+     └─┐                       ┌─┘
+       └──┐                 ┌──┘
+          └─────────────────┘
+```
+
+A zona deve funcionar de forma semelhante à RadiusZone utilizada na missão de **Maconha Moçada**, caso essa implementação já exista no projeto.
+
+### Configuração
+
+```text
+Radius = 200m
+Center = DropPosition
+Shape = Circle
+```
+
+A zona deve poder ser utilizada para:
+
+* identificar jogadores dentro da área;
+* controlar spawn/ativação dos NPCs;
+* controlar comportamento dos defensores;
+* controlar efeitos do evento;
+* impedir que o evento seja considerado completamente ativo fora da área, se necessário.
+
+Se já existir uma classe/sistema `RadiusZone`, reutilizar a implementação existente em vez de criar um segundo sistema.
+
+---
+
+# 9. LANÇAMENTO DA CAIXA
+
+Quando o avião estiver diretamente sobre o ponto de lançamento:
+
+```text
+Aircraft.Position ≈ DropPosition
+```
+
+executar:
+
+```text
+ReleaseCrate()
+```
+
+A caixa deve ser ejetada do avião.
+
+A sequência visual deve ser:
+
+```text
+✈ AVIÃO
+     ↓
+     ↓
+     📦
+     ↓
+     ↓
+    🪂
+     ↓
+     ↓
+    🔴
+   [CAIXA]
+```
+
+A caixa deve possuir um sistema de queda controlada.
+
+Preferencialmente:
+
+* spawn em altitude;
+* movimento descendente;
+* paraquedas;
+* queda física;
+* detecção do solo;
+* aterrissagem;
+* ativação do estado `CRATE_LANDED`.
+
+---
+
+# 10. CAIXA DE SUPRIMENTOS
+
+A caixa deve ser um objeto físico/prop apropriado para representar um container militar.
+
+Ela deve possuir:
+
+```text
+Position
+Rotation
+Heading
+Model
+Collision
+Interaction
+Loot
+```
+
+Após tocar o solo:
+
+```text
+CrateLanded = true
+```
+
+A caixa não deve continuar caindo ou atravessar o terreno.
+
+---
+
+# 11. SINALIZADOR DE FUMAÇA
+
+A caixa deve possuir um sinalizador militar com **fumaça vermelha**.
+
+O efeito deve:
+
+* emitir fumaça vermelha;
+* permanecer visível à distância;
+* ajudar o jogador a encontrar o Airdrop;
+* ficar ativo enquanto o evento estiver disponível.
+
+Visual:
+
+```text
+       🔴
+       ↑
+    fumaça
+     vermelha
+       ↑
+       ↑
+    ┌───────┐
+    │ 📦    │
+    └───────┘
+```
+
+O efeito deve ser criado próximo à caixa e removido quando o evento terminar.
+
+---
+
+# 12. BLIP DA CAIXA
+
+O jogador **não deve receber imediatamente o blip exato da caixa**.
+
+O blip somente deve aparecer quando o jogador estiver a **50 metros ou menos da caixa**.
+
+Regra:
+
+```csharp
+if (distanceToCrate <= 50f)
+{
+    ShowCrateBlip();
+}
+```
+
+Antes disso:
+
+```text
+Blip da caixa = OFF
+```
+
+Depois:
+
+```text
+Blip da caixa = ON
+```
+
+O blip deve permanecer ativo enquanto o evento estiver disponível.
+
+---
+
+# 13. SOLDADOS DEFENSORES
+
+O Airdrop deve ser protegido por **6 soldados militares fortemente armados**.
+
+Quantidade:
+
+```text
+6 NPCs
+```
+
+Os soldados devem ser spawnados próximos à caixa, mas distribuídos estrategicamente.
+
+Evitar colocar todos exatamente no mesmo ponto.
+
+Exemplo:
+
+```text
+       NPC       NPC
+         \       /
+          \     /
+           📦
+          /   \
+       NPC     NPC
+
+        NPC   NPC
+```
+
+---
+
+# 14. EQUIPAMENTO DOS SOLDADOS
+
+Os defensores devem utilizar equipamentos militares.
+
+Eles devem possuir:
+
+* armas de fogo;
+* munição;
+* colete/armadura;
+* roupa militar;
+* comportamento agressivo;
+* capacidade de procurar cobertura.
+
+As armas devem ser configuráveis.
+
+Exemplo:
+
+```csharp
+DefenderWeapons =
+{
+    "WEAPON_CARBINERIFLE",
+    "WEAPON_ASSAULTRIFLE",
+    "WEAPON_COMBATMG"
+};
+```
+
+Não deixar as armas fixas no código caso seja possível utilizar configuração.
+
+---
+
+# 15. COMPORTAMENTO DOS SOLDADOS
+
+Os soldados devem agir como uma equipe de segurança.
+
+Ao iniciar o evento:
+
+```text
+Soldados spawnam
+        ↓
+Assumem posições
+        ↓
+Protegem a caixa
+        ↓
+Aguardam o jogador
+```
+
+Quando detectarem o jogador:
+
+```text
+Detectar jogador
+        ↓
+Entrar em combate
+        ↓
+Atacar jogador
+        ↓
+Proteger área
+```
+
+O comportamento deve evitar que os NPCs simplesmente saiam correndo aleatoriamente pelo mapa.
+
+Eles devem permanecer associados à região do Airdrop.
+
+---
+
+# 16. JEEP MILITAR
+
+Além dos soldados, deve existir um **Jeep militar** próximo à caixa.
+
+O veículo deve representar o veículo utilizado pelos soldados para chegar ao local.
+
+Configuração:
+
+```text
+Vehicle = Jeep militar
+Quantidade = 1
+```
+
+O veículo deve:
+
+* spawnar próximo à área;
+* ficar estacionado;
+* possuir aparência militar;
+* permanecer próximo aos soldados;
+* não aparecer diretamente em cima da caixa;
+* ser removido quando o evento terminar.
+
+Opcionalmente, alguns soldados podem iniciar próximos ao veículo para reforçar a sensação de que chegaram juntos.
+
+---
+
+# 17. POSICIONAMENTO DO JEEP
+
+O Jeep deve ser posicionado de maneira natural.
+
+Exemplo:
+
+```text
+                 NPC
+                  |
+        NPC      📦      NPC
+                  |
+             NPC     NPC
+
+        🚙
+       JEEP
+          \
+           \ direção da caixa
+```
+
+O veículo não deve bloquear:
+
+* a caixa;
+* a interação do jogador;
+* caminhos importantes;
+* spawn dos NPCs.
+
+---
+
+# 18. TEMPO DO EVENTO
+
+Após a caixa aterrissar, iniciar o temporizador de **30 minutos**.
+
+```text
+CrateLanded
+    ↓
+Timer = 30:00
+```
+
+O jogador possui 30 minutos para chegar e recuperar os suprimentos.
+
+Exemplo:
+
+```text
+⏱ AIRDROP ATIVO
+Tempo restante: 29:47
+```
+
+O timer deve ser independente do tempo necessário para o avião chegar.
+
+Ou seja:
+
+```text
+Anúncio
+   ↓
+Avião chegando
+   ↓
+Drop
+   ↓
+Caixa aterrissa
+   ↓
+30 minutos começam
+```
+
+---
+
+# 19. EXPIRAÇÃO
+
+Se os 30 minutos terminarem antes que o jogador complete o evento:
+
+```text
+Timer <= 0
+        ↓
+EVENT_EXPIRED
+```
+
+Os soldados devem simular uma evacuação dos suprimentos.
+
+A caixa deve ser removida ou marcada como indisponível.
+
+Os NPCs devem ser removidos de forma controlada.
+
+O Jeep também deve ser removido.
+
+O efeito de fumaça deve desaparecer.
+
+O blip deve ser removido.
+
+A RadiusZone deve ser destruída.
+
+---
+
+# 20. EVACUAÇÃO DOS SUPRIMENTOS
+
+Ao expirar o evento:
+
+```text
+Airdrop expirou
+        ↓
+Soldados abandonam a posição
+        ↓
+Suprimentos são recuperados
+        ↓
+NPCs deixam a área
+        ↓
+Entidades do evento são removidas
+```
+
+Não é necessário criar um segundo avião para a evacuação na primeira versão.
+
+A prioridade é deixar o sistema preparado para adicionar esse comportamento posteriormente.
+
+---
+
+# 21. FINALIZAÇÃO POR SUCESSO
+
+Quando o jogador recuperar os suprimentos:
+
+```text
+Player interacts with crate
+        ↓
+Loot opened
+        ↓
+EVENT_COMPLETED
+```
+
+Então:
+
+* remover fumaça;
+* remover blip;
+* remover caixa;
+* remover NPCs restantes;
+* remover Jeep;
+* remover RadiusZone;
+* limpar referências;
+* registrar conclusão;
+* iniciar cooldown.
+
+---
+
+# 22. LOOT
+
+A caixa deve possuir loot militar.
+
+O sistema deve permitir configurar diferentes categorias.
+
+Exemplo:
+
+```text
+ARMAS
+MUNIÇÃO
+MEDICAMENTOS
+COMIDA
+ÁGUA
+EQUIPAMENTOS
+ITENS RAROS
+```
+
+O conteúdo deve ser gerado aleatoriamente.
+
+Exemplo:
+
+```text
+AirdropLoot
+{
+    Weapons = ...
+    Ammo = ...
+    Medical = ...
+    Food = ...
+    RareItems = ...
+}
+```
+
+O loot deve ser configurável sem necessidade de alterar a lógica principal do evento.
+
+---
+
+# 23. SISTEMA DE DISTÂNCIA
+
+As principais distâncias devem ser configuráveis:
+
+```text
+AircraftTriggerDistance = 500m
+
+AirdropZoneRadius = 200m
+
+CrateBlipDistance = 50m
+
+DefenderSpawnRadius = configurable
+```
+
+Evitar utilizar números mágicos espalhados pelo código.
+
+Centralizar todas as configurações.
+
+---
+
+# 24. CONTROLE DE ENTIDADES
+
+O evento deve manter referências de todas as entidades criadas.
+
+Exemplo:
+
+```csharp
+Entity Aircraft;
+Entity Crate;
+Entity SmokeEffect;
+Vehicle DefenderVehicle;
+
+List<Ped> Defenders;
+
+RadiusZone EventZone;
+Blip CrateBlip;
+```
+
+Isso permite limpar corretamente tudo ao finalizar o evento.
+
+---
+
+# 25. CLEANUP
+
+O sistema deve possuir um método central:
+
+```csharp
+CleanupEvent()
+```
+
+Esse método deve ser responsável por:
+
+```text
+Remover avião
+Remover caixa
+Remover fumaça
+Remover Jeep
+Remover soldados
+Remover blip
+Remover RadiusZone
+Cancelar timers
+Limpar referências
+Resetar estado
+```
+
+O cleanup deve ser executado tanto em:
+
+```text
+SUCCESS
+EXPIRED
+CANCELLED
+ABORTED
+```
+
+Isso é importante para evitar:
+
+* NPCs abandonados;
+* veículos duplicados;
+* props acumulados;
+* blips órfãos;
+* partículas persistentes;
+* vazamento de entidades;
+* eventos duplicados.
+
+---
+
+# 26. PREVENÇÃO DE DUPLICAÇÃO
+
+O sistema nunca deve permitir dois Airdrops simultâneos.
+
+Antes de iniciar:
+
+```csharp
+if (IsEventActive)
+    return;
+```
+
+Também deve impedir que múltiplas chamadas do update criem:
+
+* múltiplas caixas;
+* múltiplos aviões;
+* múltiplos blips;
+* múltiplas RadiusZones;
+* múltiplos grupos de soldados.
+
+Cada etapa deve possuir uma flag/estado.
+
+---
+
+# 27. MÁQUINA DE ESTADOS
+
+Implementar preferencialmente com enum:
+
+```csharp
+public enum AirdropState
+{
+    Waiting,
+    SelectingLocation,
+    Announced,
+    AircraftApproaching,
+    PreparingDrop,
+    DroppingCrate,
+    CrateDescending,
+    CrateLanded,
+    CombatActive,
+    LootAvailable,
+    Completed,
+    Expired,
+    Cancelled
+}
+```
+
+A lógica principal deve mudar de acordo com o estado.
+
+Exemplo:
+
+```text
+WAITING
+→ selecionar local
+
+SELECTING_LOCATION
+→ anunciar região
+
+ANNOUNCED
+→ spawnar/preparar avião
+
+AIRCRAFT_APPROACHING
+→ verificar distância
+
+PREPARING_DROP
+→ criar RadiusZone
+
+DROPPING_CRATE
+→ liberar caixa
+
+CRATE_DESCENDING
+→ acompanhar queda
+
+CRATE_LANDED
+→ ativar soldados/loot/timer
+
+COMBAT_ACTIVE
+→ aguardar jogador
+
+LOOT_AVAILABLE
+→ permitir saque
+
+COMPLETED
+→ cleanup
+
+EXPIRED
+→ evacuação + cleanup
+```
+
+---
+
+# 28. FLUXO COMPLETO
+
+```text
+┌─────────────────────────┐
+│       WAITING           │
+│     Cooldown 1h         │
+└────────────┬────────────┘
+             ↓
+┌─────────────────────────┐
+│ SELECT RANDOM LOCATION  │
+└────────────┬────────────┘
+             ↓
+┌─────────────────────────┐
+│       ANNOUNCED         │
+│ Notificar região        │
+└────────────┬────────────┘
+             ↓
+┌─────────────────────────┐
+│ AIRCRAFT APPROACHING    │
+│ Avião em rota reta      │
+└────────────┬────────────┘
+             ↓
+       Distância <= 500m
+             ↓
+┌─────────────────────────┐
+│ CREATE RADIUS ZONE      │
+│ Radius = 200m           │
+└────────────┬────────────┘
+             ↓
+┌─────────────────────────┐
+│       DROP CRATE        │
+│ Avião passa pelo alvo   │
+└────────────┬────────────┘
+             ↓
+┌─────────────────────────┐
+│   CRATE DESCENDING      │
+│          🪂              │
+└────────────┬────────────┘
+             ↓
+┌─────────────────────────┐
+│      CRATE LANDED       │
+│     🔴 Fumaça           │
+│     📦 Suprimentos      │
+└────────────┬────────────┘
+             ↓
+┌─────────────────────────┐
+│   SPAWN DEFENDERS       │
+│     6 SOLDADOS          │
+│     🚙 JEEP             │
+└────────────┬────────────┘
+             ↓
+┌─────────────────────────┐
+│       30 MIN TIMER      │
+└───────┬─────────┬───────┘
+        │         │
+        │         │
+        ↓         ↓
+   PLAYER       TIMER
+   CHEGA        EXPIRES
+        │         │
+        ↓         ↓
+      LOOT      EVACUATE
+        │         │
+        ↓         ↓
+     SUCCESS    EXPIRED
+        │         │
+        └────┬────┘
+             ↓
+          CLEANUP
+             ↓
+       COOLDOWN 1H
+             ↓
+          NOVO EVENTO
+```
+
+---
+
+# 29. REQUISITOS DE IMPLEMENTAÇÃO
+
+A implementação deve priorizar:
+
+* código modular;
+* máquina de estados;
+* configurações centralizadas;
+* reutilização dos sistemas existentes;
+* controle correto das entidades;
+* prevenção de duplicação;
+* cleanup confiável;
+* baixo impacto de performance;
+* compatibilidade com GTA V Singleplayer;
+* fácil expansão futura.
+
+Evitar colocar toda a lógica em um único método.
+
+Separar responsabilidades, por exemplo:
+
+```text
+AirdropEventManager
+AirdropLocationManager
+AirdropAircraftController
+AirdropCrateController
+AirdropDefenderController
+AirdropLootManager
+AirdropNotificationManager
+AirdropCleanupManager
+```
+
+Caso o projeto já possua sistemas equivalentes, reutilizá-los em vez de duplicar funcionalidades.
+
+---
+
+# 30. PERFORMANCE
+
+O evento deve evitar verificações pesadas em todos os frames quando não forem necessárias.
+
+Exemplo:
+
+```text
+WAITING
+→ verificar timer em baixa frequência
+
+AIRCRAFT_APPROACHING
+→ verificar distância periodicamente
+
+CRATE_DESCENDING
+→ atualizar somente enquanto caixa estiver caindo
+
+COMBAT_ACTIVE
+→ atualizar IA/evento conforme necessário
+```
+
+Não manter loops de alta frequência para objetos que não precisam de atualização contínua.
+
+---
+
+# 31. CONFIGURAÇÃO FINAL
+
+Todos os principais parâmetros devem ser facilmente modificáveis:
+
+```csharp
+public class AirdropConfig
+{
+    public TimeSpan EventInterval = TimeSpan.FromHours(1);
+
+    public TimeSpan EventDuration = TimeSpan.FromMinutes(30);
+
+    public float AircraftTriggerDistance = 500f;
+
+    public float AirdropZoneRadius = 200f;
+
+    public float CrateBlipDistance = 50f;
+
+    public int DefenderCount = 6;
+
+    public bool EnableSmoke = true;
+
+    public bool EnableVehicle = true;
+
+    public bool EnableNotifications = true;
+}
+```
+
+---
+
+# 32. CRITÉRIOS DE SUCESSO
+
+O evento será considerado corretamente implementado quando:
+
+* [ ] Um local válido for selecionado aleatoriamente.
+* [ ] O jogador receber uma notificação da região.
+* [ ] Um avião militar aparecer e seguir uma rota reta.
+* [ ] O avião passar sobre o alvo.
+* [ ] A caixa for ejetada no momento correto.
+* [ ] A caixa descer corretamente.
+* [ ] A caixa aterrissar sem atravessar o terreno.
+* [ ] A fumaça vermelha aparecer.
+* [ ] A RadiusZone de 200m for criada.
+* [ ] 6 soldados militares protegerem o local.
+* [ ] Um Jeep militar estiver próximo.
+* [ ] O timer de 30 minutos começar após a queda.
+* [ ] O blip da caixa somente aparecer a ≤50m.
+* [ ] O jogador puder recuperar o loot.
+* [ ] O evento expirar corretamente após 30 minutos.
+* [ ] Os soldados/suprimentos serem evacuados após expiração.
+* [ ] Todas as entidades serem removidas no cleanup.
+* [ ] Nenhuma entidade fique órfã.
+* [ ] Um novo evento somente seja iniciado após 1 hora.
+* [ ] Nunca existam dois Airdrops ativos simultaneamente.
+* [ ] O sistema possa ser expandido futuramente.
+
+### Uma melhoria importante na arquitetura
+
+Eu **não faria o avião depender da física para descobrir o momento do drop**. Calcularia previamente a linha de voo e o ponto de lançamento.
+
+Por exemplo:
+
+```text
+                 ROTA DO AVIÃO
+───────────────────────✈───────────────────────>
+                        │
+                        │
+                        ▼
+                    DROP POINT
+                        📦
+                        🔴
+                    Radius 200m
+```
+
+Assim você consegue garantir que a caixa seja lançada **exatamente sobre o local escolhido**, em vez de depender de uma checagem aproximada de distância.
+
+Também recomendo separar **"evento anunciado"** de **"timer de 30 minutos"**. O relógio de 30 minutos deve começar **quando a caixa tocar o solo**, não quando o avião for anunciado. Isso deixa o evento muito mais justo para o jogador. 🎯
