@@ -3085,14 +3085,6 @@ namespace Extinction.World
         {
             _activeEventCleanup.Cleanup(active);
         }
-ive.Vehicles)
-                {
-                    try { if (veh != null && veh.Exists()) veh.Delete(); } catch { }
-                }
-            }
-            catch { }
-        }
-
         private void Cleanup()
         {
             long nowMs = Environment.TickCount;
