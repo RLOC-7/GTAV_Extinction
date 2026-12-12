@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace Extinction.World
 {
@@ -10,9 +9,9 @@ namespace Extinction.World
     /// </summary>
     public sealed class ActiveEventLifecycle<T>
     {
-        private readonly IList<T> _items;
+        private readonly ActiveEventRegistry<T> _items;
 
-        public ActiveEventLifecycle(IList<T> items)
+        public ActiveEventLifecycle(ActiveEventRegistry<T> items)
         {
             _items = items ?? throw new ArgumentNullException(nameof(items));
         }
