@@ -19,6 +19,7 @@ namespace Extinction.World
         private readonly Dictionary<WorldEventType, long> _lastMs = new Dictionary<WorldEventType, long>();
         private readonly ActiveEventRegistry<ActiveEvent> _active = new ActiveEventRegistry<ActiveEvent>();
         private readonly ActiveEventLifecycle<ActiveEvent> _activeLifecycle = new ActiveEventLifecycle<ActiveEvent>(_active);
+        private readonly ActiveEventCleanup _activeEventCleanup;
         private long _spotSeq;
 
         private WorldPosition? _raiderBase;
@@ -50,7 +51,11 @@ namespace Extinction.World
 
         public System.Collections.Generic.IReadOnlyList<AirdropLocation> AirdropLocations => _airdropLocations;
 
-        public EventManager(GameContext context) { _context = context; }
+        public EventManager(GameContext context)
+        {
+            _context = context;
+            _activeEventCleanup = new ActiveEventCleanup(context, StopDropSmoke, Loot);
+        }
 
         public TickFrequency TickFrequency => TickFrequency.Regular;
 
@@ -3078,62 +3083,9 @@ namespace Extinction.World
 
         private void CleanupActive(ActiveEvent active)
         {
-            try
-            {
-                StopDropSmoke(active);
-                if (active.Blip != null)
-                {
-                    try { active.Blip.Delete(); } catch { }
-                    active.Blip = null;
-                }
-                foreach (var blip in active.ExtraBlips)
-                {
-                    try { if (blip != null) blip.Delete(); } catch { }
-                }
-                active.ExtraBlips.Clear();
-                foreach (var blip in active.GuardBlips)
-                {
-                    try { if (blip != null) blip.Delete(); } catch { }
-                }
-                active.GuardBlips.Clear();
-                if (active.Crate != null)
-                {
-                    try { if (active.Crate.Exists()) active.Crate.Delete(); } catch { }
-                    active.Crate = null;
-                }
-                if (active.Chute != null)
-                {
-                    try { if (active.Chute.Exists()) active.Chute.Delete(); } catch { }
-                    active.Chute = null;
-                }
-                if (active.FlareProp != null)
-                {
-                    try { if (active.FlareProp.Exists()) active.FlareProp.Delete(); } catch { }
-                    active.FlareProp = null;
-                }
-                if (!string.IsNullOrEmpty(active.SpotName))
-                {
-                    try { Loot()?.RemoveSpot(active.SpotName); } catch { }
-                }
-                Survivors.SurvivorManager survivors = null;
-                try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
-                foreach (var ped in active.Peds)
-                {
-                    try
-                    {
-                        if (ped == null) continue;
-                        int handle = ped.Handle;
-                        if (ped.Exists()) ped.Delete();
-                        survivors?.UnregisterPed(handle);
-                    }
-                    catch { }
-                }
-                if (active.Pilot != null)
-                {
-                    try { if (active.Pilot.Exists()) active.Pilot.Delete(); } catch { }
-                    active.Pilot = null;
-                }
-                foreach (var veh in active.Vehicles)
+            _activeEventCleanup.Cleanup(active);
+        }
+ive.Vehicles)
                 {
                     try { if (veh != null && veh.Exists()) veh.Delete(); } catch { }
                 }
@@ -3259,95 +3211,3 @@ namespace Extinction.World
             return new WorldPosition(v.X, v.Y, v.Z);
         }
 
-        private sealed class ActiveEvent
-        {
-            public WorldEventType Type;
-            public long ExpireMs;
-            public Ped TargetPed;
-            public Ped Pilot;
-            public Prop Crate;
-            public Prop Chute;
-            public Prop FlareProp;
-            public long FallStartMs;
-            public long LastPhysMs;
-            public long LastFlareMs;
-            public long FlyStartMs;
-            public Vector3 FlyVelocity;
-            public float FlyDirX = 1f;
-            public float FlyDirY;
-            public float PrevAlong;
-            public bool PrevAlongValid;
-            public bool Prepared;
-            public int ReleaseAttempts;
-            public long ReleaseTriggerMs;
-            public long LastReleaseMs;
-            public float RouteStartX;
-            public float RouteStartY;
-            public float RouteStartZ;
-            public bool CrateSettled;
-            public long EvacUntilMs;
-            public float EvacDestX;
-            public float EvacDestY;
-            public Vector3 CrateVelocity;
-            public int SmokeHandle = -1;
-            public string TierTable;
-            public int DropRolls;
-            public int BonusWeapons;
-            public long LastCombatMs;
-            public bool Warned60;
-            public bool WarnedZone;
-            public bool CrateBlipped;
-            public long LastBlipNameMs;
-            public List<Ped> Peds = new List<Ped>();
-            public List<Vehicle> Vehicles = new List<Vehicle>();
-            public List<Blip> ExtraBlips = new List<Blip>();
-            public List<Blip> GuardBlips = new List<Blip>();
-            public Blip Blip;
-            public string SpotName;
-            public WorldPosition Target;
-            public int Phase;
-            public long LastNoiseMs;
-            public long LastRetaskMs;
-            public int WaypointIndex;
-            public bool BlipRevealed;
-            public int RouteIndex;
-        }
-
-        public void Shutdown()
-        {
-            _activeLifecycle.Clear(CleanupActive);
-            try
-            {
-                foreach (var p in _raiderGarrison)
-                {
-                    try { if (p != null && p.Exists()) p.Delete(); } catch { }
-                }
-                _raiderGarrison.Clear();
-                foreach (var c in _raiderCrates)
-                {
-                    try { if (c != null && c.Exists()) c.Delete(); } catch { }
-                }
-                _raiderCrates.Clear();
-                foreach (var b in _raiderBlips)
-                {
-                    try { if (b != null) b.Delete(); } catch { }
-                }
-                _raiderBlips.Clear();
-                try
-                {
-                    var loot = Loot();
-                    if (loot != null)
-                    {
-                        foreach (var table in _raiders.CrateTables)
-                        {
-                            try { loot.RemoveSpot("RaidersBase-" + table); } catch { }
-                        }
-                    }
-                }
-                catch { }
-            }
-            catch { }
-            Logger.Debug("Event system shut down.");
-        }
-    }
-}
