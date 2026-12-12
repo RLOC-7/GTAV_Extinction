@@ -1928,4 +1928,5 @@ namespace Extinction.World
         {
             return new WorldPosition(v.X, v.Y, v.Z);
         }
-
+    }
+}
