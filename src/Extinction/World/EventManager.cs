@@ -17,7 +17,7 @@ namespace Extinction.World
         private readonly GameContext _context;
         private readonly Random _rng = new Random();
         private readonly Dictionary<WorldEventType, long> _lastMs = new Dictionary<WorldEventType, long>();
-        private readonly List<ActiveEvent> _active = new List<ActiveEvent>();
+        private readonly ActiveEventRegistry<ActiveEvent> _active = new ActiveEventRegistry<ActiveEvent>();
         private long _spotSeq;
 
         private WorldPosition? _raiderBase;
