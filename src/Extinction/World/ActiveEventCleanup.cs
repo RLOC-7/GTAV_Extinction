@@ -21,11 +21,11 @@ namespace Extinction.World
             _lootProvider = lootProvider ?? throw new ArgumentNullException(nameof(lootProvider));
         }
 
-            public void Cleanup(ActiveEvent active)
+        public void Cleanup(ActiveEvent active)
+        {
+            try
             {
-                try
-                {
-                    StopDropSmoke(active);
+                _stopDropSmoke(active);
                     if (active.Blip != null)
                     {
                         try { active.Blip.Delete(); } catch { }
@@ -58,7 +58,7 @@ namespace Extinction.World
                     }
                     if (!string.IsNullOrEmpty(active.SpotName))
                     {
-                        try { Loot()?.RemoveSpot(active.SpotName); } catch { }
+                        try { _lootProvider()?.RemoveSpot(active.SpotName); } catch { }
                     }
                     Survivors.SurvivorManager survivors = null;
                     try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
@@ -84,7 +84,6 @@ namespace Extinction.World
                     }
                 }
                 catch { }
-            }
-    
+        }
     }
 }
