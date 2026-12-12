@@ -3144,14 +3144,9 @@ namespace Extinction.World
         private void Cleanup()
         {
             long nowMs = Environment.TickCount;
-            for (int i = _active.Count - 1; i >= 0; i--)
-            {
-                if (EventPolicy.IsExpired(nowMs, _active[i].ExpireMs))
-                {
-                    CleanupActive(_active[i]);
-                    _active.RemoveAt(i);
-                }
-            }
+            _activeLifecycle.RemoveExpired(
+                active => EventPolicy.IsExpired(nowMs, active.ExpireMs),
+                CleanupActive);
         }
 
         private WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
@@ -3320,8 +3315,7 @@ namespace Extinction.World
 
         public void Shutdown()
         {
-            for (int i = _active.Count - 1; i >= 0; i--) CleanupActive(_active[i]);
-            _active.Clear();
+            _activeLifecycle.Clear(CleanupActive);
             try
             {
                 foreach (var p in _raiderGarrison)
