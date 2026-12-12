@@ -16,6 +16,33 @@ namespace Extinction.World
             _items = items ?? throw new ArgumentNullException(nameof(items));
         }
 
+        /// <summary>Removes expired items in reverse order after owner cleanup.</summary>
+        public void RemoveExpired(Func<T, bool> isExpired, Action<T> cleanup)
+        {
+            if (isExpired == null) throw new ArgumentNullException(nameof(isExpired));
+            if (cleanup == null) throw new ArgumentNullException(nameof(cleanup));
+
+            for (int i = _items.Count - 1; i >= 0; i--)
+            {
+                T item = _items[i];
+                if (!isExpired(item)) continue;
+
+                cleanup(item);
+                _items.RemoveAt(i);
+            }
+        }
+
+        /// <summary>Cleans and removes every registered item in reverse order.</summary>
+        public void Clear(Action<T> cleanup)
+        {
+            if (cleanup == null) throw new ArgumentNullException(nameof(cleanup));
+
+            for (int i = _items.Count - 1; i >= 0; i--)
+                cleanup(_items[i]);
+
+            _items.Clear();
+        }
+
         /// <summary>
         /// Processes items in reverse order. An expired item can be retained
         /// by the owner (for example, while an event performs a final phase).
