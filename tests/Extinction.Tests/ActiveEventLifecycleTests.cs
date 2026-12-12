@@ -84,6 +84,39 @@ namespace Extinction.Tests
             Assert.Equal(7, registry[0]);
         }
 
+        [Fact]
+        public void RemoveExpiredCleansAndRemovesOnlyExpiredItemsInReverseOrder()
+        {
+            var registry = new ActiveEventRegistry<int>();
+            registry.Add(1);
+            registry.Add(2);
+            registry.Add(3);
+            var cleaned = new List<int>();
+
+            CreateLifecycle(registry).RemoveExpired(
+                item => item != 2,
+                item => cleaned.Add(item));
+
+            Assert.Equal(new[] { 3, 1 }, cleaned);
+            Assert.Equal(1, registry.Count);
+            Assert.Equal(2, registry[0]);
+        }
+
+        [Fact]
+        public void ClearCleansEveryItemInReverseOrder()
+        {
+            var registry = new ActiveEventRegistry<int>();
+            registry.Add(1);
+            registry.Add(2);
+            registry.Add(3);
+            var cleaned = new List<int>();
+
+            CreateLifecycle(registry).Clear(item => cleaned.Add(item));
+
+            Assert.Equal(new[] { 3, 2, 1 }, cleaned);
+            Assert.Empty(registry);
+        }
+
         private static ActiveEventLifecycle<T> CreateLifecycle<T>(ActiveEventRegistry<T> registry)
         {
             return new ActiveEventLifecycle<T>(registry);
