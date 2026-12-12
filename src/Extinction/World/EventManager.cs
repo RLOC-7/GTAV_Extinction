@@ -18,6 +18,7 @@ namespace Extinction.World
         private readonly Random _rng = new Random();
         private readonly Dictionary<WorldEventType, long> _lastMs = new Dictionary<WorldEventType, long>();
         private readonly ActiveEventRegistry<ActiveEvent> _active = new ActiveEventRegistry<ActiveEvent>();
+        private readonly ActiveEventLifecycle<ActiveEvent> _activeLifecycle = new ActiveEventLifecycle<ActiveEvent>(_active);
         private long _spotSeq;
 
         private WorldPosition? _raiderBase;
@@ -2904,62 +2905,61 @@ namespace Extinction.World
 
         private void UpdateActives(Ped player, WorldPosition playerPos, long nowMs)
         {
-            for (int i = _active.Count - 1; i >= 0; i--)
-            {
-                var active = _active[i];
-                if (EventPolicy.IsExpired(nowMs, active.ExpireMs))
+            _activeLifecycle.Process(
+                active => EventPolicy.IsExpired(nowMs, active.ExpireMs),
+                active =>
                 {
                     // Landed (unlooted) drops evacuate in stages instead of
                     // vanishing; evacuating escorts own their lifetime until
-                    // ShouldFinishEvac; everything else cleans up immediately.
+                    // ShouldFinishEvac.
                     if (active.Type == WorldEventType.SupplyDrop && active.Phase == 2
                         && StartEvacuation(active, playerPos, nowMs))
                     {
-                        continue;
+                        return true;
                     }
-                    if (active.Type == WorldEventType.SupplyDrop && active.Phase == 4)
-                    {
-                        continue;
-                    }
+
+                    return active.Type == WorldEventType.SupplyDrop && active.Phase == 4;
+                },
+                active =>
+                {
                     if (active.Type == WorldEventType.SupplyDrop)
                         Logger.Info("Event: supply drop ended (phase {0}).", active.Phase);
                     CleanupActive(active);
-                    _active.RemoveAt(i);
-                    continue;
-                }
-                try
-                {
-                    if (active.Type == WorldEventType.Helicopter)
-                    {
-                        if (UpdateHelicopter(active, player, playerPos, nowMs)) _active.RemoveAt(i);
-                    }
-                    else if (active.Type == WorldEventType.Looters)
-                    {
-                        UpdateLooters(active, player, nowMs);
-                    }
-                    else if (active.Type == WorldEventType.Rescue)
-                    {
-                        UpdateRescue(active, player, playerPos, nowMs);
-                    }
-                    else if (active.Type == WorldEventType.SupplyDrop)
-                    {
-                        if (UpdateSupplyDrop(active, player, nowMs)) _active.RemoveAt(i);
-                    }
-                    else if (active.Type == WorldEventType.Raiders)
-                    {
-                        if (UpdateRaiders(active, player, nowMs)) _active.RemoveAt(i);
-                    }
-                    else if (active.Type == WorldEventType.Hunters)
-                    {
-                        if (UpdateHunters(active, player, playerPos, nowMs)) _active.RemoveAt(i);
-                    }
-                    else if (active.Type == WorldEventType.Convoy)
-                    {
-                        if (UpdateConvoy(active, player, playerPos, nowMs)) _active.RemoveAt(i);
-                    }
-                }
-                catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
+                },
+                active => UpdateActive(active, player, playerPos, nowMs),
+                ex => Logger.Debug("Event update failed: {0}", ex.Message));
+        }
+
+        private bool UpdateActive(ActiveEvent active, Ped player, WorldPosition playerPos, long nowMs)
+        {
+            if (active.Type == WorldEventType.Helicopter)
+                return UpdateHelicopter(active, player, playerPos, nowMs);
+
+            if (active.Type == WorldEventType.Looters)
+            {
+                UpdateLooters(active, player, nowMs);
+                return false;
             }
+
+            if (active.Type == WorldEventType.Rescue)
+            {
+                UpdateRescue(active, player, playerPos, nowMs);
+                return false;
+            }
+
+            if (active.Type == WorldEventType.SupplyDrop)
+                return UpdateSupplyDrop(active, player, nowMs);
+
+            if (active.Type == WorldEventType.Raiders)
+                return UpdateRaiders(active, player, nowMs);
+
+            if (active.Type == WorldEventType.Hunters)
+                return UpdateHunters(active, player, playerPos, nowMs);
+
+            if (active.Type == WorldEventType.Convoy)
+                return UpdateConvoy(active, player, playerPos, nowMs);
+
+            return false;
         }
 
         private void UpdateLooters(ActiveEvent active, Ped player, long nowMs)
