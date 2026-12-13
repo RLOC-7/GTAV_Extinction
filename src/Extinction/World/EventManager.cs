@@ -61,6 +61,68 @@ namespace Extinction.World
 
         private Logger Logger => _context.Logger;
 
+        /// <summary>
+        /// Releases active world events and persistent raider-base entities.
+        /// Called once when the game system is shutting down.
+        /// </summary>
+        public void Shutdown()
+        {
+            _enabled = false;
+
+            // Active-event cleanup owns the entities and auxiliary resources
+            // associated with each registered event.
+            try
+            {
+                _activeLifecycle.Clear(CleanupActive);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning("Failed to clean up active events during shutdown: {0}", ex.Message);
+            }
+
+            // Raider-base entities are managed separately from ActiveEvent.
+            foreach (var ped in _raiderGarrison)
+            {
+                try
+                {
+                    if (ped != null && ped.Exists()) ped.Delete();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Failed to remove raider garrison ped during shutdown: {0}", ex.Message);
+                }
+            }
+            _raiderGarrison.Clear();
+
+            foreach (var crate in _raiderCrates)
+            {
+                try
+                {
+                    if (crate != null && crate.Exists()) crate.Delete();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Failed to remove raider base crate during shutdown: {0}", ex.Message);
+                }
+            }
+            _raiderCrates.Clear();
+
+            foreach (var blip in _raiderBlips)
+            {
+                try
+                {
+                    if (blip != null) blip.Delete();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Failed to remove raider base blip during shutdown: {0}", ex.Message);
+                }
+            }
+            _raiderBlips.Clear();
+
+            _raiderBase = null;
+        }
+
         public void Initialize()
         {
             var cfg = _context.Configuration;
