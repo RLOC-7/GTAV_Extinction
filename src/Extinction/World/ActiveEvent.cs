@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Extinction.Core;
 using GTA;
 using GTA.Math;
 
