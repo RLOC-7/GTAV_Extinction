@@ -1,4 +1,5 @@
 using System;
+using Extinction.Core;
 using GTA;
 using GTA.Math;
 using GTA.Native;
