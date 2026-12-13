@@ -61,10 +61,10 @@ namespace Extinction.World
 
                 var start = new WorldPosition(
                     target.X - dx * config.FlybyDistance,
-                    target.Y - dy * _config.FlybyDistance,
-                    target.Z + _config.FlybyAltitude);
+                    target.Y - dy * config.FlybyDistance,
+                    target.Z + config.FlybyAltitude);
 
-                var plane = _spawnVehicle(_config.PlaneModel, start, 0f);
+                var plane = _spawnVehicle(config.PlaneModel, start, 0f);
                 if (plane == null) return false;
 
                 var pilot = _spawnPed(PilotModel, start, 0f);
@@ -77,7 +77,7 @@ namespace Extinction.World
                 try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, plane, true, true); } catch { }
                 try { pilot.SetIntoVehicle(plane, VehicleSeat.Driver); } catch { }
 
-                var fly = new Vector3(dx * _config.FlybySpeed, dy * _config.FlybySpeed, 0f);
+                var fly = new Vector3(dx * config.FlybySpeed, dy * config.FlybySpeed, 0f);
                 try { plane.Velocity = fly; } catch { }
                 try { plane.Heading = (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI); } catch { }
 
@@ -89,7 +89,7 @@ namespace Extinction.World
                 active.RouteStartX = start.X;
                 active.RouteStartY = start.Y;
                 active.RouteStartZ = start.Z;
-                active.PrevAlong = -_config.FlybyDistance;
+                active.PrevAlong = -config.FlybyDistance;
                 active.PrevAlongValid = true;
                 active.Prepared = false;
                 return true;
