@@ -4,7 +4,7 @@ SHVDN3 (net48) zombie-survival mod for GTA V Single-Player. Thin GTA-bound shell
 
 ## Build / test
 
-- SDK pinned in `global.json` (9.0.308, `latestPatch` roll-forward). SDK 10 breaks the SourceLink build — do not bump.
+- SDK pinned in `global.json` (10.0.400, `latestFeature` roll-forward). Verified on 10.0.400: clean build, 0 warnings (SDK 9.0.308 no longer required).
 - `TargetFramework net48`, `LangVersion 9.0` in both csproj files.
 - Build: `msbuild Extinction.sln /p:Configuration=Debug` (or `dotnet build`; VS2022 MSBuild also works).
 - Test (runs without GTA V): `dotnet test tests/Extinction.Tests`
