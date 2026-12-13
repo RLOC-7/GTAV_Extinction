@@ -1,11 +1,22 @@
 # GTA V: Extinction
 
+GTA V: Extinction
+
+<p align="center">
+<a href="https://gtavextinction.vercel.app/">
+<img src="https://img.shields.io/badge/🌐_OFFICIAL_WEBSITE-Visit%20GTA%20V%20Extinction-5865F2?style=for-the-badge" alt="Official Website">
+</a>
+</p>
+
+A survival-focused zombie apocalypse for GTA V Story Mode — hordes that hear gunshots, bites that infect, scarce water, hand-built barricades, survivors you can recruit, and a world that keeps sending events at you. Written from scratch in C# on top of ScriptHookVDotNet 3.
+
 **A survival-focused zombie apocalypse for GTA V Story Mode** — hordes that hear
 gunshots, bites that infect, scarce water, hand-built barricades, survivors you can
 recruit, and a world that keeps sending events at you. Written from scratch in C#
 on top of ScriptHookVDotNet 3.
 
 [![Platform](https://img.shields.io/badge/platform-GTA%20V%20%C2%B7%20Story%20Mode-2f3640?style=flat-square)](#requirements)
+[![build](https://github.com/RLOC-7/GTAV_Extinction/actions/workflows/build.yml/badge.svg)](https://github.com/RLOC-7/GTAV_Extinction/actions/workflows/build.yml)
 [![ScriptHookVDotNet](https://img.shields.io/badge/ScriptHookVDotNet-v3-4b7bec?style=flat-square)](https://github.com/scripthookvdotnet/scripthookvdotnet)
 [![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.8-512bd4?style=flat-square)](#requirements)
 [![Version](https://img.shields.io/badge/version-0.12.5-brightgreen?style=flat-square)](CHANGELOG.md)
@@ -13,6 +24,8 @@ on top of ScriptHookVDotNet 3.
 
 > **Status:** in development (`v0.12.5`). Single-player only — GTA Online is not
 > supported, and Script Hook V does not run there anyway.
+
+**English** · [Português](README.pt-BR.md)
 
 ## Contents
 
