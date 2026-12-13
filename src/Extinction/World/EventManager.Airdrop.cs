@@ -202,7 +202,7 @@ namespace Extinction.World
                     if (_aircraftSpawner == null)
                     {
                         _aircraftSpawner = new AirdropAircraftSpawner(
-                            _dropConfig,
+                            () => _dropConfig,
                             _rng,
                             SpawnVehicle,
                             SpawnPed,
