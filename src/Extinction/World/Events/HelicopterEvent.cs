@@ -13,7 +13,7 @@ namespace Extinction.World.Events
     /// — owns its flights across ticks. Logic moved verbatim from the
     /// scheduler; game access flows through <see cref="IHelicopterWorld"/>.
     /// </summary>
-    public sealed class HelicopterEvent : IWorldEvent
+    public sealed class HelicopterEvent : ITickableWorldEvent
     {
         private sealed class Flight
         {

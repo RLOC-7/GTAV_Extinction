@@ -26,6 +26,7 @@ namespace Extinction.World
         private HelicopterEvent _heliEvent;
         private SupplyDropEvent _dropEvent;
         private RaidersEvent _raidersEvent;
+        private readonly List<ITickableWorldEvent> _tickable = new List<ITickableWorldEvent>();
         private long _spotSeq;
 
         internal long _raiderRestockMs = 1800000;
@@ -85,6 +86,16 @@ namespace Extinction.World
             _heliEvent = new HelicopterEvent(_context, _heliConfig, new HelicopterWorldAdapter(this));
             _raidersEvent = new RaidersEvent(_context, _raiders, _rng, new RaidersWorldAdapter(this));
             _raidersEvent.StartBase();
+
+            // Registration order: Update runs forward, Shutdown reverse.
+            _tickable.Clear();
+            _tickable.Add(_lootersEvent);
+            _tickable.Add(_rescueEvent);
+            _tickable.Add(_huntersEvent);
+            _tickable.Add(_convoyEvent);
+            _tickable.Add(_dropEvent);
+            _tickable.Add(_heliEvent);
+            _tickable.Add(_raidersEvent);
         }
 
         /// <summary>
@@ -211,37 +222,11 @@ namespace Extinction.World
             {
                 string prefix = type.ToString();
                 int active = 0;
-                if (type == WorldEventType.Looters && _lootersEvent != null)
+                for (int i = 0; i < _tickable.Count; i++)
                 {
-                    active = _lootersEvent.ActiveCount;
-                }
-                else if (type == WorldEventType.Rescue && _rescueEvent != null)
-                {
-                    active = _rescueEvent.ActiveCount;
-                }
-                else if (type == WorldEventType.Hunters && _huntersEvent != null)
-                {
-                    active = _huntersEvent.ActiveCount;
-                }
-                else if (type == WorldEventType.Convoy && _convoyEvent != null)
-                {
-                    active = _convoyEvent.ActiveCount;
-                }
-                else if (type == WorldEventType.Helicopter && _heliEvent != null)
-                {
-                    active = _heliEvent.ActiveCount;
-                }
-                else if (type == WorldEventType.SupplyDrop && _dropEvent != null)
-                {
-                    active = _dropEvent.ActiveCount;
-                }
-                else if (type == WorldEventType.Raiders && _raidersEvent != null)
-                {
-                    active = _raidersEvent.ActiveCount;
-                }
-                else
-                {
-                    active = 0;
+                    if (_tickable[i].Type != type) continue;
+                    active = _tickable[i].ActiveCount;
+                    break;
                 }
                 _lastMs.TryGetValue(type, out var last);
                 long cooldown = cfg.GetInt("Events", prefix + "CooldownMs", 1200000);
@@ -428,20 +413,11 @@ namespace Extinction.World
         {
             // Each event owns its live set; a throwing event must not block
             // the rest (mirrors the old per-active isolation).
-            try { _heliEvent?.Update(player, playerPos, nowMs); }
-            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
-            try { _lootersEvent?.Update(player, playerPos, nowMs); }
-            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
-            try { _rescueEvent?.Update(player, playerPos, nowMs); }
-            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
-            try { _dropEvent?.Update(player, playerPos, nowMs); }
-            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
-            try { _raidersEvent?.Update(player, playerPos, nowMs); }
-            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
-            try { _huntersEvent?.Update(player, playerPos, nowMs); }
-            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
-            try { _convoyEvent?.Update(player, playerPos, nowMs); }
-            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
+            foreach (var evt in _tickable)
+            {
+                try { evt.Update(player, playerPos, nowMs); }
+                catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
+            }
         }
 
         /// <summary>Streaming budget for event models (heavy scenes stall loads).</summary>
@@ -599,18 +575,12 @@ namespace Extinction.World
 
         public void Shutdown()
         {
-            try { _lootersEvent?.Reset(); } catch { }
-            try { _rescueEvent?.Reset(); } catch { }
-            try { _huntersEvent?.Reset(); } catch { }
-            try { _convoyEvent?.Reset(); } catch { }
-            try { _heliEvent?.Reset(); } catch { }
-            try { _dropEvent?.Reset(); } catch { }
-            try { _raidersEvent?.Reset(); } catch { }
-            try { _raidersEvent?.StopBase(); } catch { }
-            try
+            // Reverse registration order, matching the system container.
+            for (int i = _tickable.Count - 1; i >= 0; i--)
             {
+                try { _tickable[i].Reset(); } catch { }
             }
-            catch { }
+            try { _raidersEvent?.StopBase(); } catch { }
             Logger.Debug("Event system shut down.");
         }
     }

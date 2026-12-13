@@ -13,7 +13,7 @@ namespace Extinction.World.Events
     /// Logic moved verbatim from the scheduler; game access flows through
     /// <see cref="IConvoyWorld"/>.
     /// </summary>
-    public sealed class ConvoyEvent : IWorldEvent
+    public sealed class ConvoyEvent : ITickableWorldEvent
     {
         private static readonly VehicleSeat[] CrewSeats = new VehicleSeat[]
         {

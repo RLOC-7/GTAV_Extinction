@@ -14,7 +14,7 @@ namespace Extinction.World.Events
     /// One drop at a time. Logic moved verbatim from the scheduler; game
     /// access flows through <see cref="ISupplyDropWorld"/>.
     /// </summary>
-    public sealed class SupplyDropEvent : IWorldEvent
+    public sealed class SupplyDropEvent : ITickableWorldEvent
     {
         private static readonly VehicleSeat[] EvacSeats = new VehicleSeat[]
         {

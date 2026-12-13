@@ -12,7 +12,7 @@ namespace Extinction.World.Events
     /// phase + expiry) across ticks. Logic moved verbatim from the scheduler;
     /// game access flows through <see cref="IHuntersWorld"/>.
     /// </summary>
-    public sealed class HuntersEvent : IWorldEvent
+    public sealed class HuntersEvent : ITickableWorldEvent
     {
         private static readonly VehicleSeat[] CrewSeats = new VehicleSeat[]
         {

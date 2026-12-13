@@ -14,7 +14,7 @@ namespace Extinction.World.Events
     /// lifecycle (StartBase/TickBase/StopBase). Logic moved verbatim from
     /// the scheduler; game access flows through <see cref="IRaidersWorld"/>.
     /// </summary>
-    public sealed class RaidersEvent : IWorldEvent
+    public sealed class RaidersEvent : ITickableWorldEvent
     {
         private static readonly VehicleSeat[] CrewSeats = new VehicleSeat[]
         {

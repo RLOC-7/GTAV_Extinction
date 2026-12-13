@@ -12,7 +12,7 @@ namespace Extinction.World.Events
     /// from the scheduler; game access flows through
     /// <see cref="ILootersWorld"/>.
     /// </summary>
-    public sealed class LootersEvent : IWorldEvent
+    public sealed class LootersEvent : ITickableWorldEvent
     {
         private const long RetaskMs = 5000;
 

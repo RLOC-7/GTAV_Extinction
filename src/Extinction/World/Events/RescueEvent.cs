@@ -12,7 +12,7 @@ namespace Extinction.World.Events
     /// blip + threat cache + expiry) across ticks. Logic moved verbatim from
     /// the scheduler; game access flows through <see cref="IRescueWorld"/>.
     /// </summary>
-    public sealed class RescueEvent : IWorldEvent
+    public sealed class RescueEvent : ITickableWorldEvent
     {
         private const long ThreatScanMs = 3000;
 
