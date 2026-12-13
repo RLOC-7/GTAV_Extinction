@@ -18,7 +18,7 @@ namespace Extinction.World
         private readonly Random _rng = new Random();
         private readonly Dictionary<WorldEventType, long> _lastMs = new Dictionary<WorldEventType, long>();
         private readonly ActiveEventRegistry<ActiveEvent> _active = new ActiveEventRegistry<ActiveEvent>();
-        private readonly ActiveEventLifecycle<ActiveEvent> _activeLifecycle = new ActiveEventLifecycle<ActiveEvent>(_active);
+        private readonly ActiveEventLifecycle<ActiveEvent> _activeLifecycle;
         private readonly ActiveEventCleanup _activeEventCleanup;
         private long _spotSeq;
 
@@ -54,6 +54,7 @@ namespace Extinction.World
         public EventManager(GameContext context)
         {
             _context = context;
+            _activeLifecycle = new ActiveEventLifecycle<ActiveEvent>(_active);
             _activeEventCleanup = new ActiveEventCleanup(context, StopDropSmoke, Loot);
         }
 
