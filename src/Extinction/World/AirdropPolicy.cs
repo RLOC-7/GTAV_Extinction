@@ -111,6 +111,53 @@ namespace Extinction.World
             return evacUntilMs > 0 && nowMs >= evacUntilMs;
         }
 
+        /// <summary>Horizontal distance between two points.</summary>
+        public static float Distance2D(float x1, float y1, float x2, float y2)
+        {
+            float dx = x2 - x1;
+            float dy = y2 - y1;
+            return (float)System.Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        /// <summary>Three-dimensional distance between two points.</summary>
+        public static float Distance3D(float x1, float y1, float z1, float x2, float y2, float z2)
+        {
+            float dx = x2 - x1;
+            float dy = y2 - y1;
+            float dz = z2 - z1;
+            return (float)System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        /// <summary>
+        /// True when both points fall inside <paramref name="radius"/>
+        /// (squared comparison, so callers on the tick path avoid a sqrt).
+        /// </summary>
+        public static bool Within2D(float x1, float y1, float x2, float y2, float radius)
+        {
+            float dx = x2 - x1;
+            float dy = y2 - y1;
+            return dx * dx + dy * dy <= radius * radius;
+        }
+
+        /// <summary>
+        /// True when the flyby plane is more than <paramref name="limitM"/>
+        /// past the target along its own heading (end-of-route cleanup).
+        /// </summary>
+        public static bool PassedRouteLimit(float posX, float posY, float targetX, float targetY,
+            float dirX, float dirY, float limitM)
+        {
+            float len = (float)System.Math.Sqrt(dirX * dirX + dirY * dirY);
+            if (len <= 0.01f) return false;
+            float projection = (posX - targetX) * dirX + (posY - targetY) * dirY;
+            return projection / len > limitM;
+        }
+
+        /// <summary>Player distance at which terrain probes can be trusted (collision streamed).</summary>
+        public const float CollisionReadyRadiusM = 350f;
+
+        /// <summary>Player distance at which a landed crate is re-probed and snapped to ground.</summary>
+        public const float SettleApproachRadiusM = 200f;
+
         /// <summary>
         /// Distance traveled along a straight route. The flyby is guided
         /// kinematically (pos = start + dir * travel) because physics is

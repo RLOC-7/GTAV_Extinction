@@ -198,5 +198,43 @@ namespace Extinction.Tests
         {
             Assert.Equal(expected, AirdropPolicy.ReleaseAltUnsafe(planeZ, terrainZ, valid, margin));
         }
+
+        [Theory]
+        [InlineData(0f, 0f, 3f, 4f, 5f)]
+        [InlineData(10f, 10f, 10f, 10f, 0f)]
+        [InlineData(-3f, -4f, 0f, 0f, 5f)]
+        public void Distance2DIsEuclidean(float x1, float y1, float x2, float y2, float expected)
+        {
+            Assert.Equal(expected, AirdropPolicy.Distance2D(x1, y1, x2, y2), 3);
+        }
+
+        [Fact]
+        public void Distance3DIncludesHeight()
+        {
+            Assert.Equal(13f, AirdropPolicy.Distance3D(0f, 0f, 0f, 3f, 4f, 12f), 3);
+        }
+
+        [Theory]
+        [InlineData(200f, 0f, 350f, true)]    // inside
+        [InlineData(350f, 0f, 350f, true)]    // exactly on the radius
+        [InlineData(350.1f, 0f, 350f, false)] // just outside
+        [InlineData(0f, 0f, 0f, true)]        // zero radius: same spot only
+        [InlineData(1f, 0f, 0f, false)]       // zero radius, 1m away
+        public void Within2DIsInclusive(float px, float py, float radius, bool expected)
+        {
+            Assert.Equal(expected, AirdropPolicy.Within2D(0f, 0f, px, py, radius));
+        }
+
+        [Theory]
+        [InlineData(900f, 0f, 1f, 0f, 500f, true)]    // 900m past target, limit 500
+        [InlineData(400f, 0f, 1f, 0f, 500f, false)]   // still inside the limit
+        [InlineData(-900f, 0f, 1f, 0f, 500f, false)]  // behind the target
+        [InlineData(0f, 900f, 0f, 1f, 500f, true)]    // any heading direction
+        [InlineData(900f, 0f, 0f, 0f, 500f, false)]   // no heading: never past
+        public void PassedRouteLimitUsesHeading(
+            float posX, float posY, float dirX, float dirY, float limitM, bool expected)
+        {
+            Assert.Equal(expected, AirdropPolicy.PassedRouteLimit(posX, posY, 0f, 0f, dirX, dirY, limitM));
+        }
     }
 }

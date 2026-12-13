@@ -28,6 +28,7 @@ namespace Extinction.World.Events
         private readonly SupplyDropConfig _config;
         private readonly Random _rng;
         private readonly ISupplyDropWorld _world;
+        private readonly AirdropBlips _blips;
         private AirdropDropState _drop;
         private int _abortStreak;
 
@@ -37,6 +38,7 @@ namespace Extinction.World.Events
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _rng = rng ?? throw new ArgumentNullException(nameof(rng));
             _world = world ?? throw new ArgumentNullException(nameof(world));
+            _blips = new AirdropBlips(context, world);
         }
 
         public WorldEventType Type => WorldEventType.SupplyDrop;
@@ -165,7 +167,7 @@ namespace Extinction.World.Events
             // Guards tight to crate (SP: Around(10f)), not 45f away.
             // Single Jeep lives in the guard spawn (DropJeepModel).
             SpawnDropGuards(drop);
-            BlipDropGuards(drop);
+            _blips.AttachGuards(drop);
             MaybeSpawnDropHostiles(drop, nowMs);
             _drop = drop;
             _world.EmitNoise(NoiseType.Vehicle, ground, 200f);
@@ -300,9 +302,7 @@ namespace Extinction.World.Events
                 if (planeUsable)
                 {
                     var pp = _world.PlanePos(plane);
-                    float pdx = pp.X - drop.Target.X;
-                    float pdy = pp.Y - drop.Target.Y;
-                    float pdist = (float)Math.Sqrt(pdx * pdx + pdy * pdy);
+                    float pdist = AirdropPolicy.Distance2D(pp.X, pp.Y, drop.Target.X, drop.Target.Y);
                     if (AirdropPolicy.ClampReleaseOrigin(pdist, _config.ReleaseClampM))
                     {
                         _context.Logger.Warning("Event: plane {0:F0}m off target; releasing over announced point.", pdist);
@@ -485,9 +485,7 @@ namespace Extinction.World.Events
                 {
                     var cp = _world.PropPos(drop.Crate);
                     var pp = _world.PlayerPos(player);
-                    float sdx = pp.X - cp.X;
-                    float sdy = pp.Y - cp.Y;
-                    if (sdx * sdx + sdy * sdy <= 200f * 200f)
+                    if (AirdropPolicy.Within2D(pp.X, pp.Y, cp.X, cp.Y, AirdropPolicy.SettleApproachRadiusM))
                     {
                         var reprobe = _world.GroundClamp(cp.X, cp.Y, drop.Target.Z);
                         float wantZ = reprobe.Z + 0.05f;
@@ -529,29 +527,24 @@ namespace Extinction.World.Events
                 {
                     var cp = _world.PropPos(drop.Crate);
                     var pp = _world.PlayerPos(player);
-                    float cdx = pp.X - cp.X;
-                    float cdy = pp.Y - cp.Y;
-                    float cdz = pp.Z - cp.Z;
-                    float cdist = (float)Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz);
+                    float cdist = AirdropPolicy.Distance3D(pp.X, pp.Y, pp.Z, cp.X, cp.Y, cp.Z);
                     if (AirdropPolicy.BlipVisible(cdist, _config.CrateBlipRadius))
                     {
                         _context.Logger.Info("Event: player within {0:F0}m, attaching crate blip.", cdist);
-                        SwapToCrateBlip(drop);
+                        _blips.SwapToCrate(drop);
                     }
                 }
                 catch (Exception ex) { _context.Logger.Debug("Drop blip gate failed: {0}", ex.Message); }
             }
-            UpdateDropBlips(drop, player, nowMs);
-            PruneGuardBlips(drop);
+            _blips.RefreshName(drop, player, nowMs);
+            _blips.PruneGuards(drop);
             if (!drop.WarnedZone)
             {
                 try
                 {
                     float zoneR = _config.ZoneRadius > 0f ? _config.ZoneRadius : _config.HostileRadius;
                     var pp = _world.PlayerPos(player);
-                    float dx = pp.X - drop.Target.X;
-                    float dy = pp.Y - drop.Target.Y;
-                    if (dx * dx + dy * dy <= zoneR * zoneR)
+                    if (AirdropPolicy.Within2D(pp.X, pp.Y, drop.Target.X, drop.Target.Y, zoneR))
                     {
                         drop.WarnedZone = true;
                         _world.Notify(_config.NotifyHostileZone);
@@ -636,9 +629,7 @@ namespace Extinction.World.Events
             try
             {
                 var pp = _world.PlanePos(plane);
-                float dx = pp.X - drop.Target.X;
-                float dy = pp.Y - drop.Target.Y;
-                dist2D = (float)Math.Sqrt(dx * dx + dy * dy);
+                dist2D = AirdropPolicy.Distance2D(pp.X, pp.Y, drop.Target.X, drop.Target.Y);
                 currAlong = AirdropPolicy.AlongTrack(drop.Target.X, drop.Target.Y, pp.X, pp.Y, drop.FlyDirX, drop.FlyDirY);
                 alongValid = true;
             }
@@ -695,12 +686,9 @@ namespace Extinction.World.Events
                     try
                     {
                         var pp = _world.PlanePos(plane);
-                        float dx = pp.X - drop.Target.X;
-                        float dy = pp.Y - drop.Target.Y;
-                        float fx = drop.FlyVelocity.X;
-                        float fy = drop.FlyVelocity.Y;
-                        float len = (float)Math.Sqrt(fx * fx + fy * fy);
-                        if (len > 0.01f && (dx * fx + dy * fy) / len > _config.FlybyDistance) pastEdge = true;
+                        pastEdge = AirdropPolicy.PassedRouteLimit(
+                            pp.X, pp.Y, drop.Target.X, drop.Target.Y,
+                            drop.FlyVelocity.X, drop.FlyVelocity.Y, _config.FlybyDistance);
                     }
                     catch { }
                     if (!pastEdge) return;
@@ -730,9 +718,7 @@ namespace Extinction.World.Events
                 {
                     var pp = _world.PlayerPos(player);
                     var cp = _world.PropPos(drop.Crate);
-                    float pdx = pp.X - cp.X;
-                    float pdy = pp.Y - cp.Y;
-                    collisionLoaded = pdx * pdx + pdy * pdy <= 350f * 350f;
+                    collisionLoaded = AirdropPolicy.Within2D(pp.X, pp.Y, cp.X, cp.Y, AirdropPolicy.CollisionReadyRadiusM);
                 }
             }
             catch { }
@@ -834,9 +820,9 @@ namespace Extinction.World.Events
             _world.ThrowFlare(player, drop.Target);
             drop.LastFlareMs = nowMs;
             SpawnDropGuards(drop);
-            BlipDropGuards(drop);
+            _blips.AttachGuards(drop);
             MaybeSpawnDropHostiles(drop, nowMs);
-            UpdateDropBlips(drop, player, nowMs);
+            _blips.RefreshName(drop, player, nowMs);
             try
             {
                 if (!string.IsNullOrEmpty(drop.SpotName))
@@ -874,64 +860,6 @@ namespace Extinction.World.Events
         private Vector3 CratePos(AirdropDropState drop) => _world.PropPos(drop.Crate);
 
         private static WorldPosition ToWorld(Vector3 v) => new WorldPosition(v.X, v.Y, v.Z);
-
-        private void BlipDropGuards(AirdropDropState drop)
-        {
-            foreach (var ped in drop.Peds)
-            {
-                try
-                {
-                    if (!_world.ExistsPed(ped)) continue;
-                    var blip = _world.AttachGuardBlip(ped);
-                    if (blip != null) drop.GuardBlips.Add(blip);
-                }
-                catch (Exception ex) { _context.Logger.Debug("Drop guard blip failed: {0}", ex.Message); }
-            }
-        }
-
-        /// <summary>
-        /// Swaps the route blip for an entity blip that follows the crate
-        /// from release to landing. IsShortRange off so it stays visible
-        /// until the event ends or expires. On failure the coord blip is
-        /// kept as fallback (never delete before the new one exists).
-        /// </summary>
-        private void SwapToCrateBlip(AirdropDropState drop)
-        {
-            try
-            {
-                if (drop.CrateBlipped) return;
-                if (drop.Crate == null || !_world.ExistsProp(drop.Crate)) return;
-                Blip blip = _world.AttachCrateBlip(drop.Crate);
-                if (blip == null) return;
-                drop.ExtraBlips.Add(blip);
-                if (drop.Blip != null)
-                {
-                    _world.DeleteBlip(drop.Blip);
-                    drop.Blip = null;
-                }
-                drop.CrateBlipped = true;
-                _context.Logger.Info("Event: supply drop crate blipped.");
-            }
-            catch (Exception ex) { _context.Logger.Debug("Drop blip swap failed: {0}", ex.Message); }
-        }
-
-        private void UpdateDropBlips(AirdropDropState drop, Ped player, long nowMs)
-        {
-            try
-            {
-                if (drop.Crate == null || !_world.ExistsProp(drop.Crate) || !_world.IsAlivePed(player)) return;
-                if (GameClock.ElapsedMs(nowMs, drop.LastBlipNameMs) > 15000)
-                {
-                    drop.LastBlipNameMs = nowMs;
-                    string name = "Supply Drop " + SupplyDropPolicy.FormatTimer(drop.ExpireMs - nowMs);
-                    foreach (var blip in drop.ExtraBlips)
-                    {
-                        _world.RenameBlip(blip, name);
-                    }
-                }
-            }
-            catch (Exception ex) { _context.Logger.Debug("Drop blip update failed: {0}", ex.Message); }
-        }
 
         /// <summary>
         /// Staged expiry: the signal dies immediately (smoke, blips, crate
@@ -1043,9 +971,7 @@ namespace Extinction.World.Events
                     return true;
                 }
                 var jp = _world.VehiclePos(jeep);
-                float jdx = jp.X - drop.Target.X;
-                float jdy = jp.Y - drop.Target.Y;
-                float jdist = (float)Math.Sqrt(jdx * jdx + jdy * jdy);
+                float jdist = AirdropPolicy.Distance2D(jp.X, jp.Y, drop.Target.X, drop.Target.Y);
                 if (AirdropPolicy.ShouldFinishEvac(jdist, nowMs, drop.EvacUntilMs, _config.EvacFinishM))
                 {
                     _context.Logger.Info("Event: escort evacuated ({0:F0}m out); cleaning up.", jdist);
@@ -1082,32 +1008,6 @@ namespace Extinction.World.Events
                 return false;
             }
             catch (Exception ex) { _context.Logger.Debug("Drop evac update failed: {0}", ex.Message); return false; }
-        }
-
-        private void PruneGuardBlips(AirdropDropState drop)
-        {
-            try
-            {
-                for (int i = drop.GuardBlips.Count - 1; i >= 0; i--)
-                {
-                    bool alive = i < drop.Peds.Count;
-                    try
-                    {
-                        var ped = alive ? drop.Peds[i] : null;
-                        alive = _world.IsAlivePed(ped);
-                    }
-                    catch { alive = false; }
-                    if (alive) continue;
-                    try
-                    {
-                        var blip = drop.GuardBlips[i];
-                        if (blip != null) _world.DeleteBlip(blip);
-                    }
-                    catch { }
-                    drop.GuardBlips.RemoveAt(i);
-                }
-            }
-            catch { }
         }
 
         private void ReleaseDrop(AirdropDropState drop)
