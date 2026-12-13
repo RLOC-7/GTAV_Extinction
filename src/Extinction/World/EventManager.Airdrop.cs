@@ -193,52 +193,28 @@ namespace Extinction.World
             /// [Airdrop.*] heading the route is deterministic (0=N, 90=E);
             /// otherwise a random approach is used (legacy behavior).
             /// </summary>
+            private AirdropAircraftSpawner _aircraftSpawner;
+
+            private AirdropAircraftSpawner AircraftSpawner
+            {
+                get
+                {
+                    if (_aircraftSpawner == null)
+                    {
+                        _aircraftSpawner = new AirdropAircraftSpawner(
+                            _dropConfig,
+                            _rng,
+                            SpawnVehicle,
+                            SpawnPed,
+                            message => Logger.Debug("Drop flyby failed: {0}", message));
+                    }
+                    return _aircraftSpawner;
+                }
+            }
+
             private bool SpawnFlyby(ActiveEvent active, WorldPosition target, float? aircraftHeading)
             {
-                try
-                {
-                    float dx;
-                    float dy;
-                    if (aircraftHeading.HasValue)
-                    {
-                        double rad = aircraftHeading.Value * Math.PI / 180.0;
-                        dx = (float)Math.Sin(rad);
-                        dy = (float)Math.Cos(rad);
-                        if (dx * dx + dy * dy < 0.01f) { dx = 1f; dy = 0f; }
-                    }
-                    else
-                    {
-                        double angle = _rng.NextDouble() * Math.PI * 2.0;
-                        dx = (float)Math.Cos(angle);
-                        dy = (float)Math.Sin(angle);
-                    }
-                    var start = new WorldPosition(
-                        target.X - dx * _dropConfig.FlybyDistance,
-                        target.Y - dy * _dropConfig.FlybyDistance,
-                        target.Z + _dropConfig.FlybyAltitude);
-                    var plane = SpawnVehicle(_dropConfig.PlaneModel, start, 0f);
-                    if (plane == null) return false;
-                    var pilot = SpawnPed("S_M_M_PILOT_01", start, 0f);
-                    if (pilot == null) { try { plane.Delete(); } catch { } return false; }
-                    try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, plane, true, true); } catch { }
-                    try { pilot.SetIntoVehicle(plane, VehicleSeat.Driver); } catch { }
-                    var fly = new Vector3(dx * _dropConfig.FlybySpeed, dy * _dropConfig.FlybySpeed, 0f);
-                    try { plane.Velocity = fly; } catch { }
-                    try { plane.Heading = (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI); } catch { }
-                    active.Vehicles.Add(plane);
-                    active.Pilot = pilot;
-                    active.FlyVelocity = fly;
-                    active.FlyDirX = dx;
-                    active.FlyDirY = dy;
-                    active.RouteStartX = start.X;
-                    active.RouteStartY = start.Y;
-                    active.RouteStartZ = start.Z;
-                    active.PrevAlong = -_dropConfig.FlybyDistance;
-                    active.PrevAlongValid = true;
-                    active.Prepared = false;
-                    return true;
-                }
-                catch (Exception ex) { Logger.Debug("Drop flyby failed: {0}", ex.Message); return false; }
+                return AircraftSpawner.SpawnFlyby(active, target, aircraftHeading);
             }
     
             /// <summary>
