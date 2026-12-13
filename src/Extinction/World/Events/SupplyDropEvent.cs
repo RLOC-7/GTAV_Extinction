@@ -16,19 +16,12 @@ namespace Extinction.World.Events
     /// </summary>
     public sealed class SupplyDropEvent : ITickableWorldEvent
     {
-        private static readonly VehicleSeat[] EvacSeats = new VehicleSeat[]
-        {
-            VehicleSeat.Driver,
-            VehicleSeat.Passenger,
-            VehicleSeat.LeftRear,
-            VehicleSeat.RightRear
-        };
-
         private readonly GameContext _context;
         private readonly SupplyDropConfig _config;
         private readonly Random _rng;
         private readonly ISupplyDropWorld _world;
         private readonly AirdropBlips _blips;
+        private readonly AirdropEvac _evac;
         private AirdropDropState _drop;
         private int _abortStreak;
 
@@ -39,6 +32,7 @@ namespace Extinction.World.Events
             _rng = rng ?? throw new ArgumentNullException(nameof(rng));
             _world = world ?? throw new ArgumentNullException(nameof(world));
             _blips = new AirdropBlips(context, world);
+            _evac = new AirdropEvac(context, config, world);
         }
 
         public WorldEventType Type => WorldEventType.SupplyDrop;
@@ -380,7 +374,7 @@ namespace Extinction.World.Events
             {
                 // Landed drops evacuate in stages instead of vanishing;
                 // evacuating escorts own their lifetime until finished.
-                if (drop.Phase == AirdropPhase.Landed && StartEvacuation(drop, playerPos, nowMs)) return;
+                if (drop.Phase == AirdropPhase.Landed && _evac.Start(drop, playerPos, nowMs)) return;
                 if (drop.Phase == AirdropPhase.Evac) return;
                 ReleaseDrop(drop);
                 _drop = null;
@@ -406,7 +400,7 @@ namespace Extinction.World.Events
             // Evacuating escort owns its own update; finishes with cleanup.
             if (drop.Phase == AirdropPhase.Evac)
             {
-                if (UpdateEvacuation(drop, nowMs))
+                if (_evac.Update(drop, nowMs))
                 {
                     ReleaseDrop(drop);
                     return true;
@@ -860,155 +854,6 @@ namespace Extinction.World.Events
         private Vector3 CratePos(AirdropDropState drop) => _world.PropPos(drop.Crate);
 
         private static WorldPosition ToWorld(Vector3 v) => new WorldPosition(v.X, v.Y, v.Z);
-
-        /// <summary>
-        /// Staged expiry: the signal dies immediately (smoke, blips, crate
-        /// and loot spot are removed as "recovered"), but surviving guards
-        /// board the Jeep and drive off instead of being deleted in front of
-        /// the player. Returns false when there is no escort to stage, so the
-        /// caller falls back to instant cleanup.
-        /// </summary>
-        private bool StartEvacuation(AirdropDropState drop, WorldPosition playerPos, long nowMs)
-        {
-            try
-            {
-                Ped firstAlive = null;
-                foreach (var ped in drop.Peds)
-                {
-                    if (_world.IsAlivePed(ped)) { firstAlive = ped; break; }
-                }
-                Vehicle jeep = null;
-                foreach (var veh in drop.Vehicles)
-                {
-                    if (_world.IsAliveVehicle(veh)) { jeep = veh; break; }
-                }
-                _world.Notify(_config.NotifyExpired);
-                if (firstAlive == null || jeep == null)
-                {
-                    _context.Logger.Info("Event: supply drop expired with no escort to stage.");
-                    return false;
-                }
-                _world.StopSmoke(drop.Crate, drop.SmokeHandle);
-                drop.SmokeHandle = -1;
-                if (drop.Crate != null)
-                {
-                    if (_world.ExistsProp(drop.Crate)) _world.DeleteProp(drop.Crate);
-                    drop.Crate = null;
-                }
-                if (drop.Chute != null)
-                {
-                    if (_world.ExistsProp(drop.Chute)) _world.DeleteProp(drop.Chute);
-                    drop.Chute = null;
-                }
-                if (drop.FlareProp != null)
-                {
-                    if (_world.ExistsProp(drop.FlareProp)) _world.DeleteProp(drop.FlareProp);
-                    drop.FlareProp = null;
-                }
-                if (drop.Blip != null)
-                {
-                    _world.DeleteBlip(drop.Blip);
-                    drop.Blip = null;
-                }
-                foreach (var blip in drop.ExtraBlips)
-                {
-                    _world.DeleteBlip(blip);
-                }
-                drop.ExtraBlips.Clear();
-                try { if (!string.IsNullOrEmpty(drop.SpotName)) _world.RemoveSpot(drop.SpotName); } catch { }
-                AirdropPolicy.EvacDestination(drop.Target.X, drop.Target.Y,
-                    playerPos.X, playerPos.Y, _config.EvacDriveM,
-                    out float dx, out float dy);
-                drop.EvacDestX = dx;
-                drop.EvacDestY = dy;
-                drop.EvacUntilMs = nowMs + _config.EvacTimeoutMs;
-                drop.ExpireMs = drop.EvacUntilMs;
-                drop.LastRetaskMs = 0;
-                drop.Phase = AirdropPhase.Evac;
-                BoardEvac(drop, jeep);
-                _context.Logger.Info("Event: supply drop expired; escort evacuating to ({0:F0},{1:F0}).", dx, dy);
-                return true;
-            }
-            catch (Exception ex) { _context.Logger.Debug("Drop evac start failed: {0}", ex.Message); return false; }
-        }
-
-        private void BoardEvac(AirdropDropState drop, Vehicle jeep)
-        {
-            int seat = 0;
-            foreach (var ped in drop.Peds)
-            {
-                try
-                {
-                    if (!_world.IsAlivePed(ped)) continue;
-                    Vehicle cur = _world.CurrentVehicle(ped);
-                    if (cur != null && _world.ExistsVehicle(cur)) continue;
-                    var target = seat < EvacSeats.Length ? EvacSeats[seat] : VehicleSeat.Any;
-                    seat++;
-                    _world.EnterVehicle(ped, jeep, target);
-                }
-                catch { }
-            }
-        }
-
-        /// <summary>
-        /// Drives the evacuating escort until the Jeep is far enough from the
-        /// crate or the evacuation times out. Retasks every 20s because the
-        /// survivor AI may reclaim peds for combat near the player.
-        /// Returns true when the event is cleaned up.
-        /// </summary>
-        private bool UpdateEvacuation(AirdropDropState drop, long nowMs)
-        {
-            try
-            {
-                Vehicle jeep = null;
-                foreach (var veh in drop.Vehicles)
-                {
-                    if (_world.IsAliveVehicle(veh)) { jeep = veh; break; }
-                }
-                if (jeep == null)
-                {
-                    _context.Logger.Info("Event: evacuation ride lost; cleaning up.");
-                    return true;
-                }
-                var jp = _world.VehiclePos(jeep);
-                float jdist = AirdropPolicy.Distance2D(jp.X, jp.Y, drop.Target.X, drop.Target.Y);
-                if (AirdropPolicy.ShouldFinishEvac(jdist, nowMs, drop.EvacUntilMs, _config.EvacFinishM))
-                {
-                    _context.Logger.Info("Event: escort evacuated ({0:F0}m out); cleaning up.", jdist);
-                    return true;
-                }
-                if (GameClock.HasElapsed(nowMs, drop.LastRetaskMs, 20000))
-                {
-                    drop.LastRetaskMs = nowMs;
-                    float destZ = drop.Target.Z;
-                    try { destZ = _world.GroundClamp(drop.EvacDestX, drop.EvacDestY, drop.Target.Z).Z; } catch { }
-                    var dest = new WorldPosition(drop.EvacDestX, drop.EvacDestY, destZ);
-                    bool driving = false;
-                    foreach (var ped in drop.Peds)
-                    {
-                        try
-                        {
-                            if (!_world.IsAlivePed(ped)) continue;
-                            Vehicle cur = _world.CurrentVehicle(ped);
-                            if (cur != null && _world.ExistsVehicle(cur) && cur == jeep)
-                            {
-                                if (!driving)
-                                {
-                                    driving = true;
-                                    _world.DriveTo(ped, jeep, dest, 25f);
-                                }
-                                continue;
-                            }
-                            if (cur != null && _world.ExistsVehicle(cur)) continue;
-                            _world.EnterVehicle(ped, jeep, VehicleSeat.Any);
-                        }
-                        catch { }
-                    }
-                }
-                return false;
-            }
-            catch (Exception ex) { _context.Logger.Debug("Drop evac update failed: {0}", ex.Message); return false; }
-        }
 
         private void ReleaseDrop(AirdropDropState drop)
         {
