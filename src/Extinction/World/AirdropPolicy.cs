@@ -45,12 +45,6 @@ namespace Extinction.World
             return blipRadius > 0f && distToCrate <= blipRadius;
         }
 
-        /// <summary>True when nowMs reached expireMs.</summary>
-        public static bool IsExpired(long nowMs, long expireMs)
-        {
-            return expireMs > 0 && nowMs >= expireMs;
-        }
-
         /// <summary>
         /// True while another crate-release attempt is worthwhile: attempts
         /// remain and the retry window since the first trigger is open.

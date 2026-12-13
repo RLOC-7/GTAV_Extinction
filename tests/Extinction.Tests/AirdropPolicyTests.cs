@@ -55,16 +55,6 @@ namespace Extinction.Tests
         }
 
         [Theory]
-        [InlineData(1000L, 1000L, true)]
-        [InlineData(1001L, 1000L, true)]
-        [InlineData(999L, 1000L, false)]
-        [InlineData(999L, 0L, false)]
-        public void IsExpiredAtDeadline(long now, long expire, bool expected)
-        {
-            Assert.Equal(expected, AirdropPolicy.IsExpired(now, expire));
-        }
-
-        [Theory]
         [InlineData(0.0, 3, 0)]
         [InlineData(0.5, 3, 1)]
         [InlineData(0.99, 3, 2)]

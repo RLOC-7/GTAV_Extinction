@@ -637,11 +637,6 @@ namespace Extinction.World
             return _dropEvent.Fire(null, playerPos, nowMs);
         }
 
-        public static string RollSupplyTier(double roll)
-        {
-            return SupplyDropPolicy.TierTable(SupplyDropPolicy.TierForRoll(roll, 0.15, 0.25));
-        }
-
         /// <summary>Unique loot-spot name for an event (shared sequence).</summary>
         internal string NextSpotName(string prefix, long nowMs)
         {

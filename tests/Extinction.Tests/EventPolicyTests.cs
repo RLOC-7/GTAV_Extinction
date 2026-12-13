@@ -22,7 +22,10 @@ namespace Extinction.Tests
         [InlineData(0.70, "Military")]
         public void SupplyTierRolls(double roll, string expected)
         {
-            Assert.Equal(expected, EventManager.RollSupplyTier(roll));
+            var cfg = new SupplyDropConfig();
+            var tier = SupplyDropPolicy.TierForRoll(roll, cfg.MedicalWeight, cfg.BaseWeight);
+
+            Assert.Equal(expected, SupplyDropPolicy.TierTable(tier));
         }
 
         [Fact]

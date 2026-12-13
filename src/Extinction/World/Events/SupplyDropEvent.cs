@@ -655,7 +655,7 @@ namespace Extinction.World.Events
                 && AirdropPolicy.HasPassedTarget(drop.PrevAlong, currAlong);
             if (alongValid) { drop.PrevAlong = currAlong; drop.PrevAlongValid = true; }
             bool timedOut = SupplyDropPolicy.FlybyTimedOut(nowMs, drop.FlyStartMs, _config.FlybyTimeoutMs);
-            if (SupplyDropPolicy.ShouldRelease(dist2D, _config.ReleaseRadius)
+            if (AirdropPolicy.ShouldRelease(dist2D, _config.ReleaseRadius)
                 || crossed
                 || timedOut)
             {

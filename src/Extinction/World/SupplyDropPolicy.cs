@@ -85,11 +85,6 @@ namespace Extinction.World
             return !alreadyWarned && nowMs > expireMs - warnBeforeMs;
         }
 
-        public static bool ShouldRelease(float planeDist2D, float releaseRadius)
-        {
-            return releaseRadius > 0 && planeDist2D <= releaseRadius;
-        }
-
         /// <summary>
         /// Damps the release velocity so the crate lands near the marked
         /// target instead of inheriting the Titan's full speed (up to ~450m
