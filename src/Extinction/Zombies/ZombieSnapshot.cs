@@ -11,5 +11,7 @@ namespace Extinction.Zombies
         public WorldPosition Position;
         /// <summary>Dead with no revive scheduled (the only death that pays XP).</summary>
         public bool FinalDeath;
+        /// <summary>Debug-spawned: excluded from kill XP by policy.</summary>
+        public bool IsDebugSpawn;
     }
 }

@@ -24,9 +24,6 @@ namespace Extinction
     {
         private GameContext _context;
         private DebugManager _debugManager;
-        private ZombieManager _zombieManager;
-        private NoiseManager _noiseManager;
-        private HordeManager _hordeManager;
         private string _scriptsDirectory;
         private bool _initialized;
 
@@ -152,114 +149,10 @@ namespace Extinction
 
                 _context = new GameContext(logger, configuration);
 
-                _debugManager = new DebugManager(_context);
-                _context.RegisterSystem(_debugManager);
+                var bootstrapper = new SystemBootstrapper(BuildSystemCatalog());
+                bootstrapper.Run(_context);
 
-                var debugMenuHud = new DebugMenuHud(_context, _debugManager);
-                _context.RegisterSystem(debugMenuHud);
-                _context.Services.Register(debugMenuHud);
-
-                _noiseManager = new NoiseManager(_context);
-                _context.RegisterSystem(_noiseManager);
-                _context.Services.Register(_noiseManager);
-
-                _zombieManager = new ZombieManager(_context);
-                _context.RegisterSystem(_zombieManager);
-                _context.Services.Register(_zombieManager);
-
-                var survivorManager = new Survivors.SurvivorManager(_context);
-                _context.RegisterSystem(survivorManager);
-                _context.Services.Register(survivorManager);
-
-                var traderHud = new Survivors.TraderHud(_context);
-                _context.RegisterSystem(traderHud);
-                _context.Services.Register(traderHud);
-
-                _hordeManager = new HordeManager(_context);
-                _context.RegisterSystem(_hordeManager);
-                _context.Services.Register(_hordeManager);
-                _context.Services.Register<IPopulationDirector>(_hordeManager);
-
-                var infectionManager = new InfectionManager(_context);
-                _context.RegisterSystem(infectionManager);
-                _context.Services.Register(infectionManager);
-
-                var apocalypseProfile = new World.ApocalypseProfile(_context);
-                _context.RegisterSystem(apocalypseProfile);
-                _context.Services.Register(apocalypseProfile);
-
-                var survivalManager = new SurvivalManager(_context);
-                _context.RegisterSystem(survivalManager);
-                _context.Services.Register(survivalManager);
-                _zombieManager.PlayerBitten += survivalManager.ApplyBite;
-
-                var lootManager = new Loot.LootManager(_context);
-                _context.RegisterSystem(lootManager);
-                _context.Services.Register(lootManager);
-
-                var inventoryHud = new Loot.InventoryHud(_context);
-                _context.RegisterSystem(inventoryHud);
-                _context.Services.Register(inventoryHud);
-
-                var survivalHud = new SurvivalHud(_context);
-                _context.RegisterSystem(survivalHud);
-                _context.Services.Register(survivalHud);
-
-                var notifyHud = new UI.NotifyHud(_context);
-                _context.RegisterSystem(notifyHud);
-                _context.Services.Register(notifyHud);
-
-                var gpsHud = new Survival.GpsHud(_context);
-                _context.RegisterSystem(gpsHud);
-                _context.Services.Register(gpsHud);
-
-                var zoneManager = new ZoneManager(_context);
-                _context.RegisterSystem(zoneManager);
-                _context.Services.Register(zoneManager);
-
-                var eventManager = new World.EventManager(_context);
-                _context.RegisterSystem(eventManager);
-                _context.Services.Register(eventManager);
-
-                var animalSpawner = new World.AnimalSpawner(_context);
-                _context.RegisterSystem(animalSpawner);
-                _context.Services.Register(animalSpawner);
-
-                var vehicleGarage = new World.VehicleGarage(_context);
-                _context.RegisterSystem(vehicleGarage);
-                _context.Services.Register(vehicleGarage);
-
-                var systemMenuHud = new Debug.SystemMenuHud(_context);
-                _context.RegisterSystem(systemMenuHud);
-                _context.Services.Register(systemMenuHud);
-
-                var abandonedVehicles = new World.AbandonedVehicles(_context);
-                _context.RegisterSystem(abandonedVehicles);
-                _context.Services.Register(abandonedVehicles);
-
-                var distantTraffic = new World.DistantTraffic(_context);
-                _context.RegisterSystem(distantTraffic);
-                _context.Services.Register(distantTraffic);
-
-                var shopManager = new World.ShopManager(_context);
-                _context.RegisterSystem(shopManager);
-                _context.Services.Register(shopManager);
-
-                var shelterManager = new Shelter.ShelterManager(_context);
-                _context.RegisterSystem(shelterManager);
-                _context.Services.Register(shelterManager);
-
-                var shelterHud = new Shelter.ShelterHud(_context);
-                _context.RegisterSystem(shelterHud);
-                _context.Services.Register(shelterHud);
-
-                var progressionManager = new Progression.ProgressionManager(_context);
-                _context.RegisterSystem(progressionManager);
-                _context.Services.Register(progressionManager);
-
-                var progressionHud = new Progression.ProgressionHud(_context);
-                _context.RegisterSystem(progressionHud);
-                _context.Services.Register(progressionHud);
+                _debugManager = _context.Services.Resolve<DebugManager>();
 
                 _context.Initialize();
 
@@ -287,28 +180,180 @@ namespace Extinction
             }
         }
 
+        /// <summary>
+        /// Declares the boot catalog in init/shutdown order (shutdown runs in
+        /// reverse). Factories execute sequentially inside
+        /// <see cref="SystemBootstrapper.Run"/>, so later entries may consume
+        /// instances created by earlier ones (e.g. the debug menu needs the
+        /// debug manager; survival subscribes to zombie bites).
+        /// </summary>
+        private static List<SystemDescriptor> BuildSystemCatalog()
+        {
+            DebugManager debugManager = null;
+            return new List<SystemDescriptor>
+            {
+                new SystemDescriptor(
+                    "Debug",
+                    ctx =>
+                    {
+                        debugManager = new DebugManager(ctx);
+                        return debugManager;
+                    },
+                    new[] { typeof(DebugManager) }),
+                new SystemDescriptor(
+                    "DebugMenu",
+                    ctx => new DebugMenuHud(ctx, debugManager),
+                    new[] { typeof(DebugMenuHud) }),
+                new SystemDescriptor(
+                    "Noise",
+                    ctx => new NoiseManager(ctx),
+                    new[] { typeof(NoiseManager) }),
+                new SystemDescriptor(
+                    "Zombies",
+                    ctx => new ZombieManager(ctx),
+                    new[] { typeof(ZombieManager) }),
+                new SystemDescriptor(
+                    "Survivors",
+                    ctx => new Survivors.SurvivorManager(ctx),
+                    new[] { typeof(Survivors.SurvivorManager) }),
+                new SystemDescriptor(
+                    "Trader",
+                    ctx => new Survivors.TraderHud(ctx),
+                    new[] { typeof(Survivors.TraderHud) }),
+                new SystemDescriptor(
+                    "Hordes",
+                    ctx => new HordeManager(ctx),
+                    new[] { typeof(HordeManager), typeof(IPopulationDirector) }),
+                new SystemDescriptor(
+                    "Infection",
+                    ctx => new InfectionManager(ctx),
+                    new[] { typeof(InfectionManager) }),
+                new SystemDescriptor(
+                    "Apocalypse",
+                    ctx => new World.ApocalypseProfile(ctx),
+                    new[] { typeof(World.ApocalypseProfile) }),
+                new SystemDescriptor(
+                    "Survival",
+                    ctx => new SurvivalManager(ctx),
+                    new[] { typeof(SurvivalManager) },
+                    (ctx, system) =>
+                    {
+                        var zombies = ctx.Services.Resolve<ZombieManager>();
+                        zombies.PlayerBitten += ((SurvivalManager)system).ApplyBite;
+                    }),
+                new SystemDescriptor(
+                    "Loot",
+                    ctx => new Loot.LootManager(ctx),
+                    new[] { typeof(Loot.LootManager) }),
+                new SystemDescriptor(
+                    "Inventory",
+                    ctx => new Loot.InventoryHud(ctx),
+                    new[] { typeof(Loot.InventoryHud) }),
+                new SystemDescriptor(
+                    "SurvivalHud",
+                    ctx => new SurvivalHud(ctx),
+                    new[] { typeof(SurvivalHud) }),
+                new SystemDescriptor(
+                    "Notify",
+                    ctx => new UI.NotifyHud(ctx),
+                    new[] { typeof(UI.NotifyHud) }),
+                new SystemDescriptor(
+                    "Gps",
+                    ctx => new Survival.GpsHud(ctx),
+                    new[] { typeof(Survival.GpsHud) }),
+                new SystemDescriptor(
+                    "Zones",
+                    ctx => new ZoneManager(ctx),
+                    new[] { typeof(ZoneManager) }),
+                new SystemDescriptor(
+                    "Events",
+                    ctx => new World.EventManager(ctx),
+                    new[] { typeof(World.EventManager) }),
+                new SystemDescriptor(
+                    "Animals",
+                    ctx => new World.AnimalSpawner(ctx),
+                    new[] { typeof(World.AnimalSpawner) }),
+                new SystemDescriptor(
+                    "Garage",
+                    ctx => new World.VehicleGarage(ctx),
+                    new[] { typeof(World.VehicleGarage) }),
+                new SystemDescriptor(
+                    "SystemMenu",
+                    ctx => new Debug.SystemMenuHud(ctx),
+                    new[] { typeof(Debug.SystemMenuHud) }),
+                new SystemDescriptor(
+                    "Abandoned",
+                    ctx => new World.AbandonedVehicles(ctx),
+                    new[] { typeof(World.AbandonedVehicles) }),
+                new SystemDescriptor(
+                    "Fuel",
+                    ctx => new World.VehicleFuelManager(ctx),
+                    new[] { typeof(World.VehicleFuelManager) }),
+                new SystemDescriptor(
+                    "DistantTraffic",
+                    ctx => new World.DistantTraffic(ctx),
+                    new[] { typeof(World.DistantTraffic) }),
+                new SystemDescriptor(
+                    "Shops",
+                    ctx => new World.ShopManager(ctx),
+                    new[] { typeof(World.ShopManager) }),
+                new SystemDescriptor(
+                    "Shelter",
+                    ctx => new Shelter.ShelterManager(ctx),
+                    new[] { typeof(Shelter.ShelterManager) }),
+                new SystemDescriptor(
+                    "ShelterHud",
+                    ctx => new Shelter.ShelterHud(ctx),
+                    new[] { typeof(Shelter.ShelterHud) }),
+                new SystemDescriptor(
+                    "Progression",
+                    ctx => new Progression.ProgressionManager(ctx),
+                    new[] { typeof(Progression.ProgressionManager) }),
+                new SystemDescriptor(
+                    "ProgressionHud",
+                    ctx => new Progression.ProgressionHud(ctx),
+                    new[] { typeof(Progression.ProgressionHud) }),
+            };
+        }
+
         private void OnTick(object sender, EventArgs e)
         {
-            if (!_initialized)
+            try
             {
-                Initialize();
-                return;
-            }
+                if (!_initialized)
+                {
+                    Initialize();
+                    return;
+                }
 
-            _context?.Tick();
+                _context?.Tick();
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    var logger = _context?.Logger;
+                    if (logger != null) logger.Error("Fatal error in tick; skipping frame.", ex);
+                }
+                catch { }
+            }
         }
 
         private void OnKeyUp(object sender, KeyEventArgs e)
         {
-            try { _debugManager?.HandleKey(e); } catch { }
+            try { _debugManager?.HandleKey(e); }
+            catch (Exception ex)
+            {
+                try
+                {
+                    var logger = _context?.Logger;
+                    if (logger != null) logger.Error("Fatal error in key handling.", ex);
+                }
+                catch { }
+            }
         }
 
         private void OnAborted(object sender, EventArgs e)
-        {
-            Shutdown();
-        }
-
-        private void OnUnload(object sender, EventArgs e)
         {
             Shutdown();
         }

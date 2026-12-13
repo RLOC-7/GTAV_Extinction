@@ -12,7 +12,19 @@ namespace Extinction.World
 
         public static bool WreckExpired(long nowMs, long crashMs, long wreckLifeMs)
         {
-            return crashMs > 0 && nowMs >= crashMs + wreckLifeMs;
+            return crashMs > 0 && Core.GameClock.ElapsedMs(nowMs, crashMs) >= wreckLifeMs;
+        }
+
+        public static int ClampGuards(int count)
+        {
+            if (count < 0) return 0;
+            if (count > 6) return 6;
+            return count;
+        }
+
+        public static int ClampNonNegative(int value)
+        {
+            return value < 0 ? 0 : value;
         }
     }
 }

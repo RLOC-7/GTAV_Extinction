@@ -189,7 +189,7 @@ namespace Extinction.Zombies
             }
             if (!model.IsLoaded)
             {
-                if (nowMs - _pendingSinceMs > _pendingTimeoutMs)
+                if (Core.GameClock.ElapsedMs(nowMs, _pendingSinceMs) > _pendingTimeoutMs)
                 {
                     _logger?.Debug("Abandoning pending zombie spawn at {0}; model load timed out.", position);
                     Fail(hordeId);

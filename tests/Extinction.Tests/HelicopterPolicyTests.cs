@@ -24,5 +24,16 @@ namespace Extinction.Tests
             Assert.True(HelicopterPolicy.WreckExpired(650000, 50000, 600000));
             Assert.False(HelicopterPolicy.WreckExpired(999999, 0, 600000));
         }
+
+        [Theory]
+        [InlineData(-2, 0)]
+        [InlineData(0, 0)]
+        [InlineData(3, 3)]
+        [InlineData(6, 6)]
+        [InlineData(9, 6)]
+        public void ClampGuards(int input, int expected)
+        {
+            Assert.Equal(expected, HelicopterPolicy.ClampGuards(input));
+        }
     }
 }

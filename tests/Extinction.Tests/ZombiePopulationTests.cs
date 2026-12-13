@@ -73,5 +73,19 @@ namespace Extinction.Tests
             Assert.Equal(0, pop.GlobalCount);
             Assert.Equal(0, pop.CountWithinRadius(P(0, 0), 100f));
         }
+
+        [Fact]
+        public void RefreshPositionsReplacesStaleSpots()
+        {
+            var pop = new ZombiePopulation();
+            pop.RegisterSpawn(P(0, 0));
+            pop.RegisterSpawn(P(10, 0));
+
+            pop.RefreshPositions(new System.Collections.Generic.List<WorldPosition> { P(100, 0), P(110, 0) });
+
+            Assert.Equal(2, pop.GlobalCount);
+            Assert.Equal(0, pop.CountWithinRadius(P(5, 0), 15f));
+            Assert.Equal(2, pop.CountWithinRadius(P(105, 0), 15f));
+        }
     }
 }

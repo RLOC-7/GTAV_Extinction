@@ -51,7 +51,7 @@ namespace Extinction.Progression
 
         public double CraftDiscount()
         {
-            return Math.Min(0.5, SkillPoints(SkillId.Engineering) * 0.03);
+            return Math.Min(0.5, SkillPoints(SkillId.Engineering) * _config.SkillStep);
         }
 
         private Logger Logger => _context.Logger;
@@ -65,8 +65,8 @@ namespace Extinction.Progression
                 XpExponent = Math.Max(0.1, cfg.GetDouble("Progression", "XpExponent", 1.5)),
                 SkillMax = Math.Max(1, cfg.GetInt("Progression", "SkillMax", 10)),
                 SkillStep = Math.Max(0.0, cfg.GetDouble("Progression", "SkillStep", 0.05)),
-                DifficultyScale = Math.Max(0.0, cfg.GetDouble("Progression", "DifficultyScale", 0.05)),
-                DifficultyCap = Math.Max(0.0, cfg.GetDouble("Progression", "DifficultyCap", 0.5)),
+                DifficultyScale = Math.Max(0.0, cfg.GetDouble("Progression", "DifficultyScale", 0.06)),
+                DifficultyCap = Math.Max(0.0, cfg.GetDouble("Progression", "DifficultyCap", 0.6)),
                 XpWalker = Math.Max(0, cfg.GetInt("Progression", "XpWalker", 10)),
                 XpRunner = Math.Max(0, cfg.GetInt("Progression", "XpRunner", 15)),
                 XpBrute = Math.Max(0, cfg.GetInt("Progression", "XpBrute", 25)),
@@ -76,7 +76,7 @@ namespace Extinction.Progression
                 XpCraft = Math.Max(0, cfg.GetInt("Progression", "XpCraft", 8)),
                 XpDiscovery = Math.Max(0, cfg.GetInt("Progression", "XpDiscovery", 25)),
                 XpRescue = Math.Max(0, cfg.GetInt("Progression", "XpRescue", 40)),
-                XpSurvivalPerMin = Math.Max(0, cfg.GetInt("Progression", "XpSurvivalPerMin", 10))
+                XpSurvivalPerMin = Math.Max(0, cfg.GetInt("Progression", "XpSurvivalPerMin", 3))
             };
 
             var configPath = cfg.FilePath;
@@ -100,7 +100,7 @@ namespace Extinction.Progression
             if (player == null || !player.Exists() || player.IsDead) return;
             long nowMs = Environment.TickCount;
             if (_firstTick) { _firstTick = false; _lastTickMs = nowMs; return; }
-            double deltaSec = Math.Max(0, (nowMs - _lastTickMs) / 1000.0);
+            double deltaSec = Math.Max(0, Core.GameClock.ElapsedMs(nowMs, _lastTickMs) / 1000.0);
             _lastTickMs = nowMs;
 
             PollKills(player, nowMs);
@@ -140,7 +140,7 @@ namespace Extinction.Progression
 
         public bool AddDebugXp(int amount)
         {
-            if (amount <= 0) return false;
+            if (amount <= 0 || amount > 100000) return false;
             Grant(amount, Environment.TickCount);
             return true;
         }
@@ -167,9 +167,13 @@ namespace Extinction.Progression
                         continue;
                     }
                     if (!_aliveIds.Remove(snap.Id)) continue;
-                    if (nowMs - snap.SpawnTimeMs < 15000) continue;
+                    if (Core.GameClock.ElapsedMs(nowMs, snap.SpawnTimeMs) < 15000) continue;
                     if (playerPos.DistanceTo(snap.Position) > 60f) continue;
-                    int xp = ProgressionPolicy.XpForKill(_config, snap.Type);
+                    // The proximity/age gates above are the killer-is-player
+                    // proxy; debug spawns never pay regardless of who killed.
+                    if (!ProgressionPolicy.ShouldGrantKillXp(snap.IsDebugSpawn, true)) continue;
+                    int baseXp = ProgressionPolicy.XpForKill(_config, snap.Type);
+                    int xp = ThreatXpPolicy.ScaleXp(baseXp, ThreatXpPolicy.MultiplierForThreat(CurrentThreatName(), IsInZone()));
                     if (xp <= 0) continue;
                     _state.Kills++;
                     Grant(xp, nowMs);
@@ -177,6 +181,22 @@ namespace Extinction.Progression
                 _aliveIds.RemoveWhere(id => !seen.Contains(id));
             }
             catch (Exception ex) { Logger.Debug("Kill poll failed: {0}", ex.Message); }
+        }
+
+        private string CurrentThreatName()
+        {
+            try
+            {
+                var zone = _zoneManager?.CurrentZone;
+                return zone != null ? zone.Threat.ToString() : null;
+            }
+            catch { return null; }
+        }
+
+        private bool IsInZone()
+        {
+            try { return _zoneManager != null && _zoneManager.CurrentZone != null; }
+            catch { return false; }
         }
 
         private void Grant(int amount, long nowMs)
@@ -274,7 +294,7 @@ namespace Extinction.Progression
         private void SaveIfDirty(long nowMs)
         {
             if (string.IsNullOrEmpty(_savePath)) return;
-            if (nowMs - _lastSaveMs < 5000) return;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastSaveMs) < 5000) return;
             if (Snapshot() == _savedSnapshot) return;
             SaveNow(nowMs);
         }

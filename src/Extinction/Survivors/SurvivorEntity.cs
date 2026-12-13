@@ -45,7 +45,14 @@ namespace Extinction.Survivors
         {
             var p = Ped.Position;
             Status.Position = new WorldPosition(p.X, p.Y, p.Z);
-            Status.Health = Ped.Health;
+            try
+            {
+                int hp = Ped.Health;
+                int maxHp = Math.Max(1, (int)Status.MaxHealth);
+                Status.MaxHealth = maxHp;
+                Status.Health = Math.Max(0, Math.Min(hp, maxHp));
+            }
+            catch { Status.Health = Ped.Health; }
             Status.LastUpdateMs = nowMs;
         }
 
@@ -116,7 +123,7 @@ namespace Extinction.Survivors
             if (leader == null || !leader.Exists()) return;
             var targetPos = ToWorld(leader.Position);
             float moved = targetPos.DistanceTo(_lastFollowTarget);
-            if (nowMs - _lastFollowTaskMs < 1500 && moved < 3f) return;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastFollowTaskMs) < 1500 && moved < 3f) return;
             _lastFollowTaskMs = nowMs;
             _lastFollowTarget = targetPos;
             FollowLeader(leader);

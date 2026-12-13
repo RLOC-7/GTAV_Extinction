@@ -73,5 +73,57 @@ namespace Extinction.Tests
 
             Assert.Contains("console message", received);
         }
+
+        [Fact]
+        public void RotatesOversizedLogKeepingOneBackup()
+        {
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".log");
+            string backup = path + ".old";
+            try
+            {
+                // Just over the 5 MB cap.
+                using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
+                {
+                    fs.SetLength(Logger.MaxLogBytes + 1024);
+                }
+                using (var logger = new Logger(path, null, logToFile: true))
+                {
+                    logger.Info("fresh");
+                }
+
+                Assert.True(File.Exists(backup));
+                Assert.True(new FileInfo(backup).Length > Logger.MaxLogBytes);
+                Assert.True(new FileInfo(path).Length < Logger.MaxLogBytes);
+                Assert.Contains("fresh", File.ReadAllText(path));
+            }
+            finally
+            {
+                try { File.Delete(path); } catch { }
+                try { File.Delete(backup); } catch { }
+            }
+        }
+
+        [Fact]
+        public void KeepsSmallLogUntouched()
+        {
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".log");
+            string backup = path + ".old";
+            try
+            {
+                File.WriteAllText(path, "previous");
+                using (var logger = new Logger(path, null, logToFile: true))
+                {
+                    logger.Info("more");
+                }
+
+                Assert.False(File.Exists(backup));
+                Assert.Contains("previous", File.ReadAllText(path));
+            }
+            finally
+            {
+                try { File.Delete(path); } catch { }
+                try { File.Delete(backup); } catch { }
+            }
+        }
     }
 }

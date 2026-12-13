@@ -115,7 +115,7 @@ namespace Extinction.Survivors
                     survival.Inventory.Add("Gold", offer.Value);
                     return;
                 }
-                int ammo = _context.Configuration.GetInt("Loot.Ammo", weaponName, 60);
+                int ammo = _context.Configuration.GetInt("Loot.Ammo", weaponName, 20);
                 try
                 {
                     bool owned = GTA.Native.Function.Call<bool>(GTA.Native.Hash.HAS_PED_GOT_WEAPON, player, (uint)ammoHash, false);

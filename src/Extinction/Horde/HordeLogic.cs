@@ -154,7 +154,7 @@ namespace Extinction.Horde
                 return HordeAction.None;
             }
 
-            var stepSeconds = (nowMs - horde.LastMoveMs) / 1000.0;
+            var stepSeconds = GameClock.ElapsedMs(nowMs, horde.LastMoveMs) / 1000.0;
             if (stepSeconds <= 0)
             {
                 return HordeAction.None;

@@ -61,6 +61,7 @@ namespace Extinction.Zombies
         private Survival.SurvivalManager _survivalManager;
         private Loot.LootManager _lootManager;
         private readonly Dictionary<int, Blip> _hunterBlips = new Dictionary<int, Blip>();
+        private bool _hunterBlipEnabled;
 
         private bool PlayerHasMap()
         {
@@ -74,8 +75,8 @@ namespace Extinction.Zombies
 
         private void UpdateHunterBlip(ZombieStatus status, Ped ped)
         {
-            bool hunting = PlayerHasMap()
-                && (status.State == ZombieState.Chasing || status.State == ZombieState.Attacking || status.State == ZombieState.Searching);
+            bool hunting = ZombieBlipPolicy.ShouldShowHunterBlip(_hunterBlipEnabled,
+                PlayerHasMap() && (status.State == ZombieState.Chasing || status.State == ZombieState.Attacking || status.State == ZombieState.Searching));
             if (!_hunterBlips.TryGetValue(status.Id, out var blip) || blip == null)
             {
                 _hunterBlips.Remove(status.Id);
@@ -243,6 +244,12 @@ namespace Extinction.Zombies
         /// <summary>Number of spawn requests still waiting in the queue.</summary>
         public int QueuedSpawnCount => _spawnPipeline.QueuedCount;
 
+        /// <summary>Whether a model load is in flight (counts as 1 headroom unit).</summary>
+        public bool HasPendingSpawn
+        {
+            get { try { return _spawnPipeline.HasPending; } catch { return false; } }
+        }
+
         public int HostilesNear(WorldPosition pos, float radius)
         {
             int count = 0;
@@ -341,8 +348,9 @@ namespace Extinction.Zombies
                 CorpseLootGraceMs = config.GetInt("Despawn", "CorpseLootGraceMs", 30000),
                 CorpseLootCapMs = config.GetInt("Despawn", "CorpseLootCapMs", 300000),
                 CorpseCullDistance = ReadFloat(config, "Despawn", "CorpseCullDistance", 100f),
-                SeenGraceMs = config.GetInt("Despawn", "SeenGraceMs", 10000),
-                ExHordeGraceMs = config.GetInt("Despawn", "ExHordeGraceMs", 60000)
+                SeenGraceMs = config.GetInt("Despawn", "SeenGraceMs", 10000)
+                // Note: ExHordeGraceMs is owned by HordeManager (HordeConfig),
+                // not the despawn config.
             };
 
             _reviveConfig = new ReviveConfig
@@ -356,7 +364,7 @@ namespace Extinction.Zombies
 
                 _ambientModelChance = Math.Max(0, Math.Min(1, config.GetDouble("Spawn", "AmbientModelChance", 0.5)));
                 _runnerNightWeight = Math.Max(1.0, config.GetDouble("Zombie", "RunnerNightWeight", 2.0));
-                _spawnQueueBatchSize = Math.Max(1, config.GetInt("Horde", "SpawnBatchSize", 2));
+                _spawnQueueBatchSize = Math.Max(1, config.GetInt("Horde", "SpawnBatchSize", 4));
 
             _allowClimbing = config.GetBool("Zombie", "AllowClimbing", false);
 
@@ -387,6 +395,7 @@ namespace Extinction.Zombies
             _sensingRange = Math.Max(10f, ReadFloat(config, "Zombie", "SensingRange", 90f));
             _targetScanIntervalMs = Math.Max(250, config.GetInt("Zombie", "TargetScanIntervalMs", 2000));
             _packCallRadius = Math.Max(0f, ReadFloat(config, "Zombie", "PackCallRadius", 30f));
+            _hunterBlipEnabled = config.GetBool("Zombie", "HunterBlipEnabled", false);
 
             _noiseManager = _context.Services.Resolve<NoiseManager>();
             _populationDirector = _context.Services.Resolve<IPopulationDirector>();
@@ -441,6 +450,7 @@ namespace Extinction.Zombies
 
             var nowMs = (long)Environment.TickCount;
             var playerPos = ToWorld(player.Position);
+            if (IsSafePosition(playerPos)) return 0;
             var spawned = 0;
 
             for (var i = 0; i < count; i++)
@@ -453,6 +463,11 @@ namespace Extinction.Zombies
                 if (!TryPickSpawn(player, playerPos, out var position))
                 {
                     break;
+                }
+
+                if (IsSafePosition(position))
+                {
+                    continue;
                 }
 
                 if (IsNearBuildable(position))
@@ -475,6 +490,14 @@ namespace Extinction.Zombies
                 {
                     break;
                 }
+
+                // Debug spawns pay no kill XP (see ShouldGrantKillXp).
+                try
+                {
+                    if (_instances.Count > 0)
+                        _instances[_instances.Count - 1].Entity.Status.IsDebugSpawn = true;
+                }
+                catch { }
 
                 spawned++;
             }
@@ -576,6 +599,14 @@ namespace Extinction.Zombies
             {
                 return false;
             }
+            // Cap re-check at materialization: headroom evaporates between
+            // enqueue (budget ok) and model-ready ticks. Corpses don't hold
+            // slots; the single in-flight pending slot does.
+            if (SpawnHeadroom() <= 0)
+            {
+                _spawnPipeline.ReportFailure(spawn.HordeId);
+                return false;
+            }
             var ped = TryCreatePed(spawn.Model.NativeModel, spawn.Position, spawn.Heading);
             if (ped == null)
             {
@@ -585,6 +616,16 @@ namespace Extinction.Zombies
             }
             SpawnInstance(ped, spawn.Position, spawn.TypeConfig, nowMs, spawn.IsHordeMember, spawn.HordeId);
             return true;
+        }
+
+        /// <summary>Free global slots counting living, queued and in-flight.</summary>
+        private int SpawnHeadroom()
+        {
+            int pending = 0;
+            try { pending = _spawnPipeline.HasPending ? 1 : 0; } catch { }
+            int queued = 0;
+            try { queued = _spawnPipeline.QueuedCount; } catch { }
+            return Math.Max(0, _spawnerConfig.MaxGlobal - AliveCount - queued - pending);
         }
 
         /// <summary>
@@ -597,6 +638,11 @@ namespace Extinction.Zombies
         public int ConvertPed(Ped ped)
         {
             if (ped == null || !ped.Exists() || _pedHandles.Contains(ped.Handle))
+            {
+                return -1;
+            }
+
+            if (!IsConvertible(ped))
             {
                 return -1;
             }
@@ -620,6 +666,12 @@ namespace Extinction.Zombies
             }
 
             var position = ToWorld(ped.Position);
+
+            // Safe ground never converts, no matter the caller.
+            if (IsProtectedPosition(position))
+            {
+                return -1;
+            }
 
             var status = new ZombieStatus(_nextId++, typeConfig.Type, position, nowMs)
             {
@@ -660,8 +712,84 @@ namespace Extinction.Zombies
             _pedHandles.Add(ped.Handle);
             _population.RegisterSpawn(position);
 
-            Logger.Info("Converted ped {0} into zombie {1} ({2}) at {3}.", ped.Handle, status.Id, typeConfig.Type, position);
+            Logger.Debug("Converted ped {0} into zombie {1} ({2}) at {3}.", ped.Handle, status.Id, typeConfig.Type, position);
             return status.Id;
+        }
+
+        /// <summary>
+        /// Last-line defense for every conversion path: never the player, a
+        /// corpse, an animal, a mission ped or a registered survivor. Callers
+        /// filter too, but ConvertPed is public so the guards live here.
+        /// </summary>
+        private bool IsConvertible(Ped ped)
+        {
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player != null && player.Exists() && ped.Handle == player.Handle) return false;
+            }
+            catch { }
+            try
+            {
+                if (ped.IsDead || !ped.IsOnFoot) return false;
+            }
+            catch { }
+            try
+            {
+                if (World.AnimalPed.IsAnimal(ped)) return false;
+            }
+            catch { }
+            try
+            {
+                if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, ped)) return false;
+            }
+            catch { }
+            try
+            {
+                if (_survivorManager == null) _survivorManager = _context.Services.Resolve<Survivors.SurvivorManager>();
+                if (_survivorManager != null && _survivorManager.IsSurvivor(ped.Handle)) return false;
+            }
+            catch { }
+            return true;
+        }
+
+        /// <summary>
+        /// True on protected ground: safe zones and tent radius never
+        /// convert, regardless of which system requested it.
+        /// </summary>
+        public bool IsProtectedPosition(WorldPosition position)
+        {
+            try
+            {
+                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
+                if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(position, _zoneManager.Zones)) return true;
+            }
+            catch { }
+            try
+            {
+                if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                if (_shelterManager != null && _shelterManager.IsInTentSafezone(position)) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>
+        /// Full spawn legality for a fixed position: not protected, not
+        /// buildable, not inside a spawn block. Ambient parity for hordes,
+        /// events and re-queues.
+        /// </summary>
+        public bool IsSpawnLegal(WorldPosition position)
+        {
+            if (IsProtectedPosition(position)) return false;
+            if (IsNearBuildable(position)) return false;
+            try
+            {
+                if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
+                if (_zoneManager != null && _zoneManager.IsSpawnBlocked(position)) return false;
+            }
+            catch { }
+            return true;
         }
 
         /// <summary>Returns the current status of the zombie, or null when gone.</summary>
@@ -693,7 +821,8 @@ namespace Extinction.Zombies
                     IsDead = status.State == ZombieState.Dead,
                     SpawnTimeMs = status.SpawnTimeMs,
                     Position = status.Position,
-                    FinalDeath = status.State == ZombieState.Dead && status.ReviveAtMs <= 0
+                    FinalDeath = status.State == ZombieState.Dead && status.ReviveAtMs <= 0,
+                    IsDebugSpawn = status.IsDebugSpawn
                 });
             }
             return list;
@@ -772,7 +901,7 @@ namespace Extinction.Zombies
                 return;
             }
 
-            if (nowMs - _lastTelemetryMs < PopulationTelemetryIntervalMs)
+            if (Core.GameClock.ElapsedMs(nowMs, _lastTelemetryMs) < PopulationTelemetryIntervalMs)
             {
                 return;
             }
@@ -816,7 +945,7 @@ namespace Extinction.Zombies
                 distanceSum += instance.Entity.Status.Position.DistanceTo(playerPos);
             }
 
-            Logger.Info(
+            Logger.Debug(
                 "Zombie telemetry ({0} active): idle={1}, investigating={2}, chasing={3}, attacking={4}, searching={5}, dead={6}, avgDist={7:F1}m.",
                 _instances.Count,
                 idle,
@@ -845,10 +974,18 @@ namespace Extinction.Zombies
                     bool wasAlive = status.State != ZombieState.Dead;
                     var lastPos = status.Position;
                     var lastType = status.Type;
+                    bool wasHorde = status.IsHordeMember;
+                    int wasHordeId = status.HordeId;
                     RemoveAt(i);
-                    if (wasAlive && AliveCount < _spawnerConfig.MaxGlobal)
+                    // The engine deleted this ped (streaming/mission cleanup):
+                    // re-queue only if the stale spot is still a legal spawn,
+                    // preserving horde membership so hordes don't thin out.
+                    if (wasAlive && AliveCount < _spawnerConfig.MaxGlobal
+                        && !IsSafePosition(lastPos) && !IsNearBuildable(lastPos)
+                        && IsSpawnLegal(lastPos)
+                        && lastPos.DistanceTo(playerPos) >= _spawnerConfig.MinSpawnDistance)
                     {
-                        QueueSpawn(lastType, lastPos, isHordeMember: false);
+                        QueueSpawn(lastType, lastPos, wasHorde, wasHordeId);
                     }
                     continue;
                 }
@@ -891,7 +1028,7 @@ namespace Extinction.Zombies
                     {
                         status.FeedingSinceMs = nowMs;
                     }
-                    else if (nowMs - status.FeedingSinceMs >= instance.TypeConfig.AI.FeedTimeoutMs)
+                    else if (Core.GameClock.ElapsedMs(nowMs, status.FeedingSinceMs) >= instance.TypeConfig.AI.FeedTimeoutMs)
                     {
                         _targetSelector.ClearTarget(instance);
                     }
@@ -967,6 +1104,33 @@ namespace Extinction.Zombies
                     RemoveAt(i);
                 }
             }
+            RefreshPopulation();
+        }
+
+        /// <summary>
+        /// Re-syncs the density tracker with live instance positions so the
+        /// local spawn cap follows migrating zombies instead of their stale
+        /// spawn points. Corpses don't vote: a kill site must not suppress
+        /// fresh spawns through its 60s cleanup window.
+        /// </summary>
+        private void RefreshPopulation()
+        {
+            try
+            {
+                var positions = new List<WorldPosition>(_instances.Count);
+                foreach (var instance in _instances)
+                {
+                    try
+                    {
+                        var status = instance?.Entity?.Status;
+                        if (status == null || status.State == ZombieState.Dead) continue;
+                        positions.Add(status.Position);
+                    }
+                    catch { }
+                }
+                _population.RefreshPositions(positions);
+            }
+            catch { }
         }
 
         /// <summary>
@@ -1053,6 +1217,7 @@ namespace Extinction.Zombies
             try
             {
                 bool playerNear = status.Position.DistanceTo(playerPos) <= _reviveConfig.PauseRadiusM;
+                status.ReviveAtMs = RevivePolicy.RearmAfterPause(nowMs, status.ReviveAtMs, playerNear, 2000);
                 if (!RevivePolicy.ReviveDue(nowMs, status.ReviveAtMs, playerNear)) return;
                 var ped = instance.Entity.Ped;
                 if (ped == null || !ped.Exists()) { status.ReviveAtMs = 0; return; }
@@ -1063,7 +1228,7 @@ namespace Extinction.Zombies
                 status.ReviveAtMs = 0;
                 status.DeathProcessed = false;
                 status.AttackRequested = false;
-                Logger.Info("Zombie {0} got back up (#{1}).", status.Id, status.ReviveCount);
+                Logger.Debug("Zombie {0} got back up (#{1}).", status.Id, status.ReviveCount);
             }
             catch (Exception ex) { Logger.Debug("Revive failed: {0}", ex.Message); }
         }
@@ -1289,7 +1454,7 @@ namespace Extinction.Zombies
                 return;
             }
 
-            if (nowMs - _lastSpawnAttemptMs < _spawnerConfig.SpawnIntervalMs)
+            if (Core.GameClock.ElapsedMs(nowMs, _lastSpawnAttemptMs) < _spawnerConfig.SpawnIntervalMs)
             {
                 return;
             }
@@ -1384,7 +1549,8 @@ namespace Extinction.Zombies
             {
                 MaxHealth = typeConfig.MaxHealth,
                 Health = typeConfig.MaxHealth,
-                IsHordeMember = isHordeMember
+                IsHordeMember = isHordeMember,
+                HordeId = hordeId
             };
 
             ApplyPedSetup(ped, typeConfig);
@@ -1415,7 +1581,7 @@ namespace Extinction.Zombies
                 HordeMemberSpawned?.Invoke(hordeId, status.Id);
             }
 
-            Logger.Info("Spawned zombie {0} ({1}) at {2}.", status.Id, status.Type, position);
+            Logger.Debug("Spawned zombie {0} ({1}) at {2}.", status.Id, status.Type, position);
         }
 
         private void ApplyPedSetup(Ped ped, ZombieTypeConfig typeConfig)
@@ -1809,6 +1975,12 @@ namespace Extinction.Zombies
         {
             var entity = _instances[index].Entity;
             _pedHandles.Remove(entity.OriginalPedHandle);
+            try
+            {
+                if (_lootManager == null) _lootManager = _context.Services.Resolve<Loot.LootManager>();
+                if (entity.Ped != null) _lootManager?.ForgetPed(entity.Ped.Handle);
+            }
+            catch { }
             var status = entity.Status;
             if (_hunterBlips.TryGetValue(status.Id, out var blip))
             {

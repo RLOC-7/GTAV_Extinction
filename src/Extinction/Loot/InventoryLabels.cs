@@ -37,12 +37,10 @@ namespace Extinction.Loot
                 case "REPAIRKIT": return "Kit reparo";
                 case "ALCOHOL": return "Alcool";
                 case "BATTERY": return "Bateria";
-                case "MATCHES": return "Fosforos";
                 case "PLASTIC": return "Plastico";
                 case "RAWMEAT": return "Carne crua";
                 case "COOKEDMEAT": return "Carne cozida";
                 case "VEHICLEPARTS": return "Pecas de veiculo";
-                case "WEAPONSPARTS": return "Pecas de arma";
                 case "WOOD": return "Madeira";
                 case "MULTIVITAMIN": return "Multivitaminico";
                 case "IVSTARTKIT": return "Kit de acesso venoso";
@@ -74,11 +72,11 @@ namespace Extinction.Loot
                 case "BUILD_WOODENBRIDGE": return "Ponte de madeira";
                 case "BUILD_SANDYFENCE": return "Cerca";
                 case "SAND": return "Areia";
-                case "CEMENT": return "Cimento";
                 case "STONE": return "Pedra";
                 case "ELECTRONICS": return "Eletronicos";
                 case "PARKMETER": return "Parquimetro";
                 case "LOCKPICK": return "Gazua";
+                case "JERRYCAN": return "Galao de gasolina";
                 case "NAILS": return "Pregos";
                 case "BARBEDWIRE": return "Arame farpado";
             }

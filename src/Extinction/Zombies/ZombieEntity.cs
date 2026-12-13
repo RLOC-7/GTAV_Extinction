@@ -26,6 +26,8 @@ namespace Extinction.Zombies
         private long _lastSpeechMuteMs;
         private bool _feeding;
         private WorldPosition _lastChaseOrderTarget;
+        private WorldPosition _lastNavTarget;
+        private long _lastNavMs;
 
         /// <summary>The wrapped game ped, when valid.</summary>
         public Ped Ped { get; private set; }
@@ -198,10 +200,23 @@ namespace Extinction.Zombies
             else if (Status.State == ZombieState.Idle)
             {
                 var nowMs2 = (long)Environment.TickCount;
-                if (nowMs2 - _lastIdleWanderMs >= IdleWanderReissueMs)
+                if (Core.GameClock.ElapsedMs(nowMs2, _lastIdleWanderMs) >= IdleWanderReissueMs)
                 {
                     _lastIdleWanderMs = nowMs2;
                     Wander();
+                }
+            }
+            else if (Status.State == ZombieState.Investigating || Status.State == ZombieState.Searching)
+            {
+                // Destination moves (noise updates, horde pulls): reissue on
+                // the same drift/interval rule as chasing, not fire-once.
+                var dest = Status.LastKnownTargetPosition;
+                float moved = dest.DistanceTo(_lastNavTarget);
+                if (ChaseRetaskPolicy.ShouldRetask(nowMs, _lastNavMs, moved, _aiConfig.ChaseRetaskDistance, _aiConfig.ChaseRetaskIntervalMs))
+                {
+                    _lastNavMs = nowMs;
+                    _lastNavTarget = dest;
+                    FollowPosition(dest, _aiConfig.WalkSpeed);
                 }
             }
 
@@ -225,6 +240,8 @@ namespace Extinction.Zombies
 
                 case ZombieState.Investigating:
                 case ZombieState.Searching:
+                    _lastNavMs = nowMs;
+                    _lastNavTarget = Status.LastKnownTargetPosition;
                     FollowPosition(Status.LastKnownTargetPosition, _aiConfig.WalkSpeed);
                     break;
 
@@ -291,14 +308,12 @@ namespace Extinction.Zombies
                 {
                     _logger.Debug("Attack whiffed for zombie {0}.", Status.Id);
                     ai.CompleteAttack(Status, nowMs);
-                    _appliedTaskState = (ZombieState)(-1);
                     return;
                 }
 
                 if (TryJumpAttack(target, roll))
                 {
                     ai.CompleteAttack(Status, nowMs);
-                    _appliedTaskState = (ZombieState)(-1);
                     return;
                 }
 
@@ -307,7 +322,8 @@ namespace Extinction.Zombies
                 if (target != null && target.Exists())
                 {
                     bool grab = GrabChance > 0 && roll < GrabChance;
-                    int damage = Math.Max(1, (int)Math.Round(AttackDamage * (grab ? 0.5 : 1.0) * Status.DamageDealtScale));
+                    float vehicleScale = TargetInVehicle(target) ? VehicleDamageScale : 1f;
+                    int damage = Math.Max(1, (int)Math.Round(AttackDamage * (grab ? 0.5 : 1.0) * Status.DamageDealtScale * vehicleScale));
                     Function.Call(Hash.APPLY_DAMAGE_TO_PED, target, damage, true, true);
                     LastAttackTarget = target;
                     AttackPerformed = true;
@@ -319,17 +335,25 @@ namespace Extinction.Zombies
                     catch { GrabbedPlayer = false; }
                 }
 
-                // Never attack again until the FSM allows it.
+                // Never attack again until the FSM allows it. The combat task
+                // stays applied (no state reset): re-issuing it every swing
+                // cuts the animation and thrashes the task queue.
                 ai.CompleteAttack(Status, nowMs);
-
-                // Force the next tick to re-apply the combat task.
-                _appliedTaskState = (ZombieState)(-1);
             }
             catch (Exception ex)
             {
                 _logger.Warning("Attack failed for zombie {0}: {1}", Status.Id, ex.Message);
                 ai.CompleteAttack(Status, nowMs);
             }
+        }
+
+        /// <summary>Deals quarter damage through closed car doors.</summary>
+        private const float VehicleDamageScale = 0.25f;
+
+        private static bool TargetInVehicle(Ped target)
+        {
+            try { return target != null && target.Exists() && target.IsInVehicle(); }
+            catch { return false; }
         }
 
         private bool IsInReach(Ped target)
@@ -360,7 +384,8 @@ namespace Extinction.Zombies
                 PlayAttackAnimation();
                 Ped.Task.Jump();
                 target.Ragdoll(2000, RagdollType.Relax);
-                int damage = Math.Max(1, (int)Math.Round(AttackDamage * 0.25 * Status.DamageDealtScale));
+                float jumpVehicleScale = TargetInVehicle(target) ? VehicleDamageScale : 1f;
+                int damage = Math.Max(1, (int)Math.Round(AttackDamage * 0.25 * Status.DamageDealtScale * jumpVehicleScale));
                 Function.Call(Hash.APPLY_DAMAGE_TO_PED, target, damage, true, true);
                 LastAttackTarget = target;
                 AttackPerformed = true;
@@ -423,7 +448,7 @@ namespace Extinction.Zombies
         private void MaybeMuteSpeech(long nowMs)
         {
             if (!MuteSpeech || SpeechMuteMs <= 0) return;
-            if (nowMs - _lastSpeechMuteMs < SpeechMuteMs) return;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastSpeechMuteMs) < SpeechMuteMs) return;
             _lastSpeechMuteMs = nowMs;
             try
             {
@@ -439,7 +464,7 @@ namespace Extinction.Zombies
 
         private void MaybePlayHuntAudio(long nowMs)
         {
-            if (!PlayAudio || nowMs - _lastAudioMs < 5000)
+            if (!PlayAudio || Core.GameClock.ElapsedMs(nowMs, _lastAudioMs) < 5000)
             {
                 return;
             }
@@ -492,7 +517,9 @@ namespace Extinction.Zombies
 
         private void OrbitTick(Ped target, long nowMs)
         {
-            if (Status.LastProgressPosition.DistanceTo(Status.Position) >= _aiConfig.StuckDistance * 2f)
+            // Exit when actually displaced from the stuck anchor (not per-tick
+            // jitter: progress resets every tick, so it can never accumulate).
+            if (Status.OrbitAnchor.DistanceTo(Status.Position) >= _aiConfig.StuckDistance * 4f)
             {
                 Status.IsOrbiting = false;
                 Status.LastProgressPosition = Status.Position;
@@ -647,6 +674,9 @@ namespace Extinction.Zombies
                 return;
             }
 
+            // Corpses are shambled to, never sprinted at.
+            float useSpeed = speed;
+            try { if (target.IsDead) useSpeed = _aiConfig.WalkSpeed; } catch { }
             var p = target.Position;
             Function.Call(
                 Hash.TASK_FOLLOW_NAV_MESH_TO_COORD,
@@ -654,7 +684,7 @@ namespace Extinction.Zombies
                 p.X,
                 p.Y,
                 p.Z,
-                speed,
+                useSpeed,
                 -1,
                 0.8f,
                 false,

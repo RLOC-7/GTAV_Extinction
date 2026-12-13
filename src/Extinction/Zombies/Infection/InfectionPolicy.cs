@@ -33,6 +33,17 @@ namespace Extinction.Zombies.Infection
             return Math.Max(0, Math.Min(byFraction, Math.Min(config.MaxConvertsPerTick, headroom)));
         }
 
+        /// <summary>
+        /// Re-clamps a density/difficulty-scaled budget to the per-tick cap
+        /// and live headroom. Scaling must never exceed either.
+        /// </summary>
+        public static int ClampBudget(InfectionConfig config, int budget, int headroom)
+        {
+            if (config == null) return 0;
+            if (budget <= 0 || headroom <= 0) return 0;
+            return Math.Min(budget, Math.Min(config.MaxConvertsPerTick, headroom));
+        }
+
         /// <summary>Whether a single candidate sits within the conversion band around the player.</summary>
         public static bool IsEligible(InfectionConfig config, float distanceFromPlayer)
         {
@@ -88,6 +99,18 @@ namespace Extinction.Zombies.Infection
             bool driverIsPlayer,
             bool driverIsMissionEntity)
         {
+            return ShouldDeleteTrafficVehicle(
+                config, driverExists, driverIsPlayer, driverIsMissionEntity, false);
+        }
+
+        /// <summary>Same, but never touches a mission-critical vehicle (events).</summary>
+        public static bool ShouldDeleteTrafficVehicle(
+            InfectionConfig config,
+            bool driverExists,
+            bool driverIsPlayer,
+            bool driverIsMissionEntity,
+            bool vehicleIsMissionEntity)
+        {
             if (config == null)
             {
                 return false;
@@ -95,7 +118,7 @@ namespace Extinction.Zombies.Infection
 
             return ShouldDeleteTrafficVehicle(
                 config.Enabled, config.TotalInfection, config.DeleteTrafficVehicles,
-                driverExists, driverIsPlayer, driverIsMissionEntity);
+                driverExists, driverIsPlayer, driverIsMissionEntity, false, vehicleIsMissionEntity);
         }
 
         /// <summary>Primitive overload so the apocalypse profile decides without the infection config.</summary>
@@ -122,12 +145,29 @@ namespace Extinction.Zombies.Infection
             bool driverIsMissionEntity,
             bool vehicleHasPlayer)
         {
+            return ShouldDeleteTrafficVehicle(
+                featureEnabled, totalInfection, deleteTraffic,
+                driverExists, driverIsPlayer, driverIsMissionEntity, vehicleHasPlayer, false);
+        }
+
+        /// <summary>Same, but never touches a mission-critical vehicle (events).</summary>
+        public static bool ShouldDeleteTrafficVehicle(
+            bool featureEnabled,
+            bool totalInfection,
+            bool deleteTraffic,
+            bool driverExists,
+            bool driverIsPlayer,
+            bool driverIsMissionEntity,
+            bool vehicleHasPlayer,
+            bool vehicleIsMissionEntity)
+        {
             if (!featureEnabled || !totalInfection || !deleteTraffic)
             {
                 return false;
             }
 
             if (vehicleHasPlayer) return false;
+            if (vehicleIsMissionEntity) return false;
             return driverExists && !driverIsPlayer && !driverIsMissionEntity;
         }
 

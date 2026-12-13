@@ -69,5 +69,17 @@ namespace Extinction.Zombies
         {
             _positions.Clear();
         }
+
+        /// <summary>
+        /// Replaces tracked positions wholesale (per-tick re-sync from live
+        /// instances). Prevents stale spawn-time positions from skewing the
+        /// local density cap as zombies chase and migrate.
+        /// </summary>
+        public void RefreshPositions(System.Collections.Generic.IList<WorldPosition> positions)
+        {
+            _positions.Clear();
+            if (positions == null) return;
+            foreach (var position in positions) _positions.Add(position);
+        }
     }
 }

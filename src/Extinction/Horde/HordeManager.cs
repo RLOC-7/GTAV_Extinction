@@ -220,7 +220,8 @@ namespace Extinction.Horde
 
         /// <summary>
         /// Debug helper: creates a horde near the player immediately. Returns
-        /// the number of members queued, or 0 when it could not spawn.
+        /// 1 when the horde formed, 0 when it could not spawn (cap, ground,
+        /// safe zone). Never forms inside safe ground.
         /// </summary>
         public int SpawnHordeNearPlayer(int? memberCountOverride)
         {
@@ -231,6 +232,14 @@ namespace Extinction.Horde
             }
 
             _playerPosition = ToWorld(player.Position);
+            try
+            {
+                if (_zombieManager != null && _zombieManager.IsProtectedPosition(_playerPosition))
+                {
+                    return 0;
+                }
+            }
+            catch { }
             return TrySpawnHorde(memberCountOverride) ? 1 : 0;
         }
 
@@ -244,31 +253,49 @@ namespace Extinction.Horde
             // manual ones (debug hotkey) may fill up to the hard global cap so a
             // full world does not silently reject the player's request.
             var ceiling = fromDirector ? DesiredPopulation : _zombieManager.MaxGlobal;
-            var headroom = ceiling - _zombieManager.ZombieCount - _zombieManager.QueuedSpawnCount;
+            var headroom = ceiling - _zombieManager.ZombieCount - _zombieManager.QueuedSpawnCount
+                - (_zombieManager.HasPendingSpawn ? 1 : 0);
             if (headroom < size)
             {
                 return false;
             }
 
             var center = PickHordeCenter(_hordeConfig.SpawnRingMin, _hordeConfig.SpawnRingMax);
+            if (center == null)
+            {
+                Logger.Debug("Horde spawn skipped: no valid ground in ring.");
+                return false;
+            }
             var nowMs = (long)Environment.TickCount;
 
-            var horde = new Horde(_nextHordeId++, center, nowMs)
+            var horde = new Horde(_nextHordeId++, center.Value, nowMs)
             {
                 ThreatLevel = Math.Max(1, size / 4)
             };
 
-            var centerThreat = Zones.ZonePolicy.ResolveCurrentZone(center, _zoneManager?.Zones)?.Threat ?? Zones.ZoneThreat.Low;
+            var centerThreat = Zones.ZonePolicy.ResolveCurrentZone(center.Value, _zoneManager?.Zones)?.Threat ?? Zones.ZoneThreat.Low;
             for (var i = 0; i < size; i++)
             {
-                var memberPosition = PickMemberPosition(center, _hordeConfig.Radius);
+                WorldPosition? memberPosition = null;
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    var candidate = PickMemberPosition(center.Value, _hordeConfig.Radius);
+                    try
+                    {
+                        if (_zombieManager != null && !_zombieManager.IsSpawnLegal(candidate)) continue;
+                    }
+                    catch { }
+                    memberPosition = candidate;
+                    break;
+                }
+                if (memberPosition == null) continue;
                 var typeConfig = ZombieTypeConfigParser.PickForThreat(_zombieManager.ZombieTypes, _random.NextDouble(), centerThreat);
                 if (typeConfig == null)
                 {
                     continue;
                 }
 
-                if (_zombieManager.QueueSpawn(typeConfig.Type, memberPosition, isHordeMember: true, hordeId: horde.Id))
+                if (_zombieManager.QueueSpawn(typeConfig.Type, memberPosition.Value, isHordeMember: true, hordeId: horde.Id))
                 {
                     horde.PendingSpawnCount++;
                 }
@@ -276,7 +303,7 @@ namespace Extinction.Horde
 
             if (horde.PendingSpawnCount == 0)
             {
-                Logger.Warning("Horde {0} could not queue any members at {1}.", horde.Id, center);
+                Logger.Warning("Horde {0} could not queue any members at {1}.", horde.Id, center.Value);
                 return false;
             }
 
@@ -297,7 +324,7 @@ namespace Extinction.Horde
             if (horde.State == HordeState.Dormant)
             {
                 if (horde.PendingSpawnCount > 0 &&
-                    _lastTickMs - horde.CreatedMs > DormantDissolveTimeoutMs)
+                    Core.GameClock.ElapsedMs(_lastTickMs, horde.CreatedMs) > DormantDissolveTimeoutMs)
                 {
                     Logger.Warning("Horde {0} never finished spawning; dissolving.", horde.Id);
                     ReleaseHorde(horde);
@@ -306,15 +333,25 @@ namespace Extinction.Horde
 
                 if (horde.PendingSpawnCount == 0)
                 {
+                    // Fully-failed hordes never roam empty for 60s in a slot.
+                    if (horde.MemberIds.Count == 0)
+                    {
+                        Logger.Debug("Horde {0} dissolved (no members spawned).", horde.Id);
+                        ReleaseHorde(horde);
+                        return false;
+                    }
                     Enter(horde, HordeState.Roaming);
                 }
 
                 return true;
             }
 
-            if (horde.Center.DistanceTo(_playerPosition) > _hordeConfig.MaxHordePlayerDistance)
+            float hdx = horde.Center.X - _playerPosition.X;
+            float hdy = horde.Center.Y - _playerPosition.Y;
+            float hdist2D = (float)Math.Sqrt(hdx * hdx + hdy * hdy);
+            if (hdist2D > _hordeConfig.MaxHordePlayerDistance)
             {
-                Logger.Info("Horde {0} dispersed (reason=distance, dist={1:F0}m, members={2}).", horde.Id, horde.Center.DistanceTo(_playerPosition), horde.MemberIds.Count);
+                Logger.Info("Horde {0} dispersed (reason=distance, dist={1:F0}m, members={2}).", horde.Id, hdist2D, horde.MemberIds.Count);
                 ReleaseHorde(horde);
                 return false;
             }
@@ -447,6 +484,12 @@ namespace Extinction.Horde
             var horde = FindHorde(hordeId);
             if (horde == null)
             {
+                // Late arrival after dissolve: demote so it isn't
+                // un-cullable forever as an orphaned horde member.
+                if (zombieId >= 0)
+                {
+                    try { _zombieManager.SetHordeFlags(zombieId, false, null); } catch { }
+                }
                 return;
             }
 
@@ -475,7 +518,7 @@ namespace Extinction.Horde
             return null;
         }
 
-        private WorldPosition PickHordeCenter(float minDistance, float maxDistance)
+        private WorldPosition? PickHordeCenter(float minDistance, float maxDistance)
         {
             for (var attempt = 0; attempt < MaxSpawnPickAttempts; attempt++)
             {
@@ -493,11 +536,18 @@ namespace Extinction.Horde
                         if (_zoneManager != null && _zoneManager.IsSpawnBlocked(ground.Value)) continue;
                     }
                     catch { }
+                    try
+                    {
+                        // Never form inside safe ground (instant dissolve).
+                        if (_zombieManager != null && _zombieManager.IsProtectedPosition(ground.Value)) continue;
+                    }
+                    catch { }
                     return ground.Value;
                 }
             }
 
-            return WorldGeometry.GroundClamp(_playerPosition.X, _playerPosition.Y, _playerPosition.Z);
+            // No valid ground: fail instead of dropping the horde on the player.
+            return null;
         }
 
         private WorldPosition PickMemberPosition(WorldPosition center, float radius)

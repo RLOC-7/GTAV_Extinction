@@ -25,16 +25,32 @@ namespace Extinction.Progression
 
         public void Initialize()
         {
-            var cfg = _context.Configuration;
-            _hudScale = Math.Max(0.5f, Math.Min(2f, (float)cfg.GetDouble("Hud", "Scale", 1.0)));
-            _hudOffsetX = (float)cfg.GetDouble("Hud", "OffsetX", 0.0);
-            _hudOffsetY = (float)cfg.GetDouble("Hud", "OffsetY", 0.0);
-            _hudLayout = cfg.GetString("Hud", "Layout", "IconOnlyRight");
+            RefreshHudTransform();
             Logger.Info("Progression HUD initialized.");
+        }
+
+        /// <summary>
+        /// Re-reads the shared [Hud] transform every tick so the rank badge
+        /// follows F10 moves/scale live (SurvivalHud persists them).
+        /// </summary>
+        private void RefreshHudTransform()
+        {
+            try
+            {
+                var cfg = _context.Configuration;
+                if (cfg == null) return;
+                _hudScale = Math.Max(0.5f, Math.Min(2f, (float)cfg.GetDouble("Hud", "Scale", 1.0)));
+                _hudOffsetX = (float)cfg.GetDouble("Hud", "OffsetX", 0.0);
+                _hudOffsetY = (float)cfg.GetDouble("Hud", "OffsetY", 0.0);
+                var layout = cfg.GetString("Hud", "Layout", "IconOnlyRight");
+                if (!string.IsNullOrEmpty(layout)) _hudLayout = layout;
+            }
+            catch { }
         }
 
         public void Tick()
         {
+            RefreshHudTransform();
             var progression = Progression();
             if (progression == null) return;
             var player = GamePlayer.TryGetPed();

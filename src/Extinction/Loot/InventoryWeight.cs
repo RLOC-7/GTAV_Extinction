@@ -55,6 +55,7 @@ namespace Extinction.Loot
                 case "ELECTRONICS": return 0.3;
                 case "PARKMETER": return 4.0;
                 case "LOCKPICK": return 0.2;
+                case "JERRYCAN": return 1.5;
                 case "NAILS": return 0.05;
                 case "BARBEDWIRE": return 0.6;
                 default:

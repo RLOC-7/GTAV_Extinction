@@ -54,11 +54,17 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond a scheduled revive fires (0 = none).</summary>
         public long ReviveAtMs { get; set; }
 
+        /// <summary>True for debug-spawned zombies (F9): their kills grant no XP.</summary>
+        public bool IsDebugSpawn { get; set; }
+
         /// <summary>
         /// True while the zombie belongs to a horde. Horde members skip the
         /// distance culling so a migrating horde does not fall apart.
         /// </summary>
         public bool IsHordeMember { get; set; }
+
+        /// <summary>Owning horde id (-1 when none); preserved across re-queues.</summary>
+        public int HordeId { get; set; } = -1;
 
         /// <summary>
         /// Optional world point the horde wants this zombie to walk toward.
@@ -89,7 +95,7 @@ namespace Extinction.Zombies
         public long NextLosCheckMs { get; set; }
 
         /// <summary>Last line-of-sight result (true = clear).</summary>
-        public bool LastLosResult { get; set; } = true;
+        public bool LastLosResult { get; set; }
 
         /// <summary>Game-clock millisecond the target was last seen clearly (0 = never).</summary>
         public long LastSeenTargetMs { get; set; }

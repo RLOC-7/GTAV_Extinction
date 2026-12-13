@@ -270,5 +270,30 @@ namespace Extinction.Tests
             Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(true, true, true, true, false, false, true));
             Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(true, true, true, false, false, false, false));
         }
+
+        [Fact]
+        public void ShouldDeleteTrafficVehicleKeepsMissionVehicle()
+        {
+            Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(true, true, true, true, false, false, false, true));
+            Assert.True(InfectionPolicy.ShouldDeleteTrafficVehicle(true, true, true, true, false, false, false, false));
+            var config = Config();
+            config.TotalInfection = true;
+            config.DeleteTrafficVehicles = true;
+            Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(config, true, false, false, true));
+            Assert.True(InfectionPolicy.ShouldDeleteTrafficVehicle(config, true, false, false, false));
+        }
+
+        [Theory]
+        [InlineData(10, 5, 3)]
+        [InlineData(2, 5, 2)]
+        [InlineData(10, 0, 0)]
+        [InlineData(0, 5, 0)]
+        [InlineData(-1, 5, 0)]
+        public void ClampBudgetRespectsCapAndHeadroom(int budget, int headroom, int expected)
+        {
+            var config = Config();
+            config.MaxConvertsPerTick = 3;
+            Assert.Equal(expected, InfectionPolicy.ClampBudget(config, budget, headroom));
+        }
     }
 }

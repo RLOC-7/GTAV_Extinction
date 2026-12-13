@@ -1,4 +1,5 @@
 using System;
+using Extinction.Core;
 
 namespace Extinction.World
 {
@@ -58,7 +59,7 @@ namespace Extinction.World
         public static float FallProgress(long nowMs, long fallStartMs, long fallMs)
         {
             if (fallMs <= 0) return 1f;
-            float p = (nowMs - fallStartMs) / (float)fallMs;
+            float p = GameClock.ElapsedMs(nowMs, fallStartMs) / (float)fallMs;
             if (p < 0f) return 0f;
             if (p > 1f) return 1f;
             return p;
@@ -76,7 +77,7 @@ namespace Extinction.World
 
         public static bool FlareDue(long nowMs, long lastFlareMs, long intervalMs)
         {
-            return nowMs - lastFlareMs > intervalMs;
+            return GameClock.ElapsedMs(nowMs, lastFlareMs) > intervalMs;
         }
 
         public static bool WarnDue(long nowMs, long expireMs, long warnBeforeMs, bool alreadyWarned)
@@ -111,7 +112,7 @@ namespace Extinction.World
 
         public static bool FlybyTimedOut(long nowMs, long flyStartMs, long timeoutMs)
         {
-            return timeoutMs > 0 && nowMs - flyStartMs >= timeoutMs;
+            return timeoutMs > 0 && GameClock.ElapsedMs(nowMs, flyStartMs) >= timeoutMs;
         }
 
         public static void FallStep(
@@ -148,6 +149,31 @@ namespace Extinction.World
             if (max < min) max = min;
             int count = min + (int)(roll * (max - min + 1));
             return Math.Max(min, Math.Min(max, count));
+        }
+
+        /// <summary>
+        /// Swept ground for one physics step: the highest validated probe
+        /// between step start and end, so terrain rising between probes
+        /// still triggers landing instead of tunneling.
+        /// </summary>
+        public static float SweptGroundZ(float startGroundZ, float endGroundZ)
+        {
+            return Math.Max(startGroundZ, endGroundZ);
+        }
+
+        /// <summary>
+        /// Near-ground substep: caps dt so the crate moves at most maxStepM
+        /// vertically per step when close to the ground. Far above ground
+        /// (or slow) the step passes through unchanged.
+        /// </summary>
+        public static float ClampFallDt(float dt, float fallSpeed, float distToGround, float maxStepM)
+        {
+            const float NearGroundM = 30f;
+            if (fallSpeed <= 0f || distToGround <= 0f || distToGround >= NearGroundM) return dt;
+            if (maxStepM <= 0f) return dt;
+            float maxDt = maxStepM / fallSpeed;
+            if (maxDt < dt) return Math.Max(0.05f, maxDt);
+            return dt;
         }
     }
 }

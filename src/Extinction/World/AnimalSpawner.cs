@@ -104,7 +104,7 @@ namespace Extinction.World
                 catch { }
             }
 
-            if (nowMs - _lastSpawnMs < _respawnMs) return;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastSpawnMs) < _respawnMs) return;
             _lastSpawnMs = nowMs;
             foreach (var spot in _spots)
             {

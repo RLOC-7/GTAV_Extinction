@@ -1,6 +1,6 @@
 using System;
-using System.Drawing;
 using Extinction.Core;
+using Extinction.UI;
 using Extinction.World;
 using GTA.UI;
 using LemonUI;
@@ -18,8 +18,6 @@ namespace Extinction.Debug
     /// </summary>
     public sealed class DebugMenuHud : IGameSystem, IFrequencyTickable
     {
-        private static readonly Color Neon = Color.FromArgb(255, 0, 255, 102);
-
         private static readonly WorldEventType[] EventOrder =
         {
             WorldEventType.SupplyDrop,
@@ -34,6 +32,7 @@ namespace Extinction.Debug
 
         private readonly GameContext _context;
         private readonly DebugManager _debugManager;
+        private readonly MenuShellState _shell = new MenuShellState();
         private ObjectPool _pool;
         private NativeMenu _menu;
         private NativeMenu _zombieMenu;
@@ -76,42 +75,24 @@ namespace Extinction.Debug
             catch { return false; }
         }
 
-        private bool AnySubmenuVisible()
-        {
-            try
-            {
-                return (_zombieMenu != null && _zombieMenu.Visible)
-                    || (_eventMenu != null && _eventMenu.Visible)
-                    || (_playerMenu != null && _playerMenu.Visible)
-                    || (_itemMenu != null && _itemMenu.Visible)
-                    || (_worldMenu != null && _worldMenu.Visible);
-            }
-            catch { return false; }
-        }
-
         /// <summary>
         /// Keeps exactly one menu visible: opening a submenu hides the
         /// parent even if LemonUI leaves both visible (overlap + dual
         /// navigation). Safe to call redundantly (same-value assigns no-op).
         /// </summary>
-        private void OnSubmenuShown(object sender, EventArgs e)
+        private void HideMain()
         {
             try { if (_menu != null && _menu.Visible) _menu.Visible = false; } catch { }
         }
 
         /// <summary>
-        /// Restores the parent when a submenu closes, unless the whole
+        /// Restores the parent when the last submenu closes, unless the whole
         /// session is being hidden (Toggle/Close suppress the restore).
         /// Converges with LemonUI's own Back() parent restore.
         /// </summary>
-        private void OnSubmenuClosed(object sender, EventArgs e)
+        private void RestoreMain()
         {
-            try
-            {
-                if (_suppressRestore) return;
-                if (_menu != null && !_menu.Visible && !AnySubmenuVisible()) _menu.Visible = true;
-            }
-            catch { }
+            try { if (_menu != null && !_menu.Visible) _menu.Visible = true; } catch { }
         }
 
         public void Initialize()
@@ -133,34 +114,17 @@ namespace Extinction.Debug
         {
             var menu = new NativeMenu(title, subtitle);
             _pool.Add(menu);
-            menu.Shown += OnSubmenuShown;
-            menu.Closed += OnSubmenuClosed;
+            MenuShell.WireSubmenu(title, menu, _shell, HideMain, () => _suppressRestore, RestoreMain);
             var entry = new NativeSubmenuItem(menu, _menu) { Title = title };
-            ApplyNeon(entry);
+            MenuShell.ApplyNeon(entry);
             _menu.Add(entry);
             return menu;
         }
 
-        private static void ApplyNeon(NativeItem item)
-        {
-            try
-            {
-                item.Colors.BackgroundHovered = Neon;
-                item.Colors.TitleHovered = Color.Black;
-            }
-            catch { }
-        }
-
         private NativeItem AddAction(NativeMenu menu, string title, Action action)
         {
-            var item = new NativeItem(title);
-            item.Activated += (sender, e) =>
-            {
-                try { action(); } catch (Exception ex) { Logger.Debug("Admin action failed: {0}", ex.Message); }
-            };
-            ApplyNeon(item);
-            menu.Add(item);
-            return item;
+            return MenuShell.AddAction(menu, title, action,
+                ex => Logger.Debug("Admin action failed: {0}", ex.Message));
         }
 
         private void BuildZombieMenu()
@@ -168,7 +132,7 @@ namespace Extinction.Debug
             _zombieMenu = NewSubmenu("Zumbis", "Spawn e limpeza");
             _zombieInfoItem = new NativeItem("Zumbis: ?");
             _zombieInfoItem.Activated += (sender, e) => Safe(() => _debugManager.LogZombies());
-            ApplyNeon(_zombieInfoItem);
+            MenuShell.ApplyNeon(_zombieInfoItem);
             _zombieMenu.Add(_zombieInfoItem);
 
             AddAction(_zombieMenu, "Spawn 5 zumbis", () => _debugManager.SpawnZombies(5));
@@ -187,7 +151,7 @@ namespace Extinction.Debug
                 var item = new NativeItem(AdminMenuLabels.EventLabel(type));
                 string id = type.ToString();
                 item.Activated += (sender, e) => Safe(() => _debugManager.FireEvent(id));
-                ApplyNeon(item);
+                MenuShell.ApplyNeon(item);
                 _eventMenu.Add(item);
                 _eventItems[i] = item;
             }
@@ -198,7 +162,7 @@ namespace Extinction.Debug
             _playerMenu = NewSubmenu("Player", "Cheats e status");
             _playerInfoItem = new NativeItem("H:? T:? F:? Nv:?");
             _playerInfoItem.Activated += (sender, e) => Safe(() => _debugManager.LogStatus());
-            ApplyNeon(_playerInfoItem);
+            MenuShell.ApplyNeon(_playerInfoItem);
             _playerMenu.Add(_playerInfoItem);
 
             AddAction(_playerMenu, "Curar tudo", () => _debugManager.CheatHeal());
@@ -221,8 +185,8 @@ namespace Extinction.Debug
             });
             _playerMenu.Add(_overlayItem);
 
-            ApplyNeon(_debugItem);
-            ApplyNeon(_overlayItem);
+            MenuShell.ApplyNeon(_debugItem);
+            MenuShell.ApplyNeon(_overlayItem);
         }
 
         private void BuildItemMenu()
@@ -280,6 +244,7 @@ namespace Extinction.Debug
             Give("Electronics", 5, "Eletronicos x5");
             Give("Parkmeter", 1, "Parquimetro x1");
             Give("Lockpick", 3, "Gazua x3");
+            Give("JerryCan", 2, "Galao de gasolina x2");
         }
 
         private void Give(string id, int count, string label)
@@ -292,7 +257,7 @@ namespace Extinction.Debug
             _worldMenu = NewSubmenu("Mundo", "Ruido, zona e status");
             _zoneItem = new NativeItem("Zona: ?");
             _zoneItem.Activated += (sender, e) => Safe(() => _debugManager.LogZone());
-            ApplyNeon(_zoneItem);
+            MenuShell.ApplyNeon(_zoneItem);
             _worldMenu.Add(_zoneItem);
 
             AddAction(_worldMenu, "Noise burst", () => _debugManager.BurstNoise());
@@ -311,13 +276,14 @@ namespace Extinction.Debug
             if (AnyMenuOpen())
             {
                 _suppressRestore = true;
-                try { _pool?.HideAll(); } catch { }
+                try { _shell.HideAll(); _pool?.HideAll(); } catch { }
                 finally { _suppressRestore = false; }
             }
             else
             {
                 CloseOtherMenus();
                 RefreshDynamicLabels();
+                _shell.ShowMain();
                 _menu.Visible = true;
             }
         }
@@ -325,7 +291,7 @@ namespace Extinction.Debug
         public void Close()
         {
             _suppressRestore = true;
-            try { _pool?.HideAll(); } catch { }
+            try { _shell.HideAll(); _pool?.HideAll(); } catch { }
             finally { _suppressRestore = false; }
         }
 
@@ -339,7 +305,11 @@ namespace Extinction.Debug
 
         public void Tick()
         {
-            if (!IsOpen) return;
+            if (!IsOpen)
+            {
+                try { _shell.HideAll(); } catch { }
+                return;
+            }
             try
             {
                 RefreshDynamicLabels();
@@ -427,7 +397,7 @@ namespace Extinction.Debug
 
         public void Shutdown()
         {
-            try { _pool?.HideAll(); } catch { }
+            try { _shell.HideAll(); _pool?.HideAll(); } catch { }
         }
     }
 }

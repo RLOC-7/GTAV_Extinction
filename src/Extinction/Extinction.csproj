@@ -70,7 +70,7 @@
     <Copy SourceFiles="@(LemonUIDll)" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="$(OutputPath)Extinction.dll" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
     <MakeDir Directories="$(GTAVScriptsDir)\config" Condition="Exists('$(GTAVScriptsDir)')" />
-    <Copy SourceFiles="$(OutputPath)config\extinction.ini" DestinationFolder="$(GTAVScriptsDir)\config" Condition="Exists('$(OutputPath)config\extinction.ini')" />
+    <Copy SourceFiles="$(OutputPath)config\extinction.ini" DestinationFolder="$(GTAVScriptsDir)\config" Condition="Exists('$(GTAVScriptsDir)') And Exists('$(OutputPath)config\extinction.ini')" />
     <MakeDir Directories="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="@(HudAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="@(HudAttribution)" DestinationFolder="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />

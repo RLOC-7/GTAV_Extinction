@@ -1,0 +1,289 @@
+using System;
+using System.Collections.Generic;
+using Extinction.Core;
+using GTA;
+
+namespace Extinction.World.Events
+{
+    /// <summary>
+    /// Convoy: a military formation driving a fixed route. The player
+    /// revealing it, getting detected, or destroying the cargo turns the
+    /// escort hostile on foot; the column escapes at the final waypoint.
+    /// One convoy at a time. Stateful event — owns its convoys across ticks.
+    /// Logic moved verbatim from the scheduler; game access flows through
+    /// <see cref="IConvoyWorld"/>.
+    /// </summary>
+    public sealed class ConvoyEvent : IWorldEvent
+    {
+        private static readonly VehicleSeat[] CrewSeats = new VehicleSeat[]
+        {
+            VehicleSeat.Driver,
+            VehicleSeat.Passenger,
+            VehicleSeat.LeftRear,
+            VehicleSeat.RightRear
+        };
+
+        private sealed class Convoy
+        {
+            public WorldPosition Target;
+            public readonly List<Vehicle> Vehicles = new List<Vehicle>();
+            public readonly List<Ped> Peds = new List<Ped>();
+            public readonly List<Blip> Blips = new List<Blip>();
+            public int Phase;
+            public long ExpireMs;
+            public long LastRetaskMs;
+            public long LastCombatMs;
+            public int WaypointIndex;
+            public int RouteIndex;
+            public bool BlipRevealed;
+        }
+
+        private readonly GameContext _context;
+        private readonly ConvoyConfig _config;
+        private readonly Random _rng;
+        private readonly IConvoyWorld _world;
+        private readonly List<Convoy> _convoys = new List<Convoy>();
+
+        public ConvoyEvent(GameContext context, ConvoyConfig config, Random rng, IConvoyWorld world)
+        {
+            _context = context ?? throw new ArgumentNullException(nameof(context));
+            _config = config ?? throw new ArgumentNullException(nameof(config));
+            _rng = rng ?? throw new ArgumentNullException(nameof(rng));
+            _world = world ?? throw new ArgumentNullException(nameof(world));
+        }
+
+        public WorldEventType Type => WorldEventType.Convoy;
+
+        /// <summary>Live convoys (for status reporting; at most one).</summary>
+        public int ActiveCount => _convoys.Count;
+
+        public bool Fire(Ped player, WorldPosition playerPos, long nowMs)
+        {
+            if (_convoys.Count > 0)
+            {
+                _context.Logger.Debug("Convoy skipped: convoy already active.");
+                return false;
+            }
+            long lifeMs = _world.GetLifeMs();
+            var routes = ConvoyRoutePolicy.Routes();
+            int routeIdx = ConvoyRoutePolicy.PickRouteFrom(_rng.NextDouble(), _config.Routes, routes.Length);
+            if (routeIdx < 0) return false;
+            var route = routes[routeIdx];
+            var start = route[0];
+            var first = route.Length > 1 ? route[1] : start;
+            float dirX = first.X - start.X;
+            float dirY = first.Y - start.Y;
+            var convoy = new Convoy
+            {
+                ExpireMs = nowMs + lifeMs,
+                Target = first,
+                Phase = 0,
+                WaypointIndex = 1,
+                RouteIndex = routeIdx,
+                LastRetaskMs = nowMs
+            };
+            string[] models = _config.Models.Length > 0 ? _config.Models : new[] { "CRUSADER" };
+            int crewIndex = 0;
+            for (int i = 0; i < models.Length; i++)
+            {
+                var slot = ConvoyRoutePolicy.FormationSlot(start, dirX, dirY, i, _config.FormationSpacing);
+                var ground = _world.FormationGround(slot);
+                var veh = _world.SpawnVehicle(models[i], ground, _world.PickHeading());
+                if (veh == null) continue;
+                _world.MakeMission(veh);
+                convoy.Vehicles.Add(veh);
+                Ped driver = null;
+                for (int s = 0; s < _config.CrewPerVehicle && s < CrewSeats.Length; s++)
+                {
+                    var seat = CrewSeats[s];
+                    if (!_world.IsSeatFree(veh, seat)) continue;
+                    var trooper = _world.SpawnTrooper(ground);
+                    if (trooper == null) continue;
+                    _world.MakeMission(trooper);
+                    convoy.Peds.Add(trooper);
+                    try
+                    {
+                        if (_world.ArmTrooper(trooper, _world.PickGun(crewIndex))) crewIndex++;
+                    }
+                    catch (Exception ex) { _context.Logger.Debug("Convoy arm failed: {0}", ex.Message); }
+                    if (_world.SeatPed(trooper, veh, seat) && seat == VehicleSeat.Driver) driver = trooper;
+                }
+                if (driver == null) driver = _world.GetDriver(veh);
+                if (driver == null) continue;
+                _world.DriveTo(driver, veh, first, _config.Speed);
+            }
+            if (convoy.Vehicles.Count == 0 && convoy.Peds.Count == 0) return false;
+            _convoys.Add(convoy);
+            string region = _world.RegionName(start);
+            _context.Logger.Info("Event: military convoy on route {0} near {1}.", routeIdx, region);
+            _world.Notify(EventText.SafeFormat(_config.NotifySighted, "Comboio militar avistado na região: {0}", region));
+            return true;
+        }
+
+        /// <summary>Advances all convoys along their routes and combats.</summary>
+        public void Update(Ped player, WorldPosition playerPos, long nowMs)
+        {
+            for (int i = _convoys.Count - 1; i >= 0; i--)
+            {
+                var convoy = _convoys[i];
+                if (EventPolicy.IsExpired(nowMs, convoy.ExpireMs))
+                {
+                    ReleaseConvoy(convoy);
+                    _convoys.RemoveAt(i);
+                    continue;
+                }
+                if (UpdateConvoy(convoy, playerPos, nowMs))
+                {
+                    ReleaseConvoy(convoy);
+                    _convoys.RemoveAt(i);
+                }
+            }
+        }
+
+        /// <summary>Releases every convoy (scheduler shutdown).</summary>
+        public void Reset()
+        {
+            foreach (var convoy in _convoys) ReleaseConvoy(convoy);
+            _convoys.Clear();
+        }
+
+        /// <summary>Drives the route and fights; true when the convoy ends.</summary>
+        private bool UpdateConvoy(Convoy convoy, WorldPosition playerPos, long nowMs)
+        {
+            var tuning = _world.GetUpdateTuning();
+            bool anyAlive = false;
+            foreach (var ped in convoy.Peds)
+            {
+                if (_world.IsAlivePed(ped)) { anyAlive = true; break; }
+            }
+            if (!anyAlive) return true;
+            Vehicle cargo = null;
+            if (convoy.Vehicles.Count > 1)
+            {
+                var c = convoy.Vehicles[1];
+                if (_world.ExistsVehicle(c)) cargo = c;
+            }
+            if (cargo == null)
+            {
+                foreach (var veh in convoy.Vehicles)
+                {
+                    if (_world.IsAliveVehicle(veh)) { cargo = veh; break; }
+                }
+            }
+            var anchor = cargo != null ? _world.VehiclePos(cargo) : convoy.Target;
+            float playerDist = (float)anchor.DistanceTo(playerPos);
+            if (!convoy.BlipRevealed && playerDist <= tuning.RevealM)
+            {
+                convoy.BlipRevealed = true;
+                var revealed = _world.CreateCargoBlip(cargo);
+                if (revealed != null) convoy.Blips.Add(revealed);
+            }
+            if (convoy.Phase == 0)
+            {
+                if (playerDist <= tuning.DetectM)
+                {
+                    convoy.Phase = 1;
+                    if (!convoy.BlipRevealed)
+                    {
+                        convoy.BlipRevealed = true;
+                        var alerted = _world.CreateCargoBlip(cargo);
+                        if (alerted != null) convoy.Blips.Add(alerted);
+                    }
+                    foreach (var ped in convoy.Peds) _world.DismountPed(ped);
+                    _world.Notify(_config.NotifyAlert);
+                    _world.Cue("ERROR", GameAudio.FrontendSet);
+                    _context.Logger.Info("Event: convoy alerted by player.");
+                }
+                else
+                {
+                    var routes = ConvoyRoutePolicy.Routes();
+                    int routeIdx = convoy.RouteIndex;
+                    if (routeIdx >= 0 && routeIdx < routes.Length)
+                    {
+                        var route = routes[routeIdx];
+                        if (convoy.WaypointIndex < 0 || convoy.WaypointIndex >= route.Length)
+                        {
+                            _context.Logger.Info("Event: convoy escaped at route end.");
+                            _world.Notify(_config.NotifyEscaped);
+                            return true;
+                        }
+                        var wp = route[convoy.WaypointIndex];
+                        var cp = cargo != null ? _world.VehiclePos(cargo) : convoy.Target;
+                        bool arrived = cargo != null && ConvoyRoutePolicy.HasArrived(
+                            cp.X - wp.X, cp.Y - wp.Y, tuning.WaypointRadius);
+                        if (arrived)
+                        {
+                            int next = ConvoyRoutePolicy.Advance(convoy.WaypointIndex, route.Length);
+                            if (next < 0)
+                            {
+                                _context.Logger.Info("Event: convoy escaped at route end.");
+                                _world.Notify(_config.NotifyEscaped);
+                                return true;
+                            }
+                            convoy.WaypointIndex = next;
+                            wp = route[next];
+                        }
+                        convoy.Target = wp;
+                        if (HuntersPolicy.RetaskDue(nowMs, convoy.LastRetaskMs, tuning.RetaskMs))
+                        {
+                            convoy.LastRetaskMs = nowMs;
+                            RetaskDrivers(convoy, wp);
+                        }
+                    }
+                    return false;
+                }
+            }
+            if (_world.IsVehicleGone(cargo))
+            {
+                if (convoy.Phase == 1)
+                {
+                    convoy.Phase = 2;
+                    if (_config.CargoBlastNoiseRadius > 0) _world.BlastNoise(anchor, _config.CargoBlastNoiseRadius);
+                    _world.Notify(_config.NotifyCargo);
+                    _context.Logger.Info("Event: convoy cargo destroyed, zombies may converge.");
+                }
+            }
+            if (GameClock.ElapsedMs(nowMs, convoy.LastCombatMs) < _config.CombatRetaskMs) return false;
+            convoy.LastCombatMs = nowMs;
+            var target = _world.GetPlayerPed();
+            if (target == null) return false;
+            foreach (var ped in convoy.Peds)
+            {
+                if (!_world.IsAlivePed(ped)) continue;
+                if (_world.IsInVehicle(ped)) continue;
+                _world.CombatPed(ped, target);
+            }
+            return false;
+        }
+
+        private void RetaskDrivers(Convoy convoy, WorldPosition dest)
+        {
+            foreach (var veh in convoy.Vehicles)
+            {
+                if (!_world.IsAliveVehicle(veh)) continue;
+                var driver = _world.GetDriver(veh);
+                if (!_world.IsAlivePed(driver)) continue;
+                _world.DriveTo(driver, veh, dest, _config.Speed);
+            }
+        }
+
+        private void ReleaseConvoy(Convoy convoy)
+        {
+            foreach (var blip in convoy.Blips)
+            {
+                try { _world.DeleteBlip(blip); }
+                catch { }
+            }
+            foreach (var ped in convoy.Peds)
+            {
+                try { _world.ReleasePed(ped); }
+                catch { }
+            }
+            foreach (var veh in convoy.Vehicles)
+            {
+                try { _world.DeleteVehicle(veh); }
+                catch { }
+            }
+        }
+    }
+}

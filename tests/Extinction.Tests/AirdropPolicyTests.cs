@@ -187,5 +187,26 @@ namespace Extinction.Tests
         {
             Assert.Equal(expected, AirdropPolicy.ShouldFinishEvac(dist, now, until, finishM));
         }
+
+        [Theory]
+        [InlineData(180f, 100f, true, 80f, 180f)]   // above clearance: keeps route
+        [InlineData(180f, 150f, true, 80f, 230f)]   // hillside: lifted above rock
+        [InlineData(180f, 0f, false, 80f, 180f)]    // blind probe: keeps route
+        [InlineData(180f, 150f, true, 0f, 180f)]    // disabled clearance: keeps route
+        public void FlySafeZ(float routeZ, float terrainZ, bool valid, float clearance, float expected)
+        {
+            Assert.Equal(expected, AirdropPolicy.FlySafeZ(routeZ, terrainZ, valid, clearance), 3);
+        }
+
+        [Theory]
+        [InlineData(200f, 150f, true, 30f, false)]  // clear above: release ok
+        [InlineData(170f, 150f, true, 30f, true)]   // only 20m over rock: unsafe
+        [InlineData(150f, 150f, true, 30f, true)]   // inside rock level: unsafe
+        [InlineData(100f, 150f, true, 30f, true)]   // below terrain: unsafe
+        [InlineData(100f, 150f, false, 30f, false)] // blind probe: not punished
+        public void ReleaseAltUnsafe(float planeZ, float terrainZ, bool valid, float margin, bool expected)
+        {
+            Assert.Equal(expected, AirdropPolicy.ReleaseAltUnsafe(planeZ, terrainZ, valid, margin));
+        }
     }
 }

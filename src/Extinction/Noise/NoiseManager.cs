@@ -102,7 +102,7 @@ namespace Extinction.Noise
             float stealthScale = StealthNoiseScale();
             var shooting = player.IsShooting;
             var weaponName = CurrentWeaponName(player);
-            if (shooting && !_wasShooting && nowMs - _lastGunshotMs >= _config.GunshotCooldownMs)
+            if (shooting && !_wasShooting && Core.GameClock.ElapsedMs(nowMs, _lastGunshotMs) >= _config.GunshotCooldownMs)
             {
                 double radius = CurrentWeaponSuppressed(player)
                     ? _config.SilencerRadius
@@ -141,7 +141,7 @@ namespace Extinction.Noise
                 inMovingVehicle = vehicle != null && vehicle.Exists() && vehicle.IsEngineRunning && vehicle.Speed > 1f;
             }
 
-            if (inMovingVehicle && !_wasInMovingVehicle && nowMs - _lastVehicleMs >= _config.VehicleCooldownMs)
+            if (inMovingVehicle && !_wasInMovingVehicle && Core.GameClock.ElapsedMs(nowMs, _lastVehicleMs) >= _config.VehicleCooldownMs)
             {
                 Emit(NoiseType.Vehicle, position, _config.VehicleRadius * stealthScale);
                 _lastVehicleMs = nowMs;
@@ -153,7 +153,7 @@ namespace Extinction.Noise
             var running = !inVehicle && !sprinting && player.IsRunning;
             var walking = !inVehicle && !sprinting && !running && player.IsWalking;
             double stepRadius = WeaponNoisePolicy.MovementRadius(sprinting, running, walking);
-            if (stepRadius > 0 && nowMs - _lastFootstepMs >= _config.FootstepCooldownMs)
+            if (stepRadius > 0 && Core.GameClock.ElapsedMs(nowMs, _lastFootstepMs) >= _config.FootstepCooldownMs)
             {
                 Emit(NoiseType.Footstep, position, (float)stepRadius * stealthScale);
                 _lastFootstepMs = nowMs;

@@ -1,3 +1,5 @@
+using Extinction.Core;
+
 namespace Extinction.Zombies
 {
     /// <summary>
@@ -30,7 +32,7 @@ namespace Extinction.Zombies
                 return true;
             }
 
-            if (nowMs - lastTaskMs >= retaskIntervalMs)
+            if (GameClock.ElapsedMs(nowMs, lastTaskMs) >= retaskIntervalMs)
             {
                 return true;
             }

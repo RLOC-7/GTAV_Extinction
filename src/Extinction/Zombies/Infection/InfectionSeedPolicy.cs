@@ -1,3 +1,5 @@
+using Extinction.Core;
+
 namespace Extinction.Zombies.Infection
 {
     /// <summary>
@@ -31,7 +33,7 @@ namespace Extinction.Zombies.Infection
                 return false;
             }
 
-            return nowMs - lastSeedMs >= config.SeedIntervalMs;
+            return GameClock.ElapsedMs(nowMs, lastSeedMs) >= config.SeedIntervalMs;
         }
     }
 }

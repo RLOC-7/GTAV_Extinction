@@ -67,6 +67,8 @@ namespace Extinction.Shelter
         private float _protectionRadius = Zones.SafeZonePolicy.DefaultTentRadius;
         private float _sleepEnemyRadius = 50f;
         private int _sleepHours = 8;
+        private bool _sleepWarnBlip = true;
+        private readonly Dictionary<int, Blip> _sleepWarnBlips = new Dictionary<int, Blip>();
 
         public float ProtectionRadius => _protectionRadius;
 
@@ -93,6 +95,7 @@ namespace Extinction.Shelter
             _protectionRadius = Zones.SafeZonePolicy.ClampTentRadius(cfg.GetDouble("SafeArea", "TentRadius", Zones.SafeZonePolicy.DefaultTentRadius));
             _sleepEnemyRadius = Math.Max(10f, (float)cfg.GetDouble("Shelter", "SleepEnemyRadius", 50.0));
             _sleepHours = Math.Max(1, Math.Min(12, cfg.GetInt("Shelter", "SleepHours", 8)));
+            _sleepWarnBlip = cfg.GetBool("Shelter", "SleepWarnBlip", true);
             var configPath = cfg.FilePath;
             _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_shelter.ini") : null;
             LoadShelter();
@@ -231,6 +234,11 @@ namespace Extinction.Shelter
                 Notify.Show("Esvazie o bau primeiro!");
                 return true;
             }
+            if (_pieces.Count > 0 || _hasWorkbench)
+            {
+                Notify.Show("Desmonte as construcoes primeiro!");
+                return true;
+            }
             var survival = Survival();
             if (survival == null) return false;
             if (survival.Inventory.Get("Tent") >= survival.Inventory.MaxPerItem)
@@ -251,7 +259,9 @@ namespace Extinction.Shelter
         {
             var player = GamePlayer.TryGetPed();
             var survival = Survival();
-            if (player == null || !player.Exists() || survival == null) return;
+            if (player == null || !player.Exists() || player.IsDead || survival == null) return;
+            try { if (player.IsInVehicle()) { Notify.Show("Saia do veiculo!"); return; } } catch { return; }
+            if (!HasShelter || !IsInTentSafezone(ToWorld(player.Position))) return;
             try
             {
                 int foes = 0;
@@ -261,10 +271,20 @@ namespace Extinction.Shelter
                     if (zombies != null) foes = zombies.HostilesNear(ToWorld(player.Position), _sleepEnemyRadius);
                 }
                 catch { }
+                try
+                {
+                    var survivors = _context.Services.Resolve<Survivors.SurvivorManager>();
+                    if (survivors != null) foes += survivors.HostilesNear(ToWorld(player.Position), _sleepEnemyRadius);
+                }
+                catch { }
                 if (foes > 0)
                 {
                     Notify.Show($"Inimigos proximos ({foes})! Limpe a area.");
                     Logger.Info("Sleep refused: {0} hostiles near.", foes);
+                    if (SleepBlipPolicy.ShouldWarnBlip(_sleepWarnBlip, foes))
+                    {
+                        try { ShowSleepWarnBlips(player); } catch { }
+                    }
                     return;
                 }
             }
@@ -297,8 +317,108 @@ namespace Extinction.Shelter
             }
             catch (Exception ex) { Logger.Debug("Sleep weather failed: {0}", ex.Message); }
             SaveShelter();
+            try { ClearSleepWarnBlips(); } catch { }
             Logger.Info("Slept at shelter (+{0}h).", _sleepHours);
             Notify.Show($"Descansado! +{_sleepHours}h, HP e vitais cheios");
+        }
+
+        /// <summary>
+        /// Tags every zombie and hostile survivor inside SleepEnemyRadius
+        /// with a persistent red blip (no cap). Blips survive until pruned
+        /// (area cleared) or sleep succeeds.
+        /// </summary>
+        private void ShowSleepWarnBlips(Ped player)
+        {
+            Zombies.ZombieManager zombies = null;
+            try { zombies = _context.Services.Resolve<Zombies.ZombieManager>(); } catch { }
+            Survivors.SurvivorManager survivors = null;
+            try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+            if (zombies == null && survivors == null) return;
+            Ped[] peds = null;
+            try { peds = GTA.World.GetNearbyPeds(player.Position, _sleepEnemyRadius); } catch { }
+            if (peds == null) return;
+            int tagged = 0;
+            foreach (var ped in peds)
+            {
+                try
+                {
+                    if (ped == null || !ped.Exists() || ped.IsDead) continue;
+                    bool foe = zombies != null && zombies.IsPedConverted(ped);
+                    bool bandit = !foe && survivors != null && survivors.IsHostile(ped.Handle);
+                    if (!foe && !bandit) continue;
+                    int handle = ped.Handle;
+                    if (_sleepWarnBlips.ContainsKey(handle)) continue;
+                    var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, handle);
+                    if (blip == null) continue;
+                    blip.Sprite = BlipSprite.Standard;
+                    blip.Color = BlipColor.Red;
+                    blip.Name = foe ? "Zumbi" : "Hostil";
+                    _sleepWarnBlips[handle] = blip;
+                    tagged++;
+                }
+                catch { }
+            }
+            if (tagged > 0) Logger.Info("Sleep warn: {0} threat blips shown.", tagged);
+        }
+
+        private void PruneSleepWarnBlips()
+        {
+            if (_sleepWarnBlips.Count == 0) return;
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists())
+            {
+                ClearSleepWarnBlips();
+                return;
+            }
+            HashSet<int> alive = null;
+            try
+            {
+                Zombies.ZombieManager zombies = null;
+                try { zombies = _context.Services.Resolve<Zombies.ZombieManager>(); } catch { }
+                Survivors.SurvivorManager survivors = null;
+                try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                if (zombies == null && survivors == null) return;
+                var peds = GTA.World.GetNearbyPeds(player.Position, _sleepEnemyRadius);
+                if (peds == null) return;
+                alive = new HashSet<int>();
+                foreach (var ped in peds)
+                {
+                    try
+                    {
+                        if (ped == null || !ped.Exists() || ped.IsDead) continue;
+                        if (zombies != null && zombies.IsPedConverted(ped)) alive.Add(ped.Handle);
+                        else if (survivors != null && survivors.IsHostile(ped.Handle)) alive.Add(ped.Handle);
+                    }
+                    catch { }
+                }
+            }
+            catch { return; }
+            var gone = new List<int>();
+            foreach (var kv in _sleepWarnBlips)
+            {
+                if (!alive.Contains(kv.Key)) gone.Add(kv.Key);
+            }
+            foreach (int handle in gone)
+            {
+                try
+                {
+                    if (_sleepWarnBlips.TryGetValue(handle, out var blip) && blip != null)
+                    {
+                        try { blip.Delete(); } catch { }
+                    }
+                }
+                catch { }
+                _sleepWarnBlips.Remove(handle);
+            }
+        }
+
+        private void ClearSleepWarnBlips()
+        {
+            foreach (var kv in _sleepWarnBlips)
+            {
+                try { kv.Value?.Delete(); } catch { }
+            }
+            _sleepWarnBlips.Clear();
         }
 
         public bool Deposit(string id, int qty = int.MaxValue)
@@ -311,7 +431,7 @@ namespace Extinction.Shelter
             int want = qty <= 0 ? have : Math.Min(have, qty);
             int stored = _storage.TryGetValue(id, out var s) ? s : 0;
             int space = StorageCapPerItem - stored;
-            if (space <= 0) { Notify.Show("Bau cheio!"); return true; }
+            if (space <= 0) { Notify.Show("Bau cheio!"); return false; }
             int move = Math.Min(want, space);
             if (!survival.Inventory.Consume(id, move)) return false;
             _storage[id] = stored + move;
@@ -324,12 +444,12 @@ namespace Extinction.Shelter
         {
             var survival = Survival();
             if (survival == null || string.IsNullOrEmpty(id)) return false;
-            if (id.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)) return WithdrawWeapon(id);
+            if (id.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)) return WithdrawWeapon(id, qty);
             if (!_storage.TryGetValue(id, out var stored) || stored <= 0) return false;
             if (survival.Inventory.Get(id) >= survival.Inventory.MaxPerItem)
             {
                 Notify.Show("Mochila cheia!");
-                return true;
+                return false;
             }
             int want = qty <= 0 ? stored : Math.Min(stored, qty);
             int move = Math.Min(want, survival.Inventory.MaxPerItem - survival.Inventory.Get(id));
@@ -392,6 +512,9 @@ namespace Extinction.Shelter
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists()) return false;
             if (!TryParseWeaponHash(id, out var hash)) return false;
+            int stored = _storage.TryGetValue(id, out var s) ? s : 0;
+            int space = StorageCapPerItem - stored;
+            if (space <= 0) { Notify.Show("Bau cheio!"); return false; }
             int ammo = 0;
             try
             {
@@ -400,33 +523,43 @@ namespace Extinction.Shelter
                 Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
             }
             catch (Exception ex) { Logger.Debug("Weapon deposit failed: {0}", ex.Message); return false; }
-            int stored = _storage.TryGetValue(id, out var s) ? s : 0;
-            _storage[id] = stored + Math.Max(0, ammo);
+            int move = Math.Min(Math.Max(0, ammo), space);
+            _storage[id] = stored + move;
+            int leftover = Math.Max(0, ammo) - move;
+            if (leftover > 0)
+            {
+                // Chest full mid-deposit: hand the excess back so no ammo is lost.
+                try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, leftover, false, false); } catch { }
+            }
             StorageVersion++;
             SaveShelter();
-            Logger.Info("Weapon stored: {0} ({1} ammo).", id, ammo);
+            Logger.Info("Weapon stored: {0} ({1} ammo).", id, move);
             Notify.Show("Arma guardada!");
             return true;
         }
 
-        private bool WithdrawWeapon(string id)
+        private bool WithdrawWeapon(string id, int qty = int.MaxValue)
         {
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists()) return false;
             if (!TryParseWeaponHash(id, out var hash)) return false;
             if (!_storage.TryGetValue(id, out var stored) || stored < 0) return false;
+            int want = qty <= 0 ? stored : Math.Min(stored, qty);
+            if (want <= 0) return false;
             try
             {
                 bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(1, stored), false, false);
-                else if (stored > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, stored);
+                if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(1, want), false, false);
+                else if (want > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, want);
                 Function.Call(Hash.SET_CURRENT_PED_WEAPON, player, (uint)hash, true);
             }
             catch (Exception ex) { Logger.Debug("Weapon withdraw failed: {0}", ex.Message); return false; }
-            _storage.Remove(id);
+            int left = stored - want;
+            if (left > 0) _storage[id] = left;
+            else _storage.Remove(id);
             StorageVersion++;
             SaveShelter();
-            Logger.Info("Weapon taken: {0} ({1} ammo).", id, stored);
+            Logger.Info("Weapon taken: {0} ({1} ammo).", id, want);
             Notify.Show("Arma retirada!");
             return true;
         }
@@ -654,7 +787,7 @@ namespace Extinction.Shelter
                 recipe.Station = cfg.GetString(section, "Station", string.Empty) ?? string.Empty;
                 foreach (var key in cfg.GetKeys(section))
                 {
-                    if (key.Equals("Result", StringComparison.OrdinalIgnoreCase) || key.Equals("Count", StringComparison.OrdinalIgnoreCase) || key.Equals("Basic", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (key.Equals("Result", StringComparison.OrdinalIgnoreCase) || key.Equals("Count", StringComparison.OrdinalIgnoreCase) || key.Equals("Basic", StringComparison.OrdinalIgnoreCase) || key.Equals("Station", StringComparison.OrdinalIgnoreCase)) continue;
                     int qty = cfg.GetInt(section, key, 0);
                     if (qty > 0) recipe.Ingredients[key] = qty;
                 }
@@ -1431,6 +1564,7 @@ namespace Extinction.Shelter
             try { TickManualGates(nowMs); } catch { }
             if (Core.GameClock.ElapsedMs(nowMs, _lastDriftMs) < 5000) return;
             _lastDriftMs = nowMs;
+            try { PruneSleepWarnBlips(); } catch { }
             try
             {
                 if (_tentProp != null && _tentProp.Exists() && HasShelter)
@@ -1456,7 +1590,7 @@ namespace Extinction.Shelter
 
         private void TickManualGates(long nowMs)
         {
-            long dt = nowMs - _lastManualMs;
+            long dt = Core.GameClock.ElapsedMs(nowMs, _lastManualMs);
             if (_lastManualMs == 0) dt = 0;
             if (dt < 0) dt = 0;
             if (dt > 100) dt = 100;
@@ -1603,6 +1737,7 @@ namespace Extinction.Shelter
         public void Shutdown()
         {
             try { SaveShelter(); } catch { }
+            try { ClearSleepWarnBlips(); } catch { }
             try { ClearWorldObjects(); } catch { }
             Logger.Debug("Shelter system shut down.");
         }

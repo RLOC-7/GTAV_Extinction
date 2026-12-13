@@ -50,7 +50,7 @@ namespace Extinction
                 var nowMs = Environment.TickCount;
                 lock (SyncRoot)
                 {
-                    if (nowMs - _lastMissingWarnMs > 5000)
+                    if (Core.GameClock.ElapsedMs(nowMs, _lastMissingWarnMs) > 5000)
                     {
                         _lastMissingWarnMs = nowMs;
                         logger.Warning("Local player ped unavailable; systems that act on the player are paused.");

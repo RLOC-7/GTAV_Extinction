@@ -34,6 +34,32 @@ namespace Extinction.Core
         TickFrequency TickFrequency { get; }
     }
 
+    /// <summary>Accumulated tick cost of one system (measured, never logged hot).</summary>
+    public sealed class SystemTiming
+    {
+        public SystemTiming(string name, long calls, double totalMs, double maxMs)
+        {
+            Name = name;
+            Calls = calls;
+            TotalMs = totalMs;
+            MaxMs = maxMs;
+        }
+
+        public string Name { get; }
+        public long Calls { get; }
+        public double TotalMs { get; }
+        public double MaxMs { get; }
+
+        /// <summary>Mean cost per tick in milliseconds.</summary>
+        public double AvgMs => Calls > 0 ? TotalMs / Calls : 0.0;
+
+        public override string ToString()
+        {
+            return string.Format("{0}: {1} calls, total {2:F1}ms, avg {3:F3}ms, max {4:F1}ms",
+                Name, Calls, TotalMs, AvgMs, MaxMs);
+        }
+    }
+
     /// <summary>
     /// Dispatches <see cref="IGameSystem.Tick"/> calls according to each
     /// system's declared frequency. Frequencies are configurable through the
@@ -41,10 +67,23 @@ namespace Extinction.Core
     /// </summary>
     public sealed class GameLoop
     {
+        private sealed class TimingSample
+        {
+            public long Calls;
+            public double TotalMs;
+            public double MaxMs;
+        }
+
         private readonly Logger _logger;
         private readonly Dictionary<TickFrequency, TimeSpan> _intervals;
+        private readonly Dictionary<IGameSystem, TimingSample> _timings =
+            new Dictionary<IGameSystem, TimingSample>();
         private readonly Dictionary<IGameSystem, long> _lastTickMs =
             new Dictionary<IGameSystem, long>();
+        private readonly Dictionary<IGameSystem, long> _lastErrorMs =
+            new Dictionary<IGameSystem, long>();
+        private readonly Dictionary<IGameSystem, int> _errorDropped =
+            new Dictionary<IGameSystem, int>();
         private readonly Stopwatch _stopwatch = new Stopwatch();
 
         // Systems that run every frame, tracked separately for minimal overhead.
@@ -102,6 +141,34 @@ namespace Extinction.Core
 
         /// <summary>Whether the loop is currently running.</summary>
         public bool IsRunning => _running;
+
+        /// <summary>Configured interval for a cadence (defaults when absent).</summary>
+        public TimeSpan GetInterval(TickFrequency frequency)
+        {
+            if (_intervals.TryGetValue(frequency, out var interval)) return interval;
+            return TimeSpan.FromMilliseconds(250);
+        }
+
+        /// <summary>Per-system tick cost snapshot, sorted by total ms descending.</summary>
+        public IReadOnlyList<SystemTiming> GetTimings(int maxCount = 10)
+        {
+            var list = new List<SystemTiming>(_timings.Count);
+            foreach (var pair in _timings)
+            {
+                var sample = pair.Value;
+                list.Add(new SystemTiming(
+                    pair.Key.GetType().Name, sample.Calls, sample.TotalMs, sample.MaxMs));
+            }
+            list.Sort((a, b) => b.TotalMs.CompareTo(a.TotalMs));
+            if (maxCount > 0 && list.Count > maxCount) list.RemoveRange(maxCount, list.Count - maxCount);
+            return list;
+        }
+
+        /// <summary>Clears accumulated tick costs.</summary>
+        public void ResetTimings()
+        {
+            _timings.Clear();
+        }
 
         /// <summary>
         /// Re-classifies the given systems into fast and timed buckets.
@@ -197,7 +264,14 @@ namespace Extinction.Core
                     continue;
                 }
 
-                var intervalMs = (long)_intervals[freq].TotalMilliseconds;
+                if (!_intervals.TryGetValue(freq, out var interval))
+                {
+                    SafeTick(system);
+                    _lastTickMs[system] = nowMs;
+                    continue;
+                }
+
+                var intervalMs = (long)interval.TotalMilliseconds;
                 if (nowMs - last >= intervalMs)
                 {
                     SafeTick(system);
@@ -208,13 +282,52 @@ namespace Extinction.Core
 
         private void SafeTick(IGameSystem system)
         {
+            long start = Stopwatch.GetTimestamp();
             try
             {
                 system.Tick();
             }
             catch (Exception ex)
             {
-                _logger.Error("Unhandled exception in system {0}: {1}", system.GetType().Name, ex);
+                // One sick system must not spam the disk every frame: full
+                // error at most once per minute per system (count suppressed).
+                try
+                {
+                    long nowMs = _clock != null ? _clock() : _stopwatch.ElapsedMilliseconds;
+                    if (!_lastErrorMs.TryGetValue(system, out var last) || nowMs - last >= 60000)
+                    {
+                        _lastErrorMs[system] = nowMs;
+                        int dropped = 0;
+                        if (_errorDropped.TryGetValue(system, out var d)) dropped = d;
+                        _errorDropped.Remove(system);
+                        if (dropped > 0)
+                            _logger?.Error("Unhandled exception in system {0} (+{1} suppressed): {2}", system.GetType().Name, dropped, ex);
+                        else
+                            _logger?.Error("Unhandled exception in system {0}: {1}", system.GetType().Name, ex);
+                    }
+                    else
+                    {
+                        _errorDropped.TryGetValue(system, out var d);
+                        _errorDropped[system] = d + 1;
+                    }
+                }
+                catch { }
+            }
+            finally
+            {
+                try
+                {
+                    double ms = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                    if (!_timings.TryGetValue(system, out var sample))
+                    {
+                        sample = new TimingSample();
+                        _timings[system] = sample;
+                    }
+                    sample.Calls++;
+                    sample.TotalMs += ms;
+                    if (ms > sample.MaxMs) sample.MaxMs = ms;
+                }
+                catch { }
             }
         }
 

@@ -13,10 +13,10 @@ namespace Extinction.World
         private readonly List<TrafficUnit> _units = new List<TrafficUnit>();
         private readonly Random _rng = new Random();
 
-        private bool _enabled = true;
+        private bool _enabled = false;
         private int _targetCount = 3;
-        private float _ringMin = 200f;
-        private float _ringMax = 400f;
+        private float _ringMin = 500f;
+        private float _ringMax = 1000f;
         private float _despawnDistance = 150f;
         private long _spawnIntervalMs = 45000;
         private long _maxLifetimeMs = 180000;
@@ -39,10 +39,10 @@ namespace Extinction.World
         public void Initialize()
         {
             var cfg = _context.Configuration;
-            _enabled = cfg.GetBool("DistantTraffic", "Enabled", true);
+            _enabled = cfg.GetBool("DistantTraffic", "Enabled", false);
             _targetCount = Math.Max(0, cfg.GetInt("DistantTraffic", "Count", 3));
-            _ringMin = Math.Max(100f, (float)cfg.GetDouble("DistantTraffic", "RingMin", 200.0));
-            _ringMax = Math.Max(_ringMin + 50f, (float)cfg.GetDouble("DistantTraffic", "RingMax", 400.0));
+            _ringMin = Math.Max(100f, (float)cfg.GetDouble("DistantTraffic", "RingMin", 500.0));
+            _ringMax = Math.Max(_ringMin + 50f, (float)cfg.GetDouble("DistantTraffic", "RingMax", 1000.0));
             _despawnDistance = Math.Max(100f, (float)cfg.GetDouble("DistantTraffic", "DespawnDistance", 150.0));
             _spawnIntervalMs = Math.Max(5000, cfg.GetInt("DistantTraffic", "SpawnIntervalMs", 45000));
             var models = cfg.GetString("DistantTraffic", "Models", null);
@@ -74,7 +74,7 @@ namespace Extinction.World
                 try
                 {
                     if (unit.Vehicle == null || !unit.Vehicle.Exists()) gone = true;
-                    else if (nowMs - unit.SpawnMs > _maxLifetimeMs) gone = true;
+                    else if (Core.GameClock.ElapsedMs(nowMs, unit.SpawnMs) > _maxLifetimeMs) gone = true;
                     else if (playerPos.DistanceTo(ToWorld(unit.Vehicle.Position)) < _despawnDistance
                         && !IsOnScreen(unit.Vehicle)) gone = true;
                 }
@@ -88,7 +88,7 @@ namespace Extinction.World
             }
 
             if (_units.Count >= _targetCount) return;
-            if (nowMs - _lastSpawnMs < _spawnIntervalMs) return;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastSpawnMs) < _spawnIntervalMs) return;
             _lastSpawnMs = nowMs;
             SpawnOne(playerPos);
         }
@@ -106,6 +106,15 @@ namespace Extinction.World
                 if (ground != null) { pos = ground; break; }
             }
             if (pos == null) return;
+
+            // Snap to the nearest street so cars don't spawn on water,
+            // rooftops or slopes where they drive nowhere (hunters pattern).
+            try
+            {
+                var street = GTA.World.GetNextPositionOnStreet(new Vector3(pos.Value.X, pos.Value.Y, pos.Value.Z));
+                if (street != Vector3.Zero) pos = ToWorld(street);
+            }
+            catch { }
 
             double exitAngle = _rng.NextDouble() * Math.PI * 2.0;
             var dest = new WorldPosition(

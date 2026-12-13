@@ -38,8 +38,26 @@ namespace Extinction.Core
                     Directory.CreateDirectory(dir);
                 }
 
+                RotateIfOversized(logFilePath);
                 _writer = new StreamWriter(logFilePath, true, Encoding.UTF8) { AutoFlush = true };
             }
+        }
+
+        /// <summary>Maximum log size before rotation (5 MB, one backup kept).</summary>
+        public const long MaxLogBytes = 5L * 1024L * 1024L;
+
+        private static void RotateIfOversized(string logFilePath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(logFilePath)) return;
+                var info = new FileInfo(logFilePath);
+                if (!info.Exists || info.Length <= MaxLogBytes) return;
+                string backup = logFilePath + ".old";
+                try { if (File.Exists(backup)) File.Delete(backup); } catch { }
+                try { File.Move(logFilePath, backup); } catch { }
+            }
+            catch { }
         }
 
         /// <summary>

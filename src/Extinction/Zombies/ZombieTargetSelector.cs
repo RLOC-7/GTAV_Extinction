@@ -71,7 +71,7 @@ namespace Extinction.Zombies
                 instance.Target = null;
             }
 
-            if (nowMs < status.NextTargetScanMs)
+            if (Core.GameClock.ElapsedMs(nowMs, status.NextTargetScanMs) < 0)
             {
                 status.TargetPedHandle = -1;
                 status.TargetIsPlayer = false;

@@ -8,8 +8,8 @@ namespace Extinction.Progression
         public double XpExponent = 1.5;
         public int SkillMax = 10;
         public double SkillStep = 0.05;
-        public double DifficultyScale = 0.05;
-        public double DifficultyCap = 0.5;
+        public double DifficultyScale = 0.06;
+        public double DifficultyCap = 0.6;
         public int XpWalker = 10;
         public int XpRunner = 15;
         public int XpBrute = 25;
@@ -35,8 +35,20 @@ namespace Extinction.Progression
         public static int AddXp(ProgressionState state, ProgressionConfig config, int amount)
         {
             if (state == null || config == null || amount <= 0) return 0;
-            state.TotalXp += amount;
-            state.XpIntoLevel += amount;
+            try
+            {
+                checked
+                {
+                    state.TotalXp += amount;
+                    state.XpIntoLevel += amount;
+                }
+            }
+            catch (OverflowException)
+            {
+                // Saturate instead of wrapping negative (debug-grant abuse).
+                state.TotalXp = int.MaxValue;
+                state.XpIntoLevel = int.MaxValue;
+            }
             int gained = 0;
             while (state.XpIntoLevel >= XpForLevel(state.Level, config.XpBase, config.XpExponent))
             {

@@ -75,6 +75,7 @@ namespace Extinction.World
             var playerPos = ToWorld(player.Position);
             if (!_spotsRegistered) RegisterSpots();
             UpdateBlips(playerPos);
+            SyncShopSpots(playerPos);
             MaintainZombies(playerPos, nowMs);
         }
 
@@ -189,6 +190,48 @@ namespace Extinction.World
             }
         }
 
+        /// <summary>
+        /// Door states drift as areas stream; re-assert nearby locks and keep
+        /// loot spots in sync (locked door-shops have no loot until picked).
+        /// </summary>
+        private void SyncShopSpots(WorldPosition playerPos)
+        {
+            try
+            {
+                if (_loot == null)
+                {
+                    try { _loot = _context.Services.Resolve<Loot.LootManager>(); } catch { }
+                }
+                foreach (var kv in _shops)
+                {
+                    try
+                    {
+                        var s = kv.Value;
+                        if (s == null) continue;
+                        float dx = playerPos.X - s.X;
+                        float dy = playerPos.Y - s.Y;
+                        if (dx * dx + dy * dy > 150f * 150f) continue;
+                        bool unlocked = _unlocked.Contains(s.Key);
+                        if (s.Doors.Count > 0) SetShopDoors(s, !unlocked);
+                        if (_loot == null) continue;
+                        string name = "Shop." + s.Key;
+                        bool hasSpot = _loot.FindSpot(name) != null;
+                        if (s.Doors.Count > 0 && !unlocked)
+                        {
+                            if (hasSpot) _loot.RemoveSpot(name);
+                        }
+                        else if (!hasSpot)
+                        {
+                            _loot.AddDynamicSpot(name, new WorldPosition(s.X, s.Y, s.Z),
+                                SpotRadiusM, s.Table, _restockMs, 0, oneShot: false);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception ex) { Logger.Debug("Shop sync failed: {0}", ex.Message); }
+        }
+
         private void SetShopDoors(ShopData shop, bool locked)
         {
             if (shop == null || shop.Doors.Count == 0) return;
@@ -278,7 +321,7 @@ namespace Extinction.World
         private void MaintainZombies(WorldPosition playerPos, long nowMs)
         {
             if (_shopZombies <= 0) return;
-            if (nowMs - _lastZombieMs < 5000) return;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastZombieMs) < ZombiePassMs) return;
             _lastZombieMs = nowMs;
             try
             {
@@ -296,11 +339,11 @@ namespace Extinction.World
                         var spot = new WorldPosition(s.X, s.Y, s.Z);
                         float dx = playerPos.X - s.X;
                         float dy = playerPos.Y - s.Y;
-                        if (dx * dx + dy * dy > 150f * 150f) continue;
+                        if (dx * dx + dy * dy > ZombieNearM * ZombieNearM) continue;
                         int count = 0;
-                        try { count = _zombies.HostilesNear(spot, 60f); } catch { continue; }
+                        try { count = _zombies.HostilesNear(spot, ZombieCountM); } catch { continue; }
                         if (count >= _shopZombies) continue;
-                        var pos = RingPoint(spot, 15f, 60f);
+                        var pos = RingPoint(_rng, spot, ZombieRingMinM, ZombieRingMaxM);
                         if (pos == null) continue;
                         var type = _rng.NextDouble() < 0.8
                             ? Zombies.ZombieType.Walker
@@ -315,9 +358,13 @@ namespace Extinction.World
 
         private static WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
         {
+            return RingPoint(new Random(), center, minD, maxD);
+        }
+
+        internal static WorldPosition? RingPoint(Random rng, WorldPosition center, float minD, float maxD)
+        {
             try
             {
-                var rng = new Random();
                 for (int i = 0; i < 12; i++)
                 {
                     double angle = rng.NextDouble() * Math.PI * 2.0;

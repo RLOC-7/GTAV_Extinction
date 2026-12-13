@@ -16,6 +16,18 @@ namespace Extinction.Core
         public static void WriteAtomic(string path, string content)
         {
             if (string.IsNullOrEmpty(path)) return;
+            if (IsFutureVersionOnDisk(path))
+            {
+                // Never clobber a newer save with older-version data: park
+                // ours in a sidecar and leave the future file (and .bak) alone.
+                try
+                {
+                    int v = ReadVersion(File.ReadAllText(path, Encoding.UTF8));
+                    File.WriteAllText(path + ".refused-v" + v + ".ini", content ?? string.Empty, Encoding.UTF8);
+                }
+                catch { }
+                return;
+            }
             try
             {
                 if (File.Exists(path)) File.Copy(path, BackupPath(path), true);
@@ -63,6 +75,17 @@ namespace Extinction.Core
         public static bool IsSupportedVersion(string text)
         {
             return ReadVersion(text) <= SaveVersion;
+        }
+
+        /// <summary>True when the file on disk carries a newer SaveVersion than this build.</summary>
+        public static bool IsFutureVersionOnDisk(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+                return ReadVersion(File.ReadAllText(path, Encoding.UTF8)) > SaveVersion;
+            }
+            catch { return false; }
         }
     }
 }

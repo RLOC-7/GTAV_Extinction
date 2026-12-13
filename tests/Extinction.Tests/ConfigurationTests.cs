@@ -129,5 +129,78 @@ namespace Extinction.Tests
                 File.Delete(path);
             }
         }
+
+        [Theory]
+        [InlineData("1", true)]
+        [InlineData("0", false)]
+        [InlineData("yes", true)]
+        [InlineData("no", false)]
+        [InlineData("on", true)]
+        [InlineData("off", false)]
+        [InlineData("true", true)]
+        [InlineData("FALSE", false)]
+        [InlineData("maybe", true)]
+        public void GetBoolAcceptsCommonSpellings(string raw, bool expected)
+        {
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".ini");
+            File.WriteAllText(path, "[General]\nEnabled=" + raw + "\n");
+
+            try
+            {
+                var config = new Configuration(path);
+                config.Load();
+
+                // "maybe" is invalid -> default (true here).
+                Assert.Equal(expected, config.GetBool("General", "Enabled", true));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void ReloadPreservesValuesWhenFileMissing()
+        {
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".ini");
+            File.WriteAllText(path, "[General]\nEnabled=true\n");
+
+            try
+            {
+                var config = new Configuration(path);
+                config.Load();
+                Assert.True(config.GetBool("General", "Enabled", false));
+
+                File.Delete(path);
+                config.Reload();
+                Assert.True(config.GetBool("General", "Enabled", false));
+            }
+            finally
+            {
+                try { File.Delete(path); } catch { }
+            }
+        }
+
+        [Fact]
+        public void UnreadKeysReportsUnconsumedEntries()
+        {
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".ini");
+            File.WriteAllText(path, "[General]\nEnabled=true\nTypoKey=1\n");
+
+            try
+            {
+                var config = new Configuration(path);
+                config.Load();
+                Assert.True(config.GetBool("General", "Enabled", false));
+
+                var unread = new System.Collections.Generic.List<string>(config.UnreadKeys());
+                Assert.Single(unread);
+                Assert.Equal("General/TypoKey", unread[0]);
+            }
+            finally
+            {
+                try { File.Delete(path); } catch { }
+            }
+        }
     }
 }

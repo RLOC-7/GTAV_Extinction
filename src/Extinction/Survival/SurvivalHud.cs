@@ -12,6 +12,7 @@ namespace Extinction.Survival
         private readonly GameContext _context;
         private SurvivalHudConfig _config = new SurvivalHudConfig();
         private SurvivalManager _survivalManager;
+        private World.VehicleFuelManager _fuelManager;
 
         private string _hpIconPath;
         private string _foodIconPath;
@@ -20,10 +21,12 @@ namespace Extinction.Survival
         private string _bleedIconPath;
         private string _infectionIconPath;
         private string _bloodIconPath;
+        private string _vestIconPath;
         private bool _iconsLoaded;
         private bool _bleedIconLoaded;
         private bool _infectionIconLoaded;
         private bool _bloodIconLoaded;
+        private bool _vestIconLoaded;
 
         public SurvivalHud(GameContext context) { _context = context; }
 
@@ -73,7 +76,8 @@ namespace Extinction.Survival
                 IconScale = (float)cfg.GetDouble("Hud", "IconScale", 1.0),
                 Layout = cfg.GetString("Hud", "Layout", "IconOnlyRight"),
                 IconMode = cfg.GetString("Hud", "IconMode", "Percent"),
-                HideVanillaBars = cfg.GetBool("Hud", "HideVanillaBars", true)
+                HideVanillaBars = cfg.GetBool("Hud", "HideVanillaBars", true),
+                FuelBar = cfg.GetBool("Hud", "FuelBar", true)
             };
             _config.Scale = Math.Max(0.5f, Math.Min(2f, _config.Scale));
             _config.Opacity = Math.Max(0, Math.Min(255, _config.Opacity));
@@ -109,6 +113,7 @@ namespace Extinction.Survival
                 _bleedIconPath = System.IO.Path.Combine(basePath, "bleed.png");
                 _infectionIconPath = System.IO.Path.Combine(basePath, "infection.png");
                 _bloodIconPath = System.IO.Path.Combine(basePath, "blood.png");
+                _vestIconPath = System.IO.Path.Combine(basePath, "vest.png");
 
                 if (!System.IO.File.Exists(_hpIconPath) || !System.IO.File.Exists(_foodIconPath) ||
                     !System.IO.File.Exists(_waterIconPath) || !System.IO.File.Exists(_fatigueIconPath))
@@ -121,9 +126,14 @@ namespace Extinction.Survival
                 _bleedIconLoaded = System.IO.File.Exists(_bleedIconPath);
                 _infectionIconLoaded = System.IO.File.Exists(_infectionIconPath);
                 _bloodIconLoaded = System.IO.File.Exists(_bloodIconPath);
+                _vestIconLoaded = System.IO.File.Exists(_vestIconPath);
                 if (!_bleedIconLoaded || !_infectionIconLoaded || !_bloodIconLoaded)
                 {
                     Logger.Info("HUD status icons missing (bleed/infection/blood): using text badges until PNGs are added to {0}.", basePath);
+                }
+                if (!_vestIconLoaded)
+                {
+                    Logger.Info("HUD vest icon missing: showing VEST percentage until vest.png is added to {0}.", basePath);
                 }
 
                 _iconsLoaded = true;
@@ -178,6 +188,10 @@ namespace Extinction.Survival
             {
                 _survivalManager = _context.Services.Resolve<SurvivalManager>();
             }
+            if (_fuelManager == null)
+            {
+                try { _fuelManager = _context.Services.Resolve<World.VehicleFuelManager>(); } catch { }
+            }
 
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists()) return;
@@ -192,7 +206,7 @@ namespace Extinction.Survival
             long infectionUntilMs = stats != null ? stats.InfectionStageUntilMs : 0;
 
             long nowMs = Environment.TickCount;
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < HudPolicy.IconCount; i++)
             {
                 var g = HudPolicy.HudLayout(i, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
                 switch (i)
@@ -218,8 +232,13 @@ namespace Extinction.Survival
                         DrawBar("FATIGUE", HudPolicy.StaminaFraction(fatigue), 100 - fatigue, g, nowMs,
                             HudPolicy.IsStaminaCritical(fatigue), "EXHAUSTED", HudPolicy.BarColor(HudPolicy.StaminaFraction(fatigue)));
                         break;
+                    case 5:
+                        DrawVest(player, g, nowMs);
+                        break;
                 }
             }
+
+            DrawFuelBar(nowMs);
 
             if (bleedStacks > 0)
             {
@@ -262,6 +281,119 @@ namespace Extinction.Survival
                 IconX = hp.IconX,
                 IconY = hp.IconY - dy
             };
+        }
+
+        private void DrawVest(Ped player, HudPolicy.BarGeometry g, long nowMs)
+        {
+            double armor = 0.0;
+            try { armor = Math.Max(0, player.Armor); } catch { }
+            double fraction = HudPolicy.Clamp01(armor / 100.0);
+            DrawBar("VEST", fraction, armor, g, nowMs,
+                false, string.Empty, HudPolicy.BarColor(fraction));
+        }
+
+        /// <summary>Live HUD position (for the F10 HUD menu).</summary>
+        public float HudOffsetX => _config.OffsetX;
+
+        /// <summary>Live HUD position (for the F10 HUD menu).</summary>
+        public float HudOffsetY => _config.OffsetY;
+
+        /// <summary>Live HUD scale (for the F10 HUD menu).</summary>
+        public float HudScale => _config.Scale;
+
+        /// <summary>Live fuel-bar switch (for the F10 HUD menu).</summary>
+        public bool FuelBarEnabled => _config.FuelBar;
+
+        /// <summary>Moves the HUD live and persists to extinction.ini.</summary>
+        public void NudgeHud(float dx, float dy)
+        {
+            _config.OffsetX = Math.Max(-1260f, Math.Min(1260f, _config.OffsetX + dx));
+            _config.OffsetY = Math.Max(-700f, Math.Min(700f, _config.OffsetY + dy));
+            PersistHud();
+        }
+
+        /// <summary>Changes the HUD scale live and persists (0.5..2.0).</summary>
+        public void ChangeHudScale(float delta)
+        {
+            _config.Scale = Math.Max(0.5f, Math.Min(2f, _config.Scale + delta));
+            PersistHud();
+        }
+
+        /// <summary>Resets position/scale live and persists.</summary>
+        public void ResetHud()
+        {
+            _config.OffsetX = 0f;
+            _config.OffsetY = 0f;
+            _config.Scale = 1f;
+            PersistHud();
+        }
+
+        /// <summary>Toggles the fuel bar live and persists.</summary>
+        public void ToggleFuelBar()
+        {
+            _config.FuelBar = !_config.FuelBar;
+            PersistHud();
+        }
+
+        private void PersistHud()
+        {
+            try
+            {
+                var path = _context.Configuration?.FilePath;
+                if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return;
+                string content = System.IO.File.ReadAllText(path);
+                var invariant = System.Globalization.CultureInfo.InvariantCulture;
+                content = Core.IniFile.SetValue(content, "Hud", "OffsetX", _config.OffsetX.ToString("0.0", invariant));
+                content = Core.IniFile.SetValue(content, "Hud", "OffsetY", _config.OffsetY.ToString("0.0", invariant));
+                content = Core.IniFile.SetValue(content, "Hud", "Scale", _config.Scale.ToString("0.0", invariant));
+                content = Core.IniFile.SetValue(content, "Hud", "FuelBar", _config.FuelBar ? "true" : "false");
+                Core.SaveFiles.WriteAtomic(path, content);
+            }
+            catch (Exception ex) { Logger.Debug("HUD persist failed: {0}", ex.Message); }
+        }
+
+        /// <summary>
+        /// Full-width fuel bar below the icon row, shown only while driving
+        /// a fueled vehicle. Replaces the legacy text gauge position.
+        /// </summary>
+        private void DrawFuelBar(long nowMs)
+        {
+            if (!_config.FuelBar || _config.Layout != "IconOnlyRight") return;
+            if (_fuelManager == null) return;
+            double fraction;
+            try
+            {
+                if (!_fuelManager.TryGetPlayerFuel(out fraction)) return;
+            }
+            catch { return; }
+            fraction = HudPolicy.Clamp01(fraction);
+            var g = HudPolicy.FuelBarLayout(_config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
+            if (g.Width <= 0f) return;
+
+            var bg = new ContainerElement(new PointF(g.X, g.Y), new SizeF(g.Width, g.Height), Color.FromArgb(110, 0, 0, 0));
+            try { bg.Draw(); } catch { }
+
+            float fillW = HudPolicy.FillWidth(g.Width, fraction);
+            if (fillW > 0.001f)
+            {
+                var fill = new ContainerElement(new PointF(g.X, g.Y), new SizeF(fillW, g.Height),
+                    Color.FromArgb(_config.Opacity, HudPolicy.BarColor(fraction)));
+                try { fill.Draw(); } catch { }
+            }
+
+            if (_config.ShowValues)
+            {
+                var pctText = $"{(int)Math.Round(fraction * 100)}%";
+                float pctScale = 0.22f * _config.Scale;
+                var pctPos = new PointF(g.LabelX, g.LabelY);
+                try
+                {
+                    var txt = new TextElement(pctText, pctPos, pctScale, Color.FromArgb(255, 240, 240, 240),
+                        GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
+                    txt.Draw();
+                }
+                catch { }
+            }
         }
 
         private void DrawStatusBadge(string iconPath, bool iconLoaded, double fraction, string badgeText, HudPolicy.BarGeometry g, long nowMs, bool isCritical, Color badgeColor)
@@ -336,7 +468,7 @@ namespace Extinction.Survival
                 {
                     var iconSize = new SizeF(g.Width * _config.IconScale, g.Height * _config.IconScale);
                     var iconPos = new PointF(g.IconX - iconSize.Width / 2f, g.IconY - iconSize.Height / 2f);
-                    
+
                     Color iconTint;
                     if (_config.IconMode.Equals("DayZ", StringComparison.OrdinalIgnoreCase))
                     {
@@ -353,29 +485,31 @@ namespace Extinction.Survival
                         icon.Draw();
                     }
                     catch { }
+                }
 
-                    // Draw percentage text on/under icon for Percent mode
-                    if (_config.IconMode.Equals("Percent", StringComparison.OrdinalIgnoreCase))
+                // Percentage text on/under icon for Percent mode (independent
+                // of the PNG: missing icons still show their value, e.g. VEST
+                // until vest.png is added).
+                if (_config.IconMode.Equals("Percent", StringComparison.OrdinalIgnoreCase))
+                {
+                    var pctText = $"{(int)Math.Round(fraction * 100)}%";
+                    Color pctColor;
+                    if (isCritical)
                     {
-                        var pctText = $"{(int)Math.Round(fraction * 100)}%";
-                        Color pctColor;
-                        if (isCritical)
-                        {
-                            pctColor = HudPolicy.ShouldBlink(nowMs) ? Color.FromArgb(255, 255, 70, 70) : Color.FromArgb(0, 255, 70, 70);
-                        }
-                        else
-                        {
-                            pctColor = Color.FromArgb(255, HudPolicy.IconTint(fraction));
-                        }
-                        float pctScale = 0.22f * _config.Scale * _config.IconScale;
-                        var pctPos = new PointF(g.LabelX, g.LabelY);
-                        try
-                        {
-                            var txt = new TextElement(pctText, pctPos, pctScale, pctColor, GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                            txt.Draw();
-                        }
-                        catch { }
+                        pctColor = HudPolicy.ShouldBlink(nowMs) ? Color.FromArgb(255, 255, 70, 70) : Color.FromArgb(0, 255, 70, 70);
                     }
+                    else
+                    {
+                        pctColor = Color.FromArgb(255, HudPolicy.IconTint(fraction));
+                    }
+                    float pctScale = 0.22f * _config.Scale * _config.IconScale;
+                    var pctPos = new PointF(g.LabelX, g.LabelY);
+                    try
+                    {
+                        var txt = new TextElement(pctText, pctPos, pctScale, pctColor, GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
+                        txt.Draw();
+                    }
+                    catch { }
                 }
             }
 
@@ -409,6 +543,7 @@ namespace Extinction.Survival
         private string GetIconPathForBar(string name)
         {
             if (_bloodIconLoaded && name == "BLOOD") return _bloodIconPath;
+            if (name == "VEST") return _vestIconPath;
             return name switch
             {
                 "HP" => _hpIconPath,

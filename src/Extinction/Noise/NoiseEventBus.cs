@@ -62,7 +62,7 @@ namespace Extinction.Noise
         {
             for (var i = _events.Count - 1; i >= 0; i--)
             {
-                if (nowMs - _events[i].TimestampMs > _lifetimeMs)
+                if (GameClock.ElapsedMs(nowMs, _events[i].TimestampMs) > _lifetimeMs)
                 {
                     _events.RemoveAt(i);
                 }
@@ -93,7 +93,7 @@ namespace Extinction.Noise
             {
                 var candidate = _events[i];
 
-                if (nowMs - candidate.TimestampMs > _lifetimeMs)
+                if (GameClock.ElapsedMs(nowMs, candidate.TimestampMs) > _lifetimeMs)
                 {
                     continue;
                 }

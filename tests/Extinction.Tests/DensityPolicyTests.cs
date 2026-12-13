@@ -29,6 +29,8 @@ namespace Extinction.Tests
         [InlineData(0, 2.0, 0)]
         [InlineData(3, 2.0, 6)]
         [InlineData(3, 0.2, 1)]
+        [InlineData(3, 0.1, 0)]
+        [InlineData(1, 0.2, 0)]
         public void ScaleBudgetKeepsZero(int budget, double density, int expected)
         {
             Assert.Equal(expected, DensityPolicy.ScaleBudget(budget, density));
