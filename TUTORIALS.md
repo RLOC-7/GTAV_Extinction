@@ -233,16 +233,17 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | Tecla | Ação | Chave no `.ini` |
 | --- | --- | --- |
 | `F9` | Abre / fecha o menu admin (Zumbis, Eventos, Player, Itens, Mundo). A aba Eventos mostra status ao vivo (`[OFF]`, `ativo N`, cooldown em s) e força o spawn mesmo em Safe. | `MenuKey` |
-| `F10` | Menu sistema: infecção global on/off, blackout, submenu Veiculos (10 slots: `Enter` salva/chama/ir-até, `Shift+Enter` libera; `Colocar garagem aqui`), submenu Party (seguidores: ordens individuais/em massa, armas, embarcar/desembarcar, recrutar, curar), status. | `SystemKey` (`[Debug]`) |
+| `F10` | Menu sistema: infecção global on/off, blackout, submenu Veiculos (10 slots: `Enter` salva/chama/ir-até, `Shift+Enter` libera; `Colocar garagem aqui`), submenu Party (seguidores: ordens individuais/em massa, armas, embarcar/desembarcar, recrutar, curar), submenu HUD (mover/escala/reset, barra de gasolina on/off — persiste no `.ini`), status. | `SystemKey` (`[Debug]`) |
 | `E` na loja trancada | Portas trancadas abrem com gazua (consome 1, 50% por tentativa; persiste); sem gazua = "Trancada!". Blip branco a 100m; loot por tipo dentro. | — |
 | `E` | Perto de seguidor: abre ordens (`1` seguir, `2` guardar, `3` aguardar, `4` dispensar). Perto de NPC: recruta (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
 | `G` / `1`-`4` | Ordem em massa aos seguidores próximos (`[Survivors] OrderRadius`). | — |
 | Armas (Party) | Dar/tomar arma do seguidor pelo submenu Party do `F10` (munição preservada). | — |
 | `Shift+E` (perto de veículo) | Repara 33% com 1 `RepairKit` (3 usos = 100%). | — |
+| `X` (a pé, perto de veículo) | Gasolina: com `Galão de gasolina` abastece +25; com `Garrafa vazia` sifona sucata parada (+1 galão); com `Gazua` destranca (60%). Tanque 0 = motor morto. Barra de gasolina sob o minimapa ao dirigir (`[Hud] FuelBar`). | `FuelKey` (`[Fuel]`) |
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
-| `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. | — |
-| `C` (mochila aberta) | Alterna para a aba Fabricar (receitas básicas: Bandage, comida, água, purificar, madeira, barricada de ferro, fogueira, tenda, supressor, faca, gazua). Use `←/→` para as páginas. | — |
+| `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. Segurar a seta repete. | — |
+| `C` (mochila aberta) | Alterna Grade->Fabricar->Skills->Conquistas->Armas (5 abas; Armas lista as armas do player, só visualização). Aba Fabricar (receitas básicas: Bandage, comida, água, purificar, madeira, barricada de ferro, fogueira, tenda, supressor, faca, gazua). Use `←/→` para as páginas. | — |
 | `recipes` | Lista as receitas carregadas (`[Basic]` = aba `C`). Diagnóstico se algo não aparece. | — |
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) ativam o fantasma **pelo uso** (nada pelo `E`). | — |
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) abrem o fantasma **3m à frente** (nada pelo `E`); o fantasma **vira** a peça final (posição exata). | — |

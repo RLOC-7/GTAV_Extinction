@@ -1,4 +1,5 @@
 using System;
+using Extinction.Core;
 
 namespace Extinction.Noise
 {
@@ -41,7 +42,7 @@ namespace Extinction.Noise
         public static bool ShouldRefresh(long nowMs, long lastEmitMs, long refreshMs)
         {
             if (refreshMs <= 0) return true;
-            return nowMs - lastEmitMs >= refreshMs;
+            return GameClock.ElapsedMs(nowMs, lastEmitMs) >= refreshMs;
         }
     }
 }

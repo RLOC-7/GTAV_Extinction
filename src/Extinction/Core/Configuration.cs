@@ -17,6 +17,8 @@ namespace Extinction.Core
         private readonly Dictionary<string, Dictionary<string, string>> _values =
             new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
 
+        private readonly HashSet<string> _readKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         private readonly string _filePath;
 
         /// <summary>Initializes an empty configuration.</summary>
@@ -46,48 +48,78 @@ namespace Extinction.Core
         /// </summary>
         public void Load()
         {
-            _values.Clear();
+            Dictionary<string, Dictionary<string, string>> backup = null;
+            if (_values.Count > 0)
+            {
+                backup = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in _values)
+                    backup[kv.Key] = new Dictionary<string, string>(kv.Value, StringComparer.OrdinalIgnoreCase);
+            }
 
             if (string.IsNullOrEmpty(_filePath) || !File.Exists(_filePath))
             {
                 FileExists = false;
+                // Missing file: keep in-memory values (defaults/first load),
+                // unless we never had any.
+                if (backup == null) _values.Clear();
                 return;
             }
 
+            _values.Clear();
             FileExists = true;
             var currentSection = string.Empty;
 
-            foreach (var rawLine in File.ReadAllLines(_filePath, Encoding.UTF8))
+            try
             {
-                var line = rawLine.Trim();
-
-                if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";"))
+                foreach (var rawLine in File.ReadAllLines(_filePath, Encoding.UTF8))
                 {
-                    continue;
-                }
+                    var line = rawLine.Trim();
 
-                if (line.StartsWith("[") && line.EndsWith("]"))
+                    if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";"))
+                    {
+                        continue;
+                    }
+
+                    if (line.StartsWith("[") && line.EndsWith("]"))
+                    {
+                        currentSection = line.Substring(1, line.Length - 2).Trim();
+                        continue;
+                    }
+
+                    var equalsIndex = line.IndexOf('=');
+                    if (equalsIndex <= 0)
+                    {
+                        continue;
+                    }
+
+                    var key = line.Substring(0, equalsIndex).Trim();
+                    var value = line.Substring(equalsIndex + 1).Trim();
+
+                    if (!_values.TryGetValue(currentSection, out var section))
+                    {
+                        section = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        _values[currentSection] = section;
+                    }
+
+                    section[key] = value;
+                }
+            }
+            catch (IOException)
+            {
+                // Locked/ACL'd/unreadable file: keep previous values.
+                if (backup != null)
                 {
-                    currentSection = line.Substring(1, line.Length - 2).Trim();
-                    continue;
+                    _values.Clear();
+                    foreach (var kv in backup) _values[kv.Key] = kv.Value;
                 }
-
-                var equalsIndex = line.IndexOf('=');
-                if (equalsIndex <= 0)
+            }
+            catch (UnauthorizedAccessException)
+            {
+                if (backup != null)
                 {
-                    continue;
+                    _values.Clear();
+                    foreach (var kv in backup) _values[kv.Key] = kv.Value;
                 }
-
-                var key = line.Substring(0, equalsIndex).Trim();
-                var value = line.Substring(equalsIndex + 1).Trim();
-
-                if (!_values.TryGetValue(currentSection, out var section))
-                {
-                    section = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    _values[currentSection] = section;
-                }
-
-                section[key] = value;
             }
         }
 
@@ -106,9 +138,20 @@ namespace Extinction.Core
             return _values.TryGetValue(section, out var sec) && sec.ContainsKey(key);
         }
 
+        /// <summary>
+        /// Reads the raw string value without marking the key as read (for
+        /// tooling such as config audits, which must not hide unread keys).
+        /// </summary>
+        public bool TryGetRaw(string section, string key, out string value)
+        {
+            value = null;
+            return _values.TryGetValue(section, out var sec) && sec.TryGetValue(key, out value);
+        }
+
         /// <summary>Reads a string value, returning <paramref name="defaultValue"/> when absent.</summary>
         public string GetString(string section, string key, string defaultValue = null)
         {
+            _readKeys.Add((section ?? string.Empty) + "\n" + (key ?? string.Empty));
             return _values.TryGetValue(section, out var sec) && sec.TryGetValue(key, out var value)
                 ? value
                 : defaultValue;
@@ -141,7 +184,11 @@ namespace Extinction.Core
                 return defaultValue;
             }
 
-            return bool.TryParse(value, out var result) ? result : defaultValue;
+            if (bool.TryParse(value, out var result)) return result;
+            string v = value.Trim().ToLowerInvariant();
+            if (v == "1" || v == "yes" || v == "y" || v == "on") return true;
+            if (v == "0" || v == "no" || v == "n" || v == "off") return false;
+            return defaultValue;
         }
 
         /// <summary>Reads an enum value, returning <paramref name="defaultValue"/> when absent or invalid.</summary>
@@ -162,6 +209,26 @@ namespace Extinction.Core
         {
             if (_values.TryGetValue(section, out var sec)) return sec.Keys;
             return Array.Empty<string>();
+        }
+
+        /// <summary>
+        /// Keys present in the file that were never read ("Section/Key").
+        /// Useful to surface typos and dead config. Note: keys consumed only
+        /// when their system first runs (e.g. event tuning read on fire)
+        /// appear here until first use.
+        /// </summary>
+        public IEnumerable<string> UnreadKeys()
+        {
+            var result = new List<string>();
+            foreach (var sec in _values)
+            {
+                foreach (var key in sec.Value.Keys)
+                {
+                    if (!_readKeys.Contains(sec.Key + "\n" + key))
+                        result.Add(sec.Key + "/" + key);
+                }
+            }
+            return result;
         }
     }
 }

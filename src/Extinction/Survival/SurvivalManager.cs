@@ -119,7 +119,7 @@ namespace Extinction.Survival
             var nowMs = (long)Environment.TickCount;
             if (_firstTick) { _firstTick = false; _lastTickMs = nowMs; return; }
 
-            double deltaSec = (nowMs - _lastTickMs) / 1000.0;
+            double deltaSec = Core.GameClock.ElapsedMs(nowMs, _lastTickMs) / 1000.0;
             _lastTickMs = nowMs;
             if (deltaSec <= 0 || deltaSec > 5.0) deltaSec = 1.0;
 
@@ -442,6 +442,12 @@ namespace Extinction.Survival
                 return false;
             }
             if (!_inventory.Consume("EmptyBottle")) return false;
+            if (_inventory.Get("DirtyWater") >= _inventory.MaxPerItem)
+            {
+                _inventory.Add("EmptyBottle", 1);
+                Notify.Show("Mochila cheia!");
+                return false;
+            }
             PlayAnim("Drink");
             _inventory.Add("DirtyWater", 1);
             Logger.Info("Bottle filled with dirty water.");
@@ -647,7 +653,7 @@ namespace Extinction.Survival
         {
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return false;
-            if (!_inventory.Consume("PipeBomb")) return false;
+            if (_inventory.Get("PipeBomb") <= 0) return false;
             try
             {
                 if (!TryParseWeapon("WEAPON_PIPEBOMB", out var hash)) return false;
@@ -656,6 +662,7 @@ namespace Extinction.Survival
                 else Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, 1);
             }
             catch { return false; }
+            _inventory.Consume("PipeBomb");
             Logger.Info("Pipe bomb equipped.");
             return true;
         }
@@ -720,7 +727,7 @@ namespace Extinction.Survival
             float bestDist = radius;
             foreach (var drop in _scentTrail)
             {
-                if (nowMs - drop.Ms > 60000) continue;
+                if (Core.GameClock.ElapsedMs(nowMs, drop.Ms) > 60000) continue;
                 float d = pos.DistanceTo(drop.Pos);
                 if (d < bestDist) { bestDist = d; best = drop.Pos; }
             }

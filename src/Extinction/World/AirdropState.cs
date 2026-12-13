@@ -95,7 +95,7 @@ namespace Extinction.World
             if (attempts < 0) attempts = 0;
             if (attempts >= maxAttempts) return false;
             if (triggerMs <= 0) return true;
-            return nowMs - triggerMs < windowMs;
+            return GameClock.ElapsedMs(nowMs, triggerMs) < windowMs;
         }
 
         /// <summary>True when the next retry attempt is due (spacing gate).</summary>
@@ -103,7 +103,7 @@ namespace Extinction.World
         {
             if (intervalMs <= 0) return true;
             if (lastAttemptMs <= 0) return true;
-            return nowMs - lastAttemptMs >= intervalMs;
+            return GameClock.ElapsedMs(nowMs, lastAttemptMs) >= intervalMs;
         }
 
         /// <summary>
@@ -206,6 +206,29 @@ namespace Extinction.World
                 if (dz > maxDz) return false;
             }
             return true;
+        }
+
+        /// <summary>
+        /// Safe flyby altitude: never below terrain + clearance, so the
+        /// Titan cannot fly through hillsides (release inside rock lands
+        /// the crate in limbo). Non-positive clearance disables the lift.
+        /// </summary>
+        public static float FlySafeZ(float routeZ, float terrainZ, bool terrainValid, float clearanceM)
+        {
+            if (clearanceM <= 0f || !terrainValid) return routeZ;
+            float floor = terrainZ + clearanceM;
+            return floor > routeZ ? floor : routeZ;
+        }
+
+        /// <summary>
+        /// True when the plane is too low over the terrain to release from
+        /// its own position (inside/near rock): drop over the announced
+        /// point instead, mirroring the horizontal clamp.
+        /// </summary>
+        public static bool ReleaseAltUnsafe(float planeZ, float terrainZ, bool terrainValid, float marginM)
+        {
+            if (!terrainValid || marginM < 0f) return false;
+            return planeZ < terrainZ + marginM;
         }
 
         /// <summary>

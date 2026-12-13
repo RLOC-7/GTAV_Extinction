@@ -47,6 +47,9 @@ namespace Extinction.Debug
         /// <summary>Key looting a nearby corpse/vehicle/spot (default: E, configurable).</summary>
         public Keys LootKey { get; set; } = Keys.E;
 
+        /// <summary>Key for fuel interaction: refuel/siphon/unlock (default: X, configurable).</summary>
+        public Keys FuelKey { get; set; } = Keys.X;
+
         /// <summary>Key toggling the inventory panel (default: I, configurable).</summary>
         public Keys InventoryKey { get; set; } = Keys.I;
 
@@ -68,6 +71,7 @@ namespace Extinction.Debug
             MenuKey = ReadKey("Debug", "MenuKey", ReadKey("Debug", "OverlayKey", MenuKey));
             SystemMenuKey = ReadKey("Debug", "SystemKey", SystemMenuKey);
             LootKey = ReadKey("Loot", "LootKey", LootKey);
+            FuelKey = ReadKey("Fuel", "FuelKey", FuelKey);
             InventoryKey = ReadKey("Loot", "InventoryKey", InventoryKey);
             InventoryCloseKey = ReadKey("Loot", "InventoryCloseKey", InventoryCloseKey);
 
@@ -170,6 +174,14 @@ namespace Extinction.Debug
                 return;
             }
 
+            // After inventory/placement keys on purpose: X rotates the
+            // placement ghost while building, and fuels vehicles otherwise.
+            if (e.KeyCode == FuelKey)
+            {
+                TryFuelNearby();
+                return;
+            }
+
             if (e.KeyCode == Keys.K || e.KeyCode == Keys.U)
             {
                 OpenInventoryTab(Loot.InventoryHud.Tab.Skills, "Skills");
@@ -256,10 +268,10 @@ namespace Extinction.Debug
                 Core.GameAudio.Back(_context.Configuration);
                 return true;
             }
-            if (key == Keys.Up) { hud.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
-            if (key == Keys.Down) { hud.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
-            if (key == Keys.Left) { hud.MoveCursorHorizontal(-1); Core.GameAudio.Move(_context.Configuration); return true; }
-            if (key == Keys.Right) { hud.MoveCursorHorizontal(1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Up) { if (!hud.TryConsumeRepeat(key)) hud.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Down) { if (!hud.TryConsumeRepeat(key)) hud.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Left) { if (!hud.TryConsumeRepeat(key)) hud.MoveCursorHorizontal(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+            if (key == Keys.Right) { if (!hud.TryConsumeRepeat(key)) hud.MoveCursorHorizontal(1); Core.GameAudio.Move(_context.Configuration); return true; }
             if (key == Keys.PageUp) { hud.ChangePage(-1); Core.GameAudio.Move(_context.Configuration); return true; }
             if (key == Keys.PageDown) { hud.ChangePage(1); Core.GameAudio.Move(_context.Configuration); return true; }
             if (key == Keys.Enter) { hud.UseSelected(); Core.GameAudio.Select(_context.Configuration); return true; }
@@ -445,6 +457,19 @@ namespace Extinction.Debug
             Notify($"+{added} {id}");
         }
 
+        private void TryFuelNearby()
+        {
+            try
+            {
+                var fuel = _context.Services.Resolve<World.VehicleFuelManager>();
+                fuel?.TryFuelInteract();
+            }
+            catch (Exception ex)
+            {
+                _context.Logger.Debug("Fuel hotkey failed: {0}", ex.Message);
+            }
+        }
+
         private void TryLootNearby(bool shift)
         {
             try
@@ -553,7 +578,7 @@ namespace Extinction.Debug
         {
             if (args == null || args.Count == 0)
             {
-                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine|saline|iron, inv, xp|level|skill|addexp|achievements, event [supplydrop|outbreak|convoy|helicopter|looters|rescue|raiders|hunters], zone, zones, survivors");
+                _context.Logger.Info("Extinction usage: debug [on|off], overlay [on|off], status, perf, zombies, spawn zombie [n]|horde [n], clear zombies, noise [on|off|burst], types, survival, eat|drink|heal|cure|bandage|antibiotic|morphine|saline|iron, inv, xp|level|skill|addexp|achievements, event [supplydrop|outbreak|convoy|helicopter|looters|rescue|raiders|hunters], zone, zones, survivors");
                 return true;
             }
 
@@ -571,6 +596,14 @@ namespace Extinction.Debug
 
                 case "status":
                     ShowStatus();
+                    return true;
+
+                case "config":
+                    AuditConfig();
+                    return true;
+
+                case "perf":
+                    ShowPerf();
                     return true;
 
                 case "zombies":
@@ -986,9 +1019,24 @@ namespace Extinction.Debug
             return result;
         }
 
-        private void ShowStatus()
+        /// <summary>Logs per-system tick costs (top consumers first).</summary>
+        private void ShowPerf()
         {
-            var zombieCount = _zombieManager?.ZombieCount ?? 0;
+            try
+            {
+                var loop = _context?.GameLoop;
+                if (loop == null) { Notify("Sem loop!"); return; }
+                var timings = loop.GetTimings(10);
+                if (timings.Count == 0) { Notify("Sem amostras (aguarde ticks)."); return; }
+                foreach (var timing in timings)
+                    _context.Logger.Info("Perf {0}", timing);
+                Notify(timings.Count + " sistema(s) no log");
+            }
+            catch (Exception ex) { _context.Logger.Debug("Perf failed: {0}", ex.Message); }
+        }
+
+        private void ShowStatus()
+        {            var zombieCount = _zombieManager?.ZombieCount ?? 0;
             var zombieMax = _zombieManager?.TargetPopulation ?? 0;
             var hordes = _hordeManager?.ActiveHordeCount ?? 0;
 
@@ -1002,6 +1050,29 @@ namespace Extinction.Debug
                 zombieMax,
                 hordes,
                 _noiseManager?.Enabled == true ? "on" : "off");
+        }
+
+        private void AuditConfig()
+        {
+            try
+            {
+                var cfg = _context?.Configuration;
+                if (cfg == null) { Notify("Sem config!"); return; }
+                var issues = ConfigSchema.Audit(cfg);
+                const int maxLines = 40;
+                for (int i = 0; i < issues.Count && i < maxLines; i++)
+                    _context.Logger.Warning("Config {0}", issues[i]);
+                if (issues.Count > maxLines)
+                    _context.Logger.Warning("Config ... and {0} more issue(s).", issues.Count - maxLines);
+                var unread = new System.Collections.Generic.List<string>(cfg.UnreadKeys());
+                if (issues.Count == 0 && unread.Count == 0) { Notify("Config limpa!"); return; }
+                foreach (var key in unread)
+                    _context.Logger.Warning("Config key never read (typo?): {0}", key);
+                int total = issues.Count + unread.Count;
+                Notify(total + " chave(s) suspeita(s) (log)");
+                _context.Logger.Info("Config audit: {0} schema issue(s), {1} unread key(s).", issues.Count, unread.Count);
+            }
+            catch (Exception ex) { _context.Logger.Debug("Config audit failed: {0}", ex.Message); }
         }
 
         private void DrawOverlay()

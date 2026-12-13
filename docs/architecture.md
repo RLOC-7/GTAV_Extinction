@@ -26,7 +26,10 @@ ExtinctionEntry  ──►  GameContext
 ### 1. Entry point (`ExtinctionEntry`)
 - Subclasses `GTA.Script`, registers `Tick`, `KeyUp`, `Aborted`.
 - Resolves config and log paths inside the installed script folder.
-- On first tick it builds the `GameContext`, registers systems, and starts.
+- On first tick it builds the `GameContext`, runs the declarative boot
+  catalog (`BuildSystemCatalog` → `SystemBootstrapper.Run`: one
+  `SystemDescriptor` per system, in init/shutdown order, with service types
+  and wiring steps), resolves the `DebugManager` for key handling, and starts.
 - Wraps every `GameContext` entry point in try/catch, routing failures to the
   logger before SHVDN reports an error.
 
@@ -40,7 +43,10 @@ Game-state-free infrastructure, designed to run without GTA V:
 | `Configuration` | INI parser with defaults; `Reload()` support. |
 | `ServiceContainer` | Minimal interface-to-instance registry. |
 | `GameLoop` | Dispatches `Tick` per configured frequency bucket. |
+| `SystemTiming` | Measured per-system tick cost (calls/total/avg/max); `extinction perf` prints the top-10. |
 | `IGameSystem` | Lifecycle contract: `Initialize` / `Tick` / `Shutdown`. |
+| `SystemBootstrapper` / `SystemDescriptor` | Pure, ordered boot catalog: factory + service types + wiring per system; duplicate-name fail-fast. |
+| `ConfigSchema` | Pure ini shape (fixed + patterned sections, value kinds, ranges, allowed text); `Audit()` finds typos/out-of-range without marking keys read. |
 | `ModInfo` | Central mod name/version constants. |
 
 ### 3. Debug (`Extinction.Debug`)
@@ -134,15 +140,17 @@ Game-state-free infrastructure, designed to run without GTA V:
 
 ## Tick model
 
-| Frequency | Default interval | Intended use |
-|-----------|------------------|--------------|
-| EveryFrame | each frame | Input, critical player state |
-| Slow       | 250 ms           | Nearby entity state, AI |
-| Regular    | 1000 ms          | Survival, world time |
-| Infrequent | 5000 ms          | Cleanup, population analysis |
+| Frequency | Default interval | Ini key | Intended use |
+|-----------|------------------|---------|--------------|
+| EveryFrame | each frame | — | Input, critical player state |
+| Slow       | 250 ms           | `SlowMs` | Nearby entity state, AI |
+| Regular    | 1000 ms          | `RegularMs` | Survival, world time |
+| Infrequent | 5000 ms          | `InfrequentMs` | Cleanup, population analysis |
 
-Intervals map through `GameLoop` and can be overridden from configuration in a
-later phase.
+Intervals map through `GameLoop` and are hot-tunable from configuration.
+Legacy key names (`SlowTickIntervalMs`, `SlowTick2IntervalMs`,
+`RegularTickIntervalMs`) still work with a one-time boot warning; when both
+are present the new key wins.
 
 ### 7. Survival (`Extinction.Survival`) — 0.3.0 + HUD 0.4.2 + fadiga vanilla 0.5.2
 
@@ -173,10 +181,11 @@ later phase.
 
 ### 12. World (`Extinction.World`)
 
-- `EventManager` (`Regular`): supply drop (Titan + queda física + tiers), comboio invasor, heli, looters, rescue, raiders (MK2 de Altruist) + políticas puras (`EventPolicy`, `SupplyDropPolicy`, `HeliPolicy`, ...); dispara por chance/cooldown `[Events]`, `event <nome>` força.
+- `EventManager` (`Regular`): supply drop (Titan + queda física + tiers), comboio invasor, heli, looters, rescue, raiders (MK2 de Altruist) + políticas puras (`EventPolicy`, `SupplyDropPolicy`, `HeliPolicy`, ...); dispara por chance/cooldown `[Events]`, `event <nome>` força. Scheduler em decomposição: `World/Events/IWorldEvent` é o contrato (`OutbreakEvent` + seam `IOutbreakSpawns`, `LootersEvent` stateful com `Fire/Update/ActiveCount/Reset` + seam `ILootersWorld`, `RescueEvent` com casos + seam `IRescueWorld`, `HuntersEvent` com esquadrão motorizado + tuning ao vivo (`HuntersFireTuning/HuntersUpdateTuning`) + seam `IHuntersWorld`, `ConvoyEvent` com formação/rota/fuga + seam `IConvoyWorld`, `HelicopterEvent` com recon/queda + seam `IHelicopterWorld`, `SupplyDropEvent` com flyby/queda/pouso/evac + seam `ISupplyDropWorld` e `DropGround` puro sobre `IDropProbes`, `RaidersEvent` com HQ persistente + raid + seam `IRaidersWorld`. Decomposição concluída: `EventManager` é puro scheduler (chance/cooldown/gates + despacho incondicional com isolamento por evento); `ActiveEvent`/`CleanupActive`/`_active` removidos.
 - `VehicleGarage` (`Regular`): 10 slots `Stored`/`Active` com tracking de handle, medidor `prop_parknmeter_01`, blips por tipo, anti-dupe; `VehicleGarageSave` + `GaragePolicy` puros; save `extinction_vehicles.ini`.
 - `ShopManager` (`Regular`): 40 `[Shop.*]` com portas trancadas (gazua 50%), loot por tipo, blip 100/130m, zumbis próximos; `ShopPolicy` + `ShopSave` puros; save `extinction_shops.ini`.
 - `ApocalypseProfile` (`EveryFrame`): densidades zeradas, limpeza de tráfego/polícia, trens parados, dispatch bloqueado; restaura no shutdown. `DistantTraffic`/`AbandonedVehicles`/`AnimalSpawner` complementam vida distante.
+- `BlackoutManager` (helper estático, sem `IGameSystem`): aplica o blackout via `SET_ARTIFICIAL_LIGHTS_STATE` (cidade escura) mantendo `SET_ARTIFICIAL_VEHICLE_LIGHTS_STATE` isento (faróis/sirenes funcionam); mapeamento puro em `Debug/BlackoutPolicy.cs`; toggle no F10 persistido em `extinction_system.ini`; chamado só em toggle/load/shutdown, nunca por frame.
 
 ### 13. Progression (`Extinction.Progression`)
 
@@ -185,4 +194,4 @@ later phase.
 ### 14. UI e menus debug (`Extinction.UI`, `Extinction.Debug`)
 
 - `Notify`/`NotifyHud` (fila com `NotifyQueue` pura), `MenuChrome`/`MenuGeometry`, `GameAudio` (`[Audio]`).
-- F10 `SystemMenuHud` (LemonUI: infecção/blackout, submenu Veiculos com 10 slots, submenu Party, status); F9 `DebugMenuHud` (abas Zumbis/Eventos/Player/Itens/Mundo, `event <nome>`).
+- F10 `SystemMenuHud` (LemonUI: infecção/blackout, submenu Veiculos com 10 slots, submenu Party, status); F9 `DebugMenuHud` (abas Zumbis/Eventos/Player/Itens/Mundo, `event <nome>`). Ambos sobre o `UI/MenuShell` compartilhado (neon, ações, anti-overlap via `MenuShellState` puro) com exclusão mútua.

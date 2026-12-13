@@ -43,7 +43,8 @@ namespace Extinction.World
         public string SlotLabel(int index)
         {
             if (!_slots.TryGetValue(index, out var slot)) return "Vazio";
-            return slot.ModelName + (slot.Stored ? " [guardado]" : " [rua]");
+            int pct = (int)System.Math.Round(System.Math.Max(0f, System.Math.Min(100f, slot.Fuel)));
+            return slot.ModelName + (slot.Stored ? " [guardado]" : " [rua]") + " ⛽" + pct + "%";
         }
 
         public bool HasSlot(int index)
@@ -112,6 +113,12 @@ namespace Extinction.World
                 veh = player.IsInVehicle() ? player.CurrentVehicle : NearestVehicle(player, 5f);
                 if (veh == null || !veh.Exists()) return false;
                 if (FindSlotByHandle(veh.Handle) >= 0) return false;
+                // Never garage mission/event vehicles (convoy, hunters, raids).
+                try
+                {
+                    if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, veh)) return false;
+                }
+                catch { }
                 _slots[index] = new GarageSlot
                 {
                     ModelHash = (uint)veh.Model.Hash,
@@ -122,6 +129,7 @@ namespace Extinction.World
                     Heading = veh.Heading,
                     Engine = veh.EngineHealth,
                     Body = veh.BodyHealth,
+                    Fuel = TryGetFuel(veh),
                     PrimaryColor = TryGetPrimaryColor(veh),
                     SecondaryColor = TryGetSecondaryColor(veh),
                     Tint = TryGetTint(veh),
@@ -164,26 +172,36 @@ namespace Extinction.World
             catch (Exception ex) { Logger.Debug("Garage track failed: {0}", ex.Message); }
         }
 
-        private void DeleteLive(int index)
+        private bool DeleteLive(int index)
         {
             try
             {
-                if (!_live.TryGetValue(index, out var veh) || veh == null) return;
+                if (!_live.TryGetValue(index, out var veh) || veh == null) return true;
                 _live.Remove(index);
                 try
                 {
-                    if (!veh.Exists() || veh.IsDead) return;
+                    if (!veh.Exists() || veh.IsDead) return true;
+                    // Never delete the car the player is driving.
+                    try
+                    {
+                        var player = GamePlayer.TryGetPed();
+                        if (player != null && player.Exists() && player.IsInVehicle()
+                            && player.CurrentVehicle != null && player.CurrentVehicle.Handle == veh.Handle)
+                            return false;
+                    }
+                    catch { }
                     if (_slots.TryGetValue(index, out var slot) && slot != null)
                     {
                         uint model = 0;
-                        try { model = (uint)veh.Model.Hash; } catch { return; }
-                        if (model == 0 || model != slot.ModelHash) return;
+                        try { model = (uint)veh.Model.Hash; } catch { return false; }
+                        if (model == 0 || model != slot.ModelHash) return false;
                         veh.Delete();
                     }
                 }
-                catch { }
+                catch { return false; }
+                try { return !veh.Exists(); } catch { return true; }
             }
-            catch { }
+            catch { return false; }
         }
 
         private void RefreshSlotBlip(int index, Vehicle veh, GarageSlot slot)
@@ -250,6 +268,16 @@ namespace Extinction.World
             try { return Function.Call<string>(Hash.GET_VEHICLE_NUMBER_PLATE_TEXT, veh) ?? string.Empty; } catch { return string.Empty; }
         }
 
+        private static float TryGetFuel(Vehicle veh)
+        {
+            try { return Math.Max(0f, Math.Min(100f, veh.FuelLevel)); } catch { return 100f; }
+        }
+
+        private static void TryApplyFuel(Vehicle veh, float fuel)
+        {
+            try { veh.FuelLevel = Math.Max(0f, Math.Min(100f, fuel)); } catch { }
+        }
+
         private void ApplyLooks(Vehicle veh, GarageSlot slot)
         {
             try
@@ -313,6 +341,7 @@ namespace Extinction.World
                 if (veh == null || !veh.Exists()) return false;
                 veh.EngineHealth = slot.Engine;
                 veh.BodyHealth = slot.Body;
+                TryApplyFuel(veh, slot.Fuel);
                 ApplyLooks(veh, slot);
                 slot.Stored = false;
                 slot.X = veh.Position.X;
@@ -342,9 +371,12 @@ namespace Extinction.World
                     slot.Heading = veh.Heading;
                     try { slot.Engine = veh.EngineHealth; } catch { }
                     try { slot.Body = veh.BodyHealth; } catch { }
+                    slot.Fuel = TryGetFuel(veh);
                 }
                 catch { }
-                DeleteLive(index);
+                // Only mark stored when the live car is actually gone;
+                // otherwise the world keeps a twin of the stored slot.
+                if (!DeleteLive(index)) return false;
                 DeleteSlotBlip(index);
                 slot.Stored = true;
                 SaveAll();
@@ -386,6 +418,7 @@ namespace Extinction.World
                         ModelName = s.ModelName,
                         X = s.X, Y = s.Y, Z = s.Z, Heading = s.Heading,
                         Engine = s.Engine, Body = s.Body,
+                        Fuel = s.Fuel,
                         PrimaryColor = s.PrimaryColor,
                         SecondaryColor = s.SecondaryColor,
                         Tint = s.Tint,
@@ -435,6 +468,7 @@ namespace Extinction.World
                     X = d.X, Y = d.Y, Z = d.Z, Heading = d.Heading,
                     Engine = d.Engine <= 0 ? 1000f : d.Engine,
                     Body = d.Body <= 0 ? 1000f : d.Body,
+                    Fuel = d.Fuel,
                     PrimaryColor = d.PrimaryColor,
                     SecondaryColor = d.SecondaryColor,
                     Tint = d.Tint,
@@ -527,6 +561,7 @@ namespace Extinction.World
                     try { slot.Heading = veh.Heading; } catch { }
                     try { slot.Engine = veh.EngineHealth; } catch { }
                     try { slot.Body = veh.BodyHealth; } catch { }
+                    slot.Fuel = TryGetFuel(veh);
                 }
                 catch { }
                 TrackLive(index, veh);
@@ -560,6 +595,7 @@ namespace Extinction.World
                 if (veh == null || !veh.Exists()) return;
                 veh.EngineHealth = slot.Engine;
                 veh.BodyHealth = slot.Body;
+                TryApplyFuel(veh, slot.Fuel);
                 ApplyLooks(veh, slot);
                 TrackLive(index, veh);
                 Logger.Info("Garage slot {0} respawned ({1}).", index, slot.ModelName);
@@ -621,11 +657,16 @@ namespace Extinction.World
                 try
                 {
                     string name = _slots.TryGetValue(index, out var s) ? s.ModelName : "?";
-                    _slots.Remove(index);
-                    _live.Remove(index);
-                    DeleteSlotBlip(index);
-                    Logger.Info("Garage slot {0} destroyed, removed ({1}).", index, name);
-                    GTA.UI.Notification.Show("Veiculo destruido - removido!");
+                    // Wreck goes back to storage instead of wiping the slot:
+                    // the player keeps the investment and respawns it damaged.
+                    if (_slots.TryGetValue(index, out var slot) && slot != null)
+                    {
+                        slot.Stored = true;
+                        _live.Remove(index);
+                        DeleteSlotBlip(index);
+                        Logger.Info("Garage slot {0} wrecked, kept as stored ({1}).", index, name);
+                        GTA.UI.Notification.Show("Veiculo destruido - na garagem!");
+                    }
                 }
                 catch { }
             }
@@ -652,6 +693,7 @@ namespace Extinction.World
                     try { kv.Value.Heading = veh.Heading; } catch { }
                     try { kv.Value.Engine = veh.EngineHealth; } catch { }
                     try { kv.Value.Body = veh.BodyHealth; } catch { }
+                    try { kv.Value.Fuel = TryGetFuel(veh); } catch { }
                     moved = true;
                 }
                 catch { }
@@ -674,6 +716,8 @@ namespace Extinction.World
                 _blips.Clear();
                 try { _garageBlip?.Delete(); } catch { }
                 _garageBlip = null;
+                try { if (_garageProp != null && _garageProp.Exists()) _garageProp.Delete(); } catch { }
+                _garageProp = null;
                 if (_dirty) SaveAll();
             }
             catch { }
@@ -813,6 +857,7 @@ namespace Extinction.World
             public float Heading;
             public float Engine;
             public float Body;
+            public float Fuel = 100f;
             public int PrimaryColor = -1;
             public int SecondaryColor = -1;
             public int Tint = -1;

@@ -38,10 +38,5 @@ namespace Extinction.Zombies
         /// Alive zombies seen within this window are never culled.
         /// </summary>
         public long SeenGraceMs = 10000;
-
-        /// <summary>
-        /// Fresh ex-horde members keep horde exemption this long.
-        /// </summary>
-        public long ExHordeGraceMs = 60000;
     }
 }

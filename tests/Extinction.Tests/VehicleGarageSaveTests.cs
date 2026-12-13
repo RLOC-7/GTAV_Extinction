@@ -15,7 +15,7 @@ namespace Extinction.Tests
                 {
                     ModelHash = 123, ModelName = "ASEA", X = 1.5f, Y = 2.5f, Z = 3.5f, Heading = 90f,
                     Engine = 800f, Body = 900f, PrimaryColor = 1, SecondaryColor = 2, Tint = 3,
-                    Plate = "ABC123", Stored = false, Kind = GarageVehicleKind.Land
+                    Plate = "ABC123", Stored = false, Kind = GarageVehicleKind.Land, Fuel = 42.5f
                 },
                 [9] = new GarageSlotData
                 {
@@ -34,6 +34,7 @@ namespace Extinction.Tests
             Assert.False(parsed[0].Stored);
             Assert.Equal(GarageVehicleKind.Land, parsed[0].Kind);
             Assert.Equal("ABC123", parsed[0].Plate);
+            Assert.Equal(42.5f, parsed[0].Fuel);
             Assert.True(parsed[9].Stored);
             Assert.Equal(GarageVehicleKind.Water, parsed[9].Kind);
             Assert.NotNull(parsedSpot);
@@ -49,6 +50,7 @@ namespace Extinction.Tests
             Assert.Single(parsed);
             Assert.False(parsed[0].Stored);
             Assert.Equal(GarageVehicleKind.Land, parsed[0].Kind);
+            Assert.Equal(100f, parsed[0].Fuel);
             Assert.Null(spot);
         }
 

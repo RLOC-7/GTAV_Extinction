@@ -1,6 +1,6 @@
 using System;
-using System.Drawing;
 using Extinction.Core;
+using Extinction.UI;
 using GTA;
 using GTA.Native;
 using GTA.UI;
@@ -17,9 +17,8 @@ namespace Extinction.Debug
     /// </summary>
     public sealed class SystemMenuHud : IGameSystem, IFrequencyTickable
     {
-        private static readonly Color Neon = Color.FromArgb(255, 0, 255, 102);
-
         private readonly GameContext _context;
+        private readonly MenuShellState _shell = new MenuShellState();
         private ObjectPool _pool;
         private NativeMenu _menu;
         private NativeCheckboxItem _infectionItem;
@@ -28,6 +27,9 @@ namespace Extinction.Debug
         private readonly NativeItem[] _vehicleSlotItems = new NativeItem[World.VehicleGarage.MaxSlots];
         private NativeMenu _partyMenu;
         private NativeItem _partyInfoItem;
+        private NativeMenu _hudMenu;
+        private NativeItem _hudInfoItem;
+        private NativeCheckboxItem _fuelBarItem;
         private NativeItem _statusItem;
         private bool _blackout;
         private string _savePath;
@@ -46,17 +48,8 @@ namespace Extinction.Debug
             {
                 return (_menu != null && _menu.Visible)
                     || (_partyMenu != null && _partyMenu.Visible)
-                    || (_vehicleMenu != null && _vehicleMenu.Visible);
-            }
-            catch { return false; }
-        }
-
-        private bool AnySubmenuVisible()
-        {
-            try
-            {
-                return (_partyMenu != null && _partyMenu.Visible)
-                    || (_vehicleMenu != null && _vehicleMenu.Visible);
+                    || (_vehicleMenu != null && _vehicleMenu.Visible)
+                    || (_hudMenu != null && _hudMenu.Visible);
             }
             catch { return false; }
         }
@@ -66,25 +59,22 @@ namespace Extinction.Debug
         /// parent even if LemonUI leaves both visible (overlap + dual
         /// navigation). Safe to call redundantly (same-value assigns no-op).
         /// </summary>
-        private void OnSubmenuShown(object sender, EventArgs e)
+        private void HideMain()
         {
             try { if (_menu != null && _menu.Visible) _menu.Visible = false; } catch { }
         }
 
         /// <summary>
-        /// Restores the parent when a submenu closes, unless the whole
+        /// Restores the parent when the last submenu closes, unless the whole
         /// session is being hidden (Toggle/Close suppress the restore).
         /// Converges with LemonUI's own Back() parent restore.
         /// </summary>
-        private void OnSubmenuClosed(object sender, EventArgs e)
+        private void RestoreMain()
         {
-            try
-            {
-                if (_suppressRestore) return;
-                if (_menu != null && !_menu.Visible && !AnySubmenuVisible()) _menu.Visible = true;
-            }
-            catch { }
+            try { if (_menu != null && !_menu.Visible) _menu.Visible = true; } catch { }
         }
+
+        private bool SuppressRestore() => _suppressRestore;
 
         /// <summary>Selected row, for shift-actions driven by our own key handler.</summary>
         public int SelectedIndex => _menu != null ? _menu.SelectedIndex : -1;
@@ -107,36 +97,34 @@ namespace Extinction.Debug
 
             _vehicleMenu = new NativeMenu("Veiculos", "Garagem");
             _pool.Add(_vehicleMenu);
-            _vehicleMenu.Shown += OnSubmenuShown;
-            _vehicleMenu.Closed += OnSubmenuClosed;
+            MenuShell.WireSubmenu("Veiculos", _vehicleMenu, _shell, HideMain, SuppressRestore, RestoreMain);
 
             for (int i = 0; i < _vehicleSlotItems.Length; i++)
             {
                 int slot = i;
                 var item = new NativeItem($"Slot {slot}: -");
                 item.Activated += (sender, e) => ToggleVehicleSlot(slot, false);
-                ApplyNeon(item);
+                MenuShell.ApplyNeon(item);
                 _vehicleMenu.Add(item);
                 _vehicleSlotItems[i] = item;
             }
 
             var placeGarageItem = new NativeItem("Colocar garagem aqui");
             placeGarageItem.Activated += (sender, e) => PlaceGarage();
-            ApplyNeon(placeGarageItem);
+            MenuShell.ApplyNeon(placeGarageItem);
             _vehicleMenu.Add(placeGarageItem);
 
             var vehicleEntry = new NativeSubmenuItem(_vehicleMenu, _menu) { Title = "Veiculos" };
-            ApplyNeon(vehicleEntry);
+            MenuShell.ApplyNeon(vehicleEntry);
             _menu.Add(vehicleEntry);
 
             _partyMenu = new NativeMenu("Party", "Seguidores");
             _pool.Add(_partyMenu);
-            _partyMenu.Shown += OnSubmenuShown;
-            _partyMenu.Closed += OnSubmenuClosed;
+            MenuShell.WireSubmenu("Party", _partyMenu, _shell, HideMain, SuppressRestore, RestoreMain);
 
             _partyInfoItem = new NativeItem("Seguidores: ?");
             _partyInfoItem.Activated += (sender, e) => LogPartyStatus();
-            ApplyNeon(_partyInfoItem);
+            MenuShell.ApplyNeon(_partyInfoItem);
             _partyMenu.Add(_partyInfoItem);
 
             AddPartyItem("Seguir", () => PartyOrderNearest(Survivors.SurvivorManager.FollowerOrder.Follow));
@@ -156,15 +144,17 @@ namespace Extinction.Debug
             AddPartyItem("Curar seguidor", PartyHeal);
 
             var partyEntry = new NativeSubmenuItem(_partyMenu, _menu) { Title = "Party" };
-            ApplyNeon(partyEntry);
+            MenuShell.ApplyNeon(partyEntry);
             _menu.Add(partyEntry);
+
+            BuildHudMenu();
 
             _statusItem = new NativeItem("Status (log)");
             _statusItem.Activated += (sender, e) => LogFullStatus();
             _menu.Add(_statusItem);
 
-            ApplyNeon(_infectionItem);
-            ApplyNeon(_blackoutItem);
+            MenuShell.ApplyNeon(_infectionItem);
+            MenuShell.ApplyNeon(_blackoutItem);
 
             _infectionItem.Checked = CurrentInfection();
 
@@ -184,11 +174,13 @@ namespace Extinction.Debug
             if (AnyMenuOpen())
             {
                 _suppressRestore = true;
-                try { _pool?.HideAll(); } catch { }
+                try { _shell.HideAll(); _pool?.HideAll(); } catch { }
                 finally { _suppressRestore = false; }
             }
             else
             {
+                CloseOtherMenus();
+                _shell.ShowMain();
                 _menu.Visible = true;
             }
         }
@@ -196,8 +188,16 @@ namespace Extinction.Debug
         public void Close()
         {
             _suppressRestore = true;
-            try { _pool?.HideAll(); } catch { }
+            try { _shell.HideAll(); _pool?.HideAll(); } catch { }
             finally { _suppressRestore = false; }
+        }
+
+        private void CloseOtherMenus()
+        {
+            try { var m = _context.Services.Resolve<Loot.InventoryHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = _context.Services.Resolve<Survivors.TraderHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = _context.Services.Resolve<Shelter.ShelterHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = _context.Services.Resolve<DebugMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
         }
 
         /// <summary>Clears the vehicle slot under the cursor (Shift+Enter inside the Veiculos submenu).</summary>
@@ -214,7 +214,11 @@ namespace Extinction.Debug
 
         public void Tick()
         {
-            if (!IsOpen) return;
+            if (!IsOpen)
+            {
+                try { _shell.HideAll(); } catch { }
+                return;
+            }
             try
             {
                 RefreshDynamicLabels();
@@ -253,22 +257,28 @@ namespace Extinction.Debug
                 }
                 catch { }
 
+                try
+                {
+                    var hud = Hud();
+                    if (_hudInfoItem != null)
+                    {
+                        _hudInfoItem.Title = hud != null
+                            ? $"X:{hud.HudOffsetX:F0} Y:{hud.HudOffsetY:F0} S:{hud.HudScale:F1}"
+                            : "X:? Y:? S:?";
+                    }
+                    if (_fuelBarItem != null && hud != null && _fuelBarItem.Checked != hud.FuelBarEnabled)
+                    {
+                        _fuelBarItem.Checked = hud.FuelBarEnabled;
+                    }
+                }
+                catch { }
+
                 _menu.Name = StatusLine();
             }
             catch (Exception ex)
             {
                 Logger.Debug("System menu refresh failed: {0}", ex.Message);
             }
-        }
-
-        private static void ApplyNeon(NativeItem item)
-        {
-            try
-            {
-                item.Colors.BackgroundHovered = Neon;
-                item.Colors.TitleHovered = Color.Black;
-            }
-            catch { }
         }
 
         /// <summary>
@@ -428,13 +438,63 @@ namespace Extinction.Debug
         {
             try
             {
-                var item = new NativeItem(title);
-                item.Activated += (sender, e) =>
+                MenuShell.AddAction(_partyMenu, title, action,
+                    ex => Logger.Debug("Party action failed: {0}", ex.Message));
+            }
+            catch { }
+        }
+
+        private Survival.SurvivalHud Hud()
+        {
+            try { return _context.Services.Resolve<Survival.SurvivalHud>(); }
+            catch { return null; }
+        }
+
+        private void BuildHudMenu()
+        {
+            _hudMenu = new NativeMenu("HUD", "Posicao e escala");
+            _pool.Add(_hudMenu);
+            MenuShell.WireSubmenu("HUD", _hudMenu, _shell, HideMain, SuppressRestore, RestoreMain);
+
+            _hudInfoItem = new NativeItem("X:0 Y:0 S:1.0");
+            MenuShell.ApplyNeon(_hudInfoItem);
+            _hudMenu.Add(_hudInfoItem);
+
+            AddHudItem("Mover esquerda", () => Hud()?.NudgeHud(-10f, 0f));
+            AddHudItem("Mover direita", () => Hud()?.NudgeHud(10f, 0f));
+            AddHudItem("Mover cima", () => Hud()?.NudgeHud(0f, -10f));
+            AddHudItem("Mover baixo", () => Hud()?.NudgeHud(0f, 10f));
+            AddHudItem("Saltar esq.", () => Hud()?.NudgeHud(-100f, 0f));
+            AddHudItem("Saltar dir.", () => Hud()?.NudgeHud(100f, 0f));
+            AddHudItem("Escala +", () => Hud()?.ChangeHudScale(0.1f));
+            AddHudItem("Escala -", () => Hud()?.ChangeHudScale(-0.1f));
+
+            _fuelBarItem = new NativeCheckboxItem("Barra gasolina", true);
+            _fuelBarItem.CheckboxChanged += (sender, e) =>
+            {
+                try
                 {
-                    try { action(); } catch (Exception ex) { Logger.Debug("Party action failed: {0}", ex.Message); }
-                };
-                ApplyNeon(item);
-                _partyMenu.Add(item);
+                    var hud = Hud();
+                    if (hud != null && hud.FuelBarEnabled != _fuelBarItem.Checked) hud.ToggleFuelBar();
+                }
+                catch (Exception ex) { Logger.Debug("HUD action failed: {0}", ex.Message); }
+            };
+            MenuShell.ApplyNeon(_fuelBarItem);
+            _hudMenu.Add(_fuelBarItem);
+
+            AddHudItem("Resetar HUD", () => Hud()?.ResetHud());
+
+            var hudEntry = new NativeSubmenuItem(_hudMenu, _menu) { Title = "HUD" };
+            MenuShell.ApplyNeon(hudEntry);
+            _menu.Add(hudEntry);
+        }
+
+        private void AddHudItem(string title, Action action)
+        {
+            try
+            {
+                MenuShell.AddAction(_hudMenu, title, action,
+                    ex => Logger.Debug("HUD action failed: {0}", ex.Message));
             }
             catch { }
         }
@@ -532,7 +592,7 @@ namespace Extinction.Debug
         public void Shutdown()
         {
             try { BlackoutManager.Disable(); } catch { }
-            try { _pool?.HideAll(); } catch { }
+            try { _shell.HideAll(); _pool?.HideAll(); } catch { }
         }
     }
 }

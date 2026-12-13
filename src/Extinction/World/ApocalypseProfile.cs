@@ -19,7 +19,7 @@ namespace Extinction.World
         /// <summary>Kills ambient generator scripts (traffic, dispatch, shops).</summary>
         public bool KillTrafficScripts = true;
         /// <summary>Comma-separated script names terminated while active.</summary>
-        public string TrafficScripts = "traffick_air,traffick_ground,emergencycall,emergencycalllauncher,am_taxi,am_vehicle_spawn,am_vehiclespawn,spawn_activities,shop_controller,shoprobberies,re_shoprobbery,re_atmrobbery,gb_rob_shop,re_prison,am_prison,gb_biker_free_prisoner,re_prisonvanbreak,am_prisonvanbreak,audiotest,freemode,re_prisonerlift,re_lossantosintl,re_armybase,restrictedareas,stripclub,re_gangfight,re_gang_intimidation,am_vehiclespawn,re_crashrescue,re_rescuehostage,fm_mission_controller,player_scene_m_shopping,shoprobberies,ob_vend1,ob_vend2,clothes_shop_sp,gunclub_shop,hairdo_shop_sp,re_shoprobbery,emergencycall,emergencycalllauncher";
+        public string TrafficScripts = "traffick_air,traffick_ground,emergencycall,emergencycalllauncher,am_taxi,am_vehicle_spawn,am_vehiclespawn,spawn_activities,shop_controller,shoprobberies,re_shoprobbery,re_atmrobbery,gb_rob_shop,re_prison,am_prison,gb_biker_free_prisoner,re_prisonvanbreak,am_prisonvanbreak,audiotest,freemode,re_prisonerlift,re_lossantosintl,re_armybase,restrictedareas,stripclub,re_gangfight,re_gang_intimidation,re_crashrescue,re_rescuehostage,fm_mission_controller,player_scene_m_shopping,ob_vend1,ob_vend2,clothes_shop_sp,gunclub_shop,hairdo_shop_sp";
         /// <summary>If true, stopped trains stay as wrecks on the tracks.</summary>
         public bool TrainsAsWrecks = true;
         /// <summary>Deletes NPC-piloted aircraft anywhere on the map.</summary>
@@ -387,7 +387,7 @@ namespace Extinction.World
                         inPlayerVehicle = veh != null && veh.Exists() && veh.Handle == playerVehHandle;
                     }
                     catch { }
-                    if (!InfectionPolicy.ShouldDeleteLoosePed(ped.IsDead, false, isMission, isAnimal, isZombie, isSurvivor, inPlayerVehicle)) continue;
+                    if (!InfectionPolicy.ShouldDeleteLoosePed(ped.IsDead, ped.Handle == player.Handle, isMission, isAnimal, isZombie, isSurvivor, inPlayerVehicle)) continue;
                     ped.Delete();
                     removed++;
                 }
@@ -545,15 +545,24 @@ namespace Extinction.World
                             // Treat as civilian when the check itself fails.
                         }
                     }
+                    var vehicleIsMission = false;
+                    try
+                    {
+                        vehicleIsMission = Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, vehicle);
+                    }
+                    catch (Exception)
+                    {
+                        // Treat as civilian when the check itself fails.
+                    }
 
                     if (!InfectionPolicy.ShouldDeleteTrafficVehicle(
                         _config.Enabled, _config.TotalInfection, _config.DeleteTrafficVehicles,
-                        driverExists, driverIsPlayer, driverIsMission, vehicle.Handle == playerVehHandle))
+                        driverExists, driverIsPlayer, driverIsMission, vehicle.Handle == playerVehHandle, vehicleIsMission))
                     {
                         continue;
                     }
 
-                    if (vehicle.ClassType == VehicleClass.Planes && !driver.IsDead)
+                    if (vehicle.ClassType == VehicleClass.Planes && driverExists && !driver.IsDead)
                     {
                         try
                         {

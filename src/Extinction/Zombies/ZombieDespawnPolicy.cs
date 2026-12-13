@@ -45,6 +45,8 @@ namespace Extinction.Zombies
 
             if (zombie.State == ZombieState.Dead)
             {
+                // A scheduled get-up owns the corpse until it fires.
+                if (zombie.ReviveAtMs > 0) return false;
                 long deadFor = Core.GameClock.ElapsedMs(nowMs, zombie.DeathTimeMs);
                 if (deadFor < config.DeadDespawnDelayMs) return false;
                 if (lastLootMs > 0 && Core.GameClock.ElapsedMs(nowMs, lastLootMs) < config.CorpseLootGraceMs

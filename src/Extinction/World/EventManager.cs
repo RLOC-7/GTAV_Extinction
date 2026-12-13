@@ -17,14 +17,15 @@ namespace Extinction.World
         private readonly GameContext _context;
         private readonly Random _rng = new Random();
         private readonly Dictionary<WorldEventType, long> _lastMs = new Dictionary<WorldEventType, long>();
-        private readonly List<ActiveEvent> _active = new List<ActiveEvent>();
+        private Events.LootersEvent _lootersEvent;
+        private Events.RescueEvent _rescueEvent;
+        private Events.HuntersEvent _huntersEvent;
+        private Events.ConvoyEvent _convoyEvent;
+        private Events.HelicopterEvent _heliEvent;
+        private Events.SupplyDropEvent _dropEvent;
+        private Events.RaidersEvent _raidersEvent;
         private long _spotSeq;
 
-        private WorldPosition? _raiderBase;
-        private readonly List<Ped> _raiderGarrison = new List<Ped>();
-        private readonly List<Prop> _raiderCrates = new List<Prop>();
-        private readonly List<Blip> _raiderBlips = new List<Blip>();
-        private long _raiderCheckMs;
         private long _raiderRestockMs = 1800000;
 
         private ZombieManager _zombieManager;
@@ -108,6 +109,7 @@ namespace Extinction.World
                 NotifyStrip = cfg.GetString("Event.Looters", "NotifyStrip", lootersDefaults.NotifyStrip)
             };
             if (_looters.RingMax < _looters.RingMin) _looters.RingMax = _looters.RingMin + 1f;
+            _lootersEvent = new Events.LootersEvent(_context, _looters, new LootersWorldAdapter(this));
             var rescueDefaults = new RescueConfig();
             int attackersMax = Math.Max(0, cfg.GetInt("Event.Rescue", "AttackersMax", rescueDefaults.AttackersMax));
             _rescue = new RescueConfig
@@ -132,6 +134,7 @@ namespace Extinction.World
             };
             if (_rescue.RingMax < _rescue.RingMin) _rescue.RingMax = _rescue.RingMin + 1f;
             if (_rescue.AttackerRingMax < _rescue.AttackerRingMin) _rescue.AttackerRingMax = _rescue.AttackerRingMin + 1f;
+            _rescueEvent = new Events.RescueEvent(_context, _rescue, new RescueWorldAdapter(this));
             var raidersDefaults = new RaidersConfig();
             int raiderSquadMin = Math.Max(1, cfg.GetInt("Event.Raiders", "SquadMin", raidersDefaults.SquadMin));
             _raiders = new RaidersConfig
@@ -150,6 +153,8 @@ namespace Extinction.World
                 CrateModel = cfg.GetString("Event.Raiders", "CrateModel", raidersDefaults.CrateModel),
                 CrateTables = LootersPolicy.ParseModels(cfg.GetString("Event.Raiders", "CrateTables", null), raidersDefaults.CrateTables),
                 CrateSpotRadius = Math.Max(1f, (float)cfg.GetDouble("Event.Raiders", "CrateSpotRadius", raidersDefaults.CrateSpotRadius)),
+                CrateMaxSlopeDz = Math.Max(0f, (float)cfg.GetDouble("Event.Raiders", "CrateMaxSlopeDz", raidersDefaults.CrateMaxSlopeDz)),
+                CrateSettleTries = RaidersPolicy.ClampSettleTries(cfg.GetInt("Event.Raiders", "CrateSettleTries", raidersDefaults.CrateSettleTries)),
                 RaidLifeMs = Math.Max(60000, cfg.GetInt("Event.Raiders", "RaidLifeMs", (int)raidersDefaults.RaidLifeMs)),
                 RaidSpeed = Math.Max(5f, (float)cfg.GetDouble("Event.Raiders", "RaidSpeed", raidersDefaults.RaidSpeed)),
                 ArriveM = Math.Max(5f, (float)cfg.GetDouble("Event.Raiders", "ArriveM", raidersDefaults.ArriveM)),
@@ -184,6 +189,7 @@ namespace Extinction.World
                 NotifyAlert = cfg.GetString("Event.Hunters", "NotifyAlert", huntersDefaults.NotifyAlert),
                 NotifyArrived = cfg.GetString("Event.Hunters", "NotifyArrived", huntersDefaults.NotifyArrived)
             };
+            _huntersEvent = new Events.HuntersEvent(_context, _hunters, _rng, new HuntersWorldAdapter(this));
             var convoyDefaults = new ConvoyConfig();
             _convoy = new ConvoyConfig
             {
@@ -211,6 +217,7 @@ namespace Extinction.World
                 WeaponHash.CombatMG,
                 WeaponHash.AssaultRifle
             });
+            _convoyEvent = new Events.ConvoyEvent(_context, _convoy, _rng, new ConvoyWorldAdapter(this));
             _dropConfig = new SupplyDropConfig
             {
                 RingMin = Math.Max(10f, (float)cfg.GetDouble("Events", "DropRingMin", 250.0)),
@@ -227,12 +234,14 @@ namespace Extinction.World
                 MedicalWeight = Math.Max(0, cfg.GetDouble("Events", "DropMedicalW", 0.15)),
                 BaseWeight = Math.Max(0, cfg.GetDouble("Events", "DropBaseW", 0.25)),
                 DropRolls = Math.Max(1, cfg.GetInt("Events", "DropRolls", 4)),
+                ModdedChance = Survival.WeaponModPolicy.ClampChance(cfg.GetDouble("Events", "DropModdedChance", 0.35)),
                 DropWeaponMin = Math.Max(0, cfg.GetInt("Events", "DropWeaponMin", 3)),
                 DropWeaponMax = Math.Max(0, cfg.GetInt("Events", "DropWeaponMax", 5)),
                 PlaneModel = cfg.GetString("Events", "DropPlaneModel", "TITAN"),
                 FlybyDistance = Math.Max(300f, (float)cfg.GetDouble("Events", "DropFlybyDistance", 2500.0)),
                 FlybySpeed = Math.Max(20f, (float)cfg.GetDouble("Events", "DropFlybySpeed", 60.0)),
                 FlybyAltitude = Math.Max(60f, (float)cfg.GetDouble("Events", "DropFlybyAltitude", 150.0)),
+                FlyClearanceM = Math.Max(0f, (float)cfg.GetDouble("Events", "DropFlyClearanceM", 80.0)),
                 ReleaseRadius = Math.Max(10f, (float)cfg.GetDouble("Events", "DropReleaseRadius", 40.0)),
                 ReleaseDamp = Math.Min(1.0, Math.Max(0.0, cfg.GetDouble("Events", "DropReleaseDamp", 0.15))),
                 FlybyTimeoutMs = Math.Max(30000, cfg.GetInt("Events", "DropFlybyTimeoutMs", 150000)),
@@ -240,6 +249,7 @@ namespace Extinction.World
                 Gravity = Math.Max(1f, (float)cfg.GetDouble("Events", "DropGravity", 9.8)),
                 TerminalVelocity = Math.Max(2f, (float)cfg.GetDouble("Events", "DropTerminalVelocity", 8.0)),
                 ChuteDelayMs = Math.Max(0, cfg.GetInt("Events", "DropChuteDelayMs", 1500)),
+                MaxFallStepM = Math.Max(1f, (float)cfg.GetDouble("Events", "DropMaxFallStepM", 4.0)),
                 WindX = (float)cfg.GetDouble("Events", "DropWindX", 0.0),
                 WindY = (float)cfg.GetDouble("Events", "DropWindY", 0.0),
                 Smoke = cfg.GetBool("Events", "DropSmoke", true),
@@ -285,6 +295,7 @@ namespace Extinction.World
             _dropConfig.NotifyAnnounced = cfg.GetString("Event.SupplyDrop", "NotifyAnnounced", dropDefaults.NotifyAnnounced);
             _dropConfig.NotifyExpired = cfg.GetString("Event.SupplyDrop", "NotifyExpired", dropDefaults.NotifyExpired);
             LoadAirdropLocations();
+            _dropEvent = new Events.SupplyDropEvent(_context, _dropConfig, _rng, new SupplyDropWorldAdapter(this));
             _heliConfig = new HelicopterConfig
             {
                 RingMin = Math.Max(50f, (float)cfg.GetDouble("Events", "HeliRingMin", 200.0)),
@@ -297,7 +308,12 @@ namespace Extinction.World
                 DespawnDistance = Math.Max(500f, (float)cfg.GetDouble("Events", "HeliDespawnDistance", 2000.0)),
                 WreckLifeMs = Math.Max(60000, cfg.GetInt("Events", "HeliWreckLifeMs", 600000)),
                 WreckSpotRadius = Math.Max(1f, (float)cfg.GetDouble("Events", "HeliSpotRadius", 4.0)),
-                WreckLootTable = cfg.GetString("Events", "HeliLootTable", "Military")
+                WreckLootTable = cfg.GetString("Events", "HeliLootTable", "Military"),
+                GuardCount = HelicopterPolicy.ClampGuards(cfg.GetInt("Events", "HeliGuards", 3)),
+                GuardLeashM = Math.Max(0f, (float)cfg.GetDouble("Events", "HeliGuardLeashM", 25.0)),
+                WreckRolls = HelicopterPolicy.ClampNonNegative(cfg.GetInt("Events", "HeliRolls", 2)),
+                WreckBonusWeapons = HelicopterPolicy.ClampNonNegative(cfg.GetInt("Events", "HeliBonusWeapons", 1)),
+                ModdedChance = Survival.WeaponModPolicy.ClampChance(cfg.GetDouble("Events", "HeliModdedChance", 0.35))
             };
             if (string.IsNullOrWhiteSpace(_heliConfig.WreckLootTable)) _heliConfig.WreckLootTable = "Military";
             if (_heliConfig.RingMax < _heliConfig.RingMin) _heliConfig.RingMax = _heliConfig.RingMin + 50f;
@@ -312,8 +328,10 @@ namespace Extinction.World
             _heliConfig.NotifyCrash = cfg.GetString("Event.Helicopter", "NotifyCrash", heliDefaults.NotifyCrash);
             if (string.IsNullOrWhiteSpace(_heliConfig.Model)) _heliConfig.Model = heliDefaults.Model;
             if (string.IsNullOrWhiteSpace(_heliConfig.PilotModel)) _heliConfig.PilotModel = heliDefaults.PilotModel;
+            _heliEvent = new Events.HelicopterEvent(_context, _heliConfig, new HelicopterWorldAdapter(this));
             _raiderRestockMs = Math.Max(60000, cfg.GetInt("Events", "RaidersRestockMs", 1800000));
-            SpawnRaiderBase();
+            _raidersEvent = new Events.RaidersEvent(_context, _raiders, _rng, new RaidersWorldAdapter(this));
+            _raidersEvent.StartBase();
         }
 
         /// <summary>
@@ -353,15 +371,6 @@ namespace Extinction.World
                 Logger.Info("Airdrop locations loaded ({0} fixed).", _airdropLocations.Count);
             }
             catch (Exception ex) { Logger.Debug("Airdrop locations failed: {0}", ex.Message); }
-        }
-
-        private bool HasActiveDrop()
-        {
-            foreach (var a in _active)
-            {
-                if (a.Type == WorldEventType.SupplyDrop) return true;
-            }
-            return false;
         }
 
         /// <summary>
@@ -464,18 +473,8 @@ namespace Extinction.World
             return fallback;
         }
 
-        private bool HasActiveConvoy()
-        {
-            foreach (var a in _active)
-            {
-                if (a.Type == WorldEventType.Convoy) return true;
-            }
-            return false;
-        }
-
         public void Tick()
         {
-            Cleanup();
             if (!_enabled) return;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return;
@@ -499,7 +498,7 @@ namespace Extinction.World
             TryFire(WorldEventType.Hunters, nowMs, player, playerPos, allowInSafe: false, safe: safe, hour: hour, threatName: threatName, inZone: inZone, speedMps: speedMps);
 
             UpdateActives(player, playerPos, nowMs);
-            TickRaiderBase(player, nowMs);
+            try { _raidersEvent?.TickBase(player, playerPos, nowMs); } catch { }
         }
 
         public bool ForceEvent(string name)
@@ -529,9 +528,37 @@ namespace Extinction.World
             {
                 string prefix = type.ToString();
                 int active = 0;
-                foreach (var a in _active)
+                if (type == WorldEventType.Looters && _lootersEvent != null)
                 {
-                    if (a.Type == type) active++;
+                    active = _lootersEvent.ActiveCount;
+                }
+                else if (type == WorldEventType.Rescue && _rescueEvent != null)
+                {
+                    active = _rescueEvent.ActiveCount;
+                }
+                else if (type == WorldEventType.Hunters && _huntersEvent != null)
+                {
+                    active = _huntersEvent.ActiveCount;
+                }
+                else if (type == WorldEventType.Convoy && _convoyEvent != null)
+                {
+                    active = _convoyEvent.ActiveCount;
+                }
+                else if (type == WorldEventType.Helicopter && _heliEvent != null)
+                {
+                    active = _heliEvent.ActiveCount;
+                }
+                else if (type == WorldEventType.SupplyDrop && _dropEvent != null)
+                {
+                    active = _dropEvent.ActiveCount;
+                }
+                else if (type == WorldEventType.Raiders && _raidersEvent != null)
+                {
+                    active = _raidersEvent.ActiveCount;
+                }
+                else
+                {
+                    active = 0;
                 }
                 _lastMs.TryGetValue(type, out var last);
                 long cooldown = cfg.GetInt("Events", prefix + "CooldownMs", 1200000);
@@ -590,429 +617,23 @@ namespace Extinction.World
                 switch (type)
                 {
                     case WorldEventType.SupplyDrop: return FireSupplyDrop(playerPos, nowMs);
-                    case WorldEventType.Outbreak: FireOutbreak(playerPos, nowMs); break;
-                    case WorldEventType.Convoy: FireConvoy(player, playerPos, nowMs); break;
-                    case WorldEventType.Helicopter: FireHelicopter(player, playerPos, nowMs); break;
-                    case WorldEventType.Looters: FireLooters(player, playerPos, nowMs); break;
-                    case WorldEventType.Rescue: FireRescue(playerPos, nowMs); break;
-                    case WorldEventType.Raiders: FireRaiders(player, playerPos, nowMs); break;
-                    case WorldEventType.Hunters: FireHunters(player, playerPos, nowMs); break;
+                    case WorldEventType.Outbreak: return FireOutbreak(playerPos, nowMs);
+                    case WorldEventType.Convoy: return FireConvoy(player, playerPos, nowMs);
+                    case WorldEventType.Helicopter: return FireHelicopter(player, playerPos, nowMs);
+                    case WorldEventType.Looters: return FireLooters(player, playerPos, nowMs);
+                    case WorldEventType.Rescue: return FireRescue(playerPos, nowMs);
+                    case WorldEventType.Raiders: return FireRaiders(player, playerPos, nowMs);
+                    case WorldEventType.Hunters: return FireHunters(player, playerPos, nowMs);
                 }
-                return true;
+                return false;
             }
             catch (Exception ex) { Logger.Debug("Event {0} failed: {1}", type, ex.Message); return false; }
         }
 
         private bool FireSupplyDrop(WorldPosition playerPos, long nowMs)
         {
-            // Military airdrop: fixed [Airdrop.*] (or legacy ring) selects the
-            // target, region is announced first, then either a Titan flyby
-            // releases the crate overhead (DropFlybyEnabled) or the crate is
-            // placed directly (legacy SP parity). Tiers/loot unchanged.
-            if (HasActiveDrop())
-            {
-                Logger.Debug("Supply drop skipped: another drop is active.");
-                return false;
-            }
-            var loot = Loot();
-            if (loot == null) return false;
-            // Fase 2+band: fixed [Airdrop.*] inside the requester band first
-            // (open-landing validated), legacy global/ring fallback when the
-            // band is empty or the landing is invalid.
-            WorldPosition? pos = null;
-            string fixedName = null;
-            float? fixedHeading = null;
-            var band = AirdropPolicy.FilterLocationsByBand(
-                _airdropLocations, playerPos, _dropConfig.LocateMinM, _dropConfig.LocateMaxM);
-            if (band.Count > 0)
-            {
-                var loc = _airdropLocations[band[_rng.Next(band.Count)]];
-                var g = Extinction.WorldGeometry.TryGetOpenLanding(loc.Position.X, loc.Position.Y, loc.Position.Z);
-                if (g.Z > 1f && !IsWaterAt(g))
-                {
-                    pos = g;
-                    fixedName = loc.Name;
-                    fixedHeading = loc.AircraftHeading;
-                }
-                else
-                {
-                    Logger.Debug("Airdrop {0}: landing invalid, using fallback.", loc.Name);
-                }
-            }
-            // Global random like SP request: anywhere on map, even desert while player in city
-            if (pos == null) pos = RandomMapPoint(_rng);
-            if (pos == null) pos = RingPoint(playerPos, _dropConfig.RingMin, _dropConfig.RingMax);
-            if (pos == null)
-            {
-                NotifyEvent(_dropConfig.NotifyNoSite);
-                return false;
-            }
-            var ground = Extinction.WorldGeometry.TryGetOpenLanding(pos.Value.X, pos.Value.Y, pos.Value.Z);
-            var tier = SupplyDropPolicy.TierForRoll(_rng.NextDouble(), _dropConfig.MedicalWeight, _dropConfig.BaseWeight);
-            string tierTable = SupplyDropPolicy.TierTable(tier);
-            string name = "SupplyDrop-" + (nowMs % 100000) + "-" + (_spotSeq++ % 1000);
-            // Announce 1/2: region first, exact point only after release.
-            string region = fixedName ?? RegionName(ground);
-            Logger.Info("Event: military airdrop announced for {0} (tier {1}).", region, tierTable);
-            NotifyEvent(EventText.SafeFormat(_dropConfig.NotifyAnnounced, "Aviao militar rumo a {0}! Prepare-se!", region));
-            PreloadCrateModels(tierTable);
-            if (_dropConfig.FlybyEnabled)
-            {
-                return FireSupplyDropFlyby(ground, tier, tierTable, name, fixedHeading, nowMs);
-            }
-            // SP uses prop_mil_crate_01 for weapons, ex_prop_crate_closed_bc for loot - keep our tier mapping but force valid fallback
-            string crateModel = tier == SupplyDropTier.Military ? "prop_mil_crate_01" : "ex_prop_crate_closed_bc";
-            Prop crate = SpawnCrate(ground, crateModel, "prop_mil_crate_01", "ex_prop_crate_closed_bc", "prop_box_wood05a");
-            if (crate == null || !crate.Exists())
-            {
-                Logger.Warning("Event: supply drop crate failed at {0}; aborting with retry.", ground);
-                var tmp = new ActiveEvent { Type = WorldEventType.SupplyDrop, SpotName = name, Target = ground };
-                return AbortDropForRetry(tmp, "no crate at spawn");
-            }
-            // Area blip only (region circle, long-range). The exact crate
-            // blip attaches once the player is within CrateBlipRadius.
-            Blip areaBlip = null;
-            try
-            {
-                var blipPos = new Vector3(crate.Position.X, crate.Position.Y, crate.Position.Z);
-                areaBlip = GTA.World.CreateBlip(blipPos.Around(45f), _dropConfig.ZoneRadius);
-                areaBlip.Color = ParseBlipColor(_dropConfig.BlipColorName, BlipColor.Yellow);
-                areaBlip.Alpha = 150;
-                try { areaBlip.IsShortRange = false; } catch { }
-            }
-            catch (Exception ex) { Logger.Debug("Drop area blip failed: {0}", ex.Message); }
-            Blip blip = areaBlip ?? AttachDropBlip(ground, tier);
-            int bonusWeapons = tier == SupplyDropTier.Military
-                ? _dropConfig.DropWeaponMin + _rng.Next(_dropConfig.DropWeaponMax - _dropConfig.DropWeaponMin + 1)
-                : 0;
-            // Legacy path (DropFlybyEnabled=false): crate directly on ground,
-            // no flyby - fixes invisible crate & falling physics.
-            var active = new ActiveEvent
-            {
-                Type = WorldEventType.SupplyDrop,
-                ExpireMs = nowMs + _dropConfig.SpotLifeMs,
-                Blip = blip,
-                SpotName = name,
-                Target = ground,
-                Phase = 2, // already landed like SP
-                TierTable = tierTable,
-                DropRolls = _dropConfig.DropRolls,
-                BonusWeapons = bonusWeapons,
-                Crate = crate
-            };
-            try { crate.IsPositionFrozen = true; } catch { }
-            try { Function.Call(Hash.SET_ENTITY_LOD_DIST, crate, 1000); } catch { }
-            // SP parity: flare 5f around crate with exp_grd_flare - single particle + flare prop
-            SpawnFlareOnGround(active);
-            // Register loot immediately (SP has no spot, direct loot - we keep loot spot at crate)
-            try
-            {
-                loot.AddDynamicSpot(name, ground, _dropConfig.SpotRadius, tierTable, _dropConfig.SpotLifeMs, _dropConfig.DropRolls, oneShot: true, bonusWeapons: bonusWeapons);
-                if (!loot.IsSpotAvailable(name, nowMs))
-                    Logger.Warning("Event: supply drop loot spot did not register at {0}.", ground);
-            }
-            catch (Exception ex) { Logger.Debug("Drop spot failed: {0}", ex.Message); }
-            // Guards tight to crate (SP: Around(10f)), not 45f away.
-            // Single Jeep lives in SpawnDropGuards (DropJeepModel).
-            SpawnDropGuards(active);
-            BlipDropGuards(active);
-            MaybeSpawnDropHostiles(active, null, nowMs);
-            _active.Add(active);
-            Noise()?.Emit(NoiseType.Vehicle, ground, 200f);
-            _dropAbortStreak = 0;
-            Logger.Info("Event: supply drop ({0}) placed at {1} (SP parity).", tierTable, ground);
-            NotifyEvent(EventText.SafeFormat(_dropConfig.NotifyPlaced, "Suprimentos {0} pousaram! Ver fumaça amarela!", SupplyDropPolicy.TierLabel(tier)));
-            GTA.UI.Notification.Show($"~y~Merryweather~s~ {tierTable} drop nearby.");
-            return true;
-        }
-
-        /// <summary>
-        /// Fase 2 flyby path: Titan spawns far away on a straight route over
-        /// the target (Phase 0). Guards, loot spot and exact crate blip only
-        /// appear after release/landing. Falls back to direct placement when
-        /// the plane never streams (ReleaseCrate handles the no-plane case).
-        /// </summary>
-        private bool FireSupplyDropFlyby(WorldPosition ground, SupplyDropTier tier, string tierTable, string name, float? aircraftHeading, long nowMs)
-        {
-            int bonusWeapons = tier == SupplyDropTier.Military
-                ? _dropConfig.DropWeaponMin + _rng.Next(_dropConfig.DropWeaponMax - _dropConfig.DropWeaponMin + 1)
-                : 0;
-            var active = new ActiveEvent
-            {
-                Type = WorldEventType.SupplyDrop,
-                ExpireMs = nowMs + _dropConfig.FlybyTimeoutMs + _dropConfig.SpotLifeMs,
-                SpotName = name,
-                Target = ground,
-                Phase = 0,
-                TierTable = tierTable,
-                DropRolls = _dropConfig.DropRolls,
-                BonusWeapons = bonusWeapons,
-                FlyStartMs = nowMs
-            };
-            if (!SpawnFlyby(active, ground, aircraftHeading))
-            {
-                Logger.Warning("Event: supply drop flyby failed at {0}; aborting with retry.", ground);
-                return AbortDropForRetry(active, "no plane at spawn");
-            }
-            // Region-level circle only; the exact crate blip attaches at release.
-            try
-            {
-                var areaBlip = GTA.World.CreateBlip(new Vector3(ground.X, ground.Y, ground.Z).Around(45f), _dropConfig.ZoneRadius);
-                areaBlip.Color = ParseBlipColor(_dropConfig.BlipColorName, BlipColor.Yellow);
-                areaBlip.Alpha = 150;
-                try { areaBlip.IsShortRange = false; } catch { }
-                active.Blip = areaBlip;
-            }
-            catch (Exception ex) { Logger.Debug("Drop area blip failed: {0}", ex.Message); }
-            _active.Add(active);
-            try { Noise()?.Emit(NoiseType.Vehicle, ground, 200f); } catch { }
-            _dropAbortStreak = 0;
-            Logger.Info("Event: Titan airborne for {0} ({1}).", ground, tierTable);
-            return true;
-        }
-
-        private bool SpawnFlyby(ActiveEvent active, WorldPosition target)
-        {
-            float? heading = null;
-            return SpawnFlyby(active, target, heading);
-        }
-
-        /// <summary>
-        /// Fase 2: straight-line Titan pass over the target. With a fixed
-        /// [Airdrop.*] heading the route is deterministic (0=N, 90=E);
-        /// otherwise a random approach is used (legacy behavior).
-        /// </summary>
-        private bool SpawnFlyby(ActiveEvent active, WorldPosition target, float? aircraftHeading)
-        {
-            try
-            {
-                float dx;
-                float dy;
-                if (aircraftHeading.HasValue)
-                {
-                    double rad = aircraftHeading.Value * Math.PI / 180.0;
-                    dx = (float)Math.Sin(rad);
-                    dy = (float)Math.Cos(rad);
-                    if (dx * dx + dy * dy < 0.01f) { dx = 1f; dy = 0f; }
-                }
-                else
-                {
-                    double angle = _rng.NextDouble() * Math.PI * 2.0;
-                    dx = (float)Math.Cos(angle);
-                    dy = (float)Math.Sin(angle);
-                }
-                var start = new WorldPosition(
-                    target.X - dx * _dropConfig.FlybyDistance,
-                    target.Y - dy * _dropConfig.FlybyDistance,
-                    target.Z + _dropConfig.FlybyAltitude);
-                var plane = SpawnVehicle(_dropConfig.PlaneModel, start, 0f);
-                if (plane == null) return false;
-                var pilot = SpawnPed("S_M_M_PILOT_01", start, 0f);
-                if (pilot == null) { try { plane.Delete(); } catch { } return false; }
-                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, plane, true, true); } catch { }
-                try { pilot.SetIntoVehicle(plane, VehicleSeat.Driver); } catch { }
-                var fly = new Vector3(dx * _dropConfig.FlybySpeed, dy * _dropConfig.FlybySpeed, 0f);
-                try { plane.Velocity = fly; } catch { }
-                try { plane.Heading = (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI); } catch { }
-                active.Vehicles.Add(plane);
-                active.Pilot = pilot;
-                active.FlyVelocity = fly;
-                active.FlyDirX = dx;
-                active.FlyDirY = dy;
-                active.RouteStartX = start.X;
-                active.RouteStartY = start.Y;
-                active.RouteStartZ = start.Z;
-                active.PrevAlong = -_dropConfig.FlybyDistance;
-                active.PrevAlongValid = true;
-                active.Prepared = false;
-                return true;
-            }
-            catch (Exception ex) { Logger.Debug("Drop flyby failed: {0}", ex.Message); return false; }
-        }
-
-        /// <summary>
-        /// Fire-and-forget streaming request for the drop models at announce
-        /// time: by release (a minute later) they are usually cached, so the
-        /// release-time load rarely stalls under a busy world.
-        /// </summary>
-        private void PreloadCrateModels(string tierTable)
-        {
-            try
-            {
-                var names = new System.Collections.Generic.List<string>(
-                    SupplyDropPolicy.CrateModels(SupplyDropPolicy.TierForTable(tierTable)));
-                names.AddRange(new[] { "prop_mil_crate_01", "ex_prop_crate_closed_bc", "prop_box_wood05a" });
-                foreach (var name in names)
-                {
-                    try
-                    {
-                        var model = new Model(name);
-                        if (!model.IsValid || model.IsLoaded) continue;
-                        Function.Call(Hash.REQUEST_MODEL, model.Hash);
-                    }
-                    catch { }
-                }
-            }
-            catch (Exception ex) { Logger.Debug("Drop preload failed: {0}", ex.Message); }
-        }
-
-        private int _dropAbortStreak;
-
-        /// <summary>
-        /// Aborts a drop that can never complete (no crate model) without
-        /// burning the 30-minute cooldown: the next roll may refire soon,
-        /// unless aborts repeat (broken streaming), in which case back off.
-        /// </summary>
-        private bool AbortDropForRetry(ActiveEvent active, string reason)
-        {
-            _dropAbortStreak++;
-            Logger.Warning("Event: supply drop aborted ({0}); streak={1}.", reason, _dropAbortStreak);
-            NotifyEvent(_dropConfig.NotifyFailed);
-            CleanupActive(active);
-            if (_dropAbortStreak < 3)
-            {
-                try { _lastMs.Remove(WorldEventType.SupplyDrop); } catch { }
-            }
-            return true;
-        }
-
-        private bool ReleaseCrate(ActiveEvent active, long nowMs, bool quietRetry = false)
-        {
-            try
-            {
-                Vehicle plane = active.Vehicles.Count > 0 ? active.Vehicles[0] : null;
-                Vector3 origin;
-                Vector3 velocity;
-                bool planeUsable = false;
-                try { planeUsable = plane != null && plane.Exists(); } catch { planeUsable = false; }
-                if (planeUsable)
-                {
-                    var pp = plane.Position;
-                    float pdx = pp.X - active.Target.X;
-                    float pdy = pp.Y - active.Target.Y;
-                    float pdist = (float)Math.Sqrt(pdx * pdx + pdy * pdy);
-                    if (AirdropPolicy.ClampReleaseOrigin(pdist, _dropConfig.ReleaseClampM))
-                    {
-                        Logger.Warning("Event: plane {0:F0}m off target; releasing over announced point.", pdist);
-                        planeUsable = false;
-                    }
-                }
-                if (planeUsable)
-                {
-                    var pp = plane.Position;
-                    origin = new Vector3(pp.X, pp.Y, pp.Z - 2f);
-                    try { velocity = plane.Velocity; } catch { velocity = active.FlyVelocity; }
-                    velocity = SupplyDropPolicy.DampReleaseVelocity(velocity, _dropConfig.ReleaseDamp);
-                }
-                else
-                {
-                    origin = new Vector3(active.Target.X, active.Target.Y, active.Target.Z + _dropConfig.SkyHeight);
-                    velocity = new Vector3(0f, 0f, 0f);
-                    try
-                    {
-                        if (active.Pilot != null && active.Pilot.Exists()) active.Pilot.Delete();
-                    }
-                    catch { }
-                    active.Pilot = null;
-                }
-                var cratePos = new WorldPosition(origin.X, origin.Y, origin.Z);
-                Prop crate = SpawnCrate(cratePos, SupplyDropPolicy.CrateModels(SupplyDropPolicy.TierForTable(active.TierTable)));
-                if (crate == null || !crate.Exists())
-                {
-                    Logger.Warning("Event: supply drop crate failed; retrying with defaults.");
-                    crate = SpawnCrate(cratePos, "prop_crate_01a", "prop_box_wood05a");
-                }
-                if (crate == null || !crate.Exists())
-                {
-                    // Intermediate retries stay quiet; only the final abort
-                    // notifies (via AbortDropForRetry).
-                    if (!quietRetry) NotifyEvent(_dropConfig.NotifyFailed);
-                    return false;
-                }
-                Prop chute = SpawnChute(new WorldPosition(origin.X, origin.Y, origin.Z + 3f));
-                active.Crate = crate;
-                active.Chute = chute;
-                active.CrateVelocity = velocity;
-                active.Phase = 1;
-                active.FallStartMs = nowMs;
-                active.LastPhysMs = nowMs;
-                StartDropSmoke(active);
-                Logger.Info("Event: supply drop ({0}) released.", active.TierTable);
-                NotifyEvent(_dropConfig.NotifyLaunched);
-                return true;
-            }
-            catch (Exception ex) { Logger.Debug("Drop release failed: {0}", ex.Message); return false; }
-        }
-
-        private void StartDropSmoke(ActiveEvent active)
-        {
-            if (!_dropConfig.Smoke || active.Crate == null || !active.Crate.Exists()) return;
-            if (StartSmokePtfx(active)) return;
-            try
-            {
-                Function.Call(Hash.START_ENTITY_FIRE, active.Crate);
-                active.SmokeHandle = -2;
-            }
-            catch (Exception ex) { Logger.Debug("Drop smoke failed: {0}", ex.Message); }
-        }
-
-        private bool StartSmokePtfx(ActiveEvent active)
-        {
-            try
-            {
-                string asset = string.IsNullOrWhiteSpace(_dropConfig.SmokeAsset) ? "core" : _dropConfig.SmokeAsset;
-                string effect = string.IsNullOrWhiteSpace(_dropConfig.SmokeEffect) ? "exp_grd_flare" : _dropConfig.SmokeEffect;
-                Function.Call(Hash.REQUEST_NAMED_PTFX_ASSET, asset);
-                long start = Environment.TickCount;
-                while (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, asset) && Environment.TickCount - start < 2000)
-                {
-                    GTA.Script.Yield();
-                }
-                if (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, asset)) return false;
-                Function.Call(Hash.USE_PARTICLE_FX_ASSET, asset);
-                int handle = Function.Call<int>(Hash.START_PARTICLE_FX_LOOPED_ON_ENTITY,
-                    effect, active.Crate, 0f, 0f, 0.5f, 0f, 0f, 0f, 1.5f, false, false, false);
-                if (handle == 0) return false;
-                Function.Call(Hash.SET_PARTICLE_FX_LOOPED_COLOUR, handle, 1f, 0f, 0f);
-                Function.Call(Hash.REMOVE_NAMED_PTFX_ASSET, asset);
-                active.SmokeHandle = handle;
-                return true;
-            }
-            catch (Exception ex) { Logger.Debug("Drop ptfx failed: {0}", ex.Message); return false; }
-        }
-
-        private void StopDropSmoke(ActiveEvent active)
-        {
-            if (active.SmokeHandle < 0 && active.SmokeHandle != -2) return;
-            int handle = active.SmokeHandle;
-            active.SmokeHandle = -1;
-            try
-            {
-                if (handle >= 0) Function.Call(Hash.STOP_PARTICLE_FX_LOOPED, handle, false);
-                if (active.Crate != null && active.Crate.Exists())
-                    Function.Call(Hash.STOP_ENTITY_FIRE, active.Crate);
-            }
-            catch { }
-        }
-
-        private Blip AttachDropBlip(WorldPosition target, SupplyDropTier tier)
-        {
-            // Single presentation for every tier: always yellow. Tiers only
-            // vary the loot table, so there is a single recognizable drop.
-            // IsShortRange off: the blip must stay visible until the event
-            // ends or its timer expires, at any distance.
-            try
-            {
-                var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, target.X, target.Y, target.Z);
-                blip.Sprite = BlipSprite.Standard;
-                blip.Color = ParseBlipColor(_dropConfig.BlipColorName, BlipColor.Yellow);
-                blip.ShowRoute = true;
-                try { blip.IsFlashing = true; } catch { }
-                try { blip.IsShortRange = false; } catch { }
-                blip.Name = "Supply Drop";
-                return blip;
-            }
-            catch (Exception ex) { Logger.Debug("Supply blip failed: {0}", ex.Message); return null; }
+            if (_dropEvent == null) return false;
+            return _dropEvent.Fire(null, playerPos, nowMs);
         }
 
         public static string RollSupplyTier(double roll)
@@ -1020,968 +641,832 @@ namespace Extinction.World
             return SupplyDropPolicy.TierTable(SupplyDropPolicy.TierForRoll(roll, 0.15, 0.25));
         }
 
-        private void SpawnDropGuards(ActiveEvent active)
+        /// <summary>Unique loot-spot name for an event (shared sequence).</summary>
+        private string NextSpotName(string prefix, long nowMs)
         {
-            if (_dropConfig.GuardCount <= 0) return;
-            Survivors.SurvivorManager survivors = null;
-            try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
-            if (survivors == null) return;
-            for (int i = 0; i < _dropConfig.GuardCount; i++)
+            return prefix + "-" + (nowMs % 100000) + "-" + (_spotSeq++ % 1000);
+        }
+
+        private sealed class SupplyDropWorldAdapter : Events.ISupplyDropWorld
+        {
+            private readonly EventManager _manager;
+
+            public SupplyDropWorldAdapter(EventManager manager) { _manager = manager; }
+
+            private SupplyDropConfig Drop => _manager._dropConfig;
+            private Logger Logger => _manager._context.Logger;
+
+            public WorldPosition OpenLanding(float x, float y, float z)
             {
-                try
-                {
-                    var p = RingPoint(active.Target, 3f, 10f) ?? active.Target;
-                    string sniper = i == 0 && _dropConfig.SniperFirst ? "WEAPON_SNIPERRIFLE" : null;
-                    var ped = survivors.SpawnAt(p, Survivors.SurvivorType.Military, true, hostile: true, weaponOverride: sniper, leashRadius: _dropConfig.GuardLeashM);
-                    if (ped != null) active.Peds.Add(ped);
-                }
-                catch (Exception ex) { Logger.Debug("Drop guard failed: {0}", ex.Message); }
+                return Extinction.WorldGeometry.TryGetOpenLanding(x, y, z);
             }
-            if (_dropConfig.EscapeVehicle)
+
+            public WorldPosition? Ground(float x, float y, float z)
+            {
+                return Extinction.WorldGeometry.TryGetGround(x, y, z);
+            }
+
+            public WorldPosition? OutdoorGround(float x, float y, float z)
+            {
+                return Extinction.WorldGeometry.TryGetOutdoorGround(x, y, z, true);
+            }
+
+            public WorldPosition GroundClamp(float x, float y, float z)
+            {
+                return Extinction.WorldGeometry.GroundClamp(x, y, z);
+            }
+
+            public bool IsWaterAt(WorldPosition pos) => EventManager.IsWaterAt(pos);
+
+            public bool HasLoot() => _manager.Loot() != null;
+
+            public System.Collections.Generic.IReadOnlyList<AirdropLocation> FixedLocations()
+            {
+                return _manager.AirdropLocations;
+            }
+
+            public WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
+            {
+                return _manager.RingPoint(center, minD, maxD);
+            }
+
+            public WorldPosition? RandomMapPoint()
+            {
+                var rng = _manager._rng;
+                for (int i = 0; i < 24; i++)
+                {
+                    float x = -3000f + (float)rng.NextDouble() * 6000f;
+                    float y = -3000f + (float)rng.NextDouble() * 7500f;
+                    var g = Extinction.WorldGeometry.TryGetOpenLanding(x, y, 30f);
+                    if (g.Z <= 1f) continue;
+                    if (IsWaterAt(g)) continue;
+                    return g;
+                }
+                return null;
+            }
+
+            public string NextSpotName(string prefix, long nowMs) => _manager.NextSpotName(prefix, nowMs);
+
+            public string RegionName(WorldPosition pos) => _manager.RegionName(pos);
+
+            public void PreloadModels(string tierTable)
             {
                 try
                 {
-                    var vp = RingPoint(active.Target, 20f, 30f) ?? active.Target;
+                    var names = new System.Collections.Generic.List<string>(
+                        SupplyDropPolicy.CrateModels(SupplyDropPolicy.TierForTable(tierTable)));
+                    names.AddRange(new[] { "prop_mil_crate_01", "ex_prop_crate_closed_bc", "prop_box_wood05a" });
+                    foreach (var name in names)
+                    {
+                        try
+                        {
+                            var model = new Model(name);
+                            if (!model.IsValid || model.IsLoaded) continue;
+                            Function.Call(Hash.REQUEST_MODEL, model.Hash);
+                        }
+                        catch { }
+                    }
+                }
+                catch (Exception ex) { Logger.Debug("Drop preload failed: {0}", ex.Message); }
+            }
+
+            public Vehicle SpawnPlane(WorldPosition start)
+            {
+                return _manager.SpawnVehicle(Drop.PlaneModel, start, 0f);
+            }
+
+            public Ped SpawnPilot(WorldPosition start)
+            {
+                return _manager.SpawnPed("S_M_M_PILOT_01", start, 0f);
+            }
+
+            public void MakeMission(Entity entity)
+            {
+                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, entity, true, true); } catch { }
+            }
+
+            public void SeatPilot(Ped pilot, Vehicle plane)
+            {
+                try { pilot.SetIntoVehicle(plane, VehicleSeat.Driver); } catch { }
+            }
+
+            public void SetPlaneVelocity(Vehicle plane, float vx, float vy)
+            {
+                try { plane.Velocity = new Vector3(vx, vy, 0f); } catch { }
+            }
+
+            public void SetPlaneHeading(Vehicle plane, float heading)
+            {
+                try { plane.Heading = heading; } catch { }
+            }
+
+            public bool SetEntityPos(Entity entity, Vector3 pos)
+            {
+                try { entity.Position = pos; return true; } catch { return false; }
+            }
+
+            public void KeepEngineOn(Vehicle plane, float speed)
+            {
+                try { Function.Call(Hash.SET_VEHICLE_ENGINE_ON, plane, true, true, false); } catch { }
+                try { Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, plane, speed); } catch { }
+            }
+
+            public Vector3 PlanePos(Vehicle plane) => plane.Position;
+            public Vector3 PlaneVel(Vehicle plane) => plane.Velocity;
+
+            public bool ExistsVehicle(Vehicle veh)
+            {
+                try { return veh != null && veh.Exists(); } catch { return false; }
+            }
+
+            public void DeleteVehicle(Vehicle veh)
+            {
+                try { if (veh != null && veh.Exists()) veh.Delete(); } catch { }
+            }
+
+            public void DeletePed(Ped ped)
+            {
+                try { if (ped != null && ped.Exists()) ped.Delete(); } catch { }
+            }
+
+            public System.Collections.Generic.List<Ped> SpawnGuards(WorldPosition target)
+            {
+                if (Drop.GuardCount <= 0) return new System.Collections.Generic.List<Ped>();
+                Survivors.SurvivorManager survivors = null;
+                try { survivors = _manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                if (survivors == null) return null;
+                var guards = new System.Collections.Generic.List<Ped>();
+                for (int i = 0; i < Drop.GuardCount; i++)
+                {
+                    try
+                    {
+                        var p = _manager.RingPoint(target, 3f, 10f) ?? target;
+                        string sniper = i == 0 && Drop.SniperFirst ? "WEAPON_SNIPERRIFLE" : null;
+                        var ped = survivors.SpawnAt(p, Survivors.SurvivorType.Military, true, hostile: true, weaponOverride: sniper, leashRadius: Drop.GuardLeashM);
+                        if (ped != null) guards.Add(ped);
+                    }
+                    catch (Exception ex) { Logger.Debug("Drop guard failed: {0}", ex.Message); }
+                }
+                return guards;
+            }
+
+            public Vehicle SpawnJeep(WorldPosition target)
+            {
+                if (!Drop.EscapeVehicle) return null;
+                try
+                {
+                    var vp = _manager.RingPoint(target, 20f, 30f) ?? target;
                     var street = GTA.World.GetNextPositionOnStreet(new Vector3(vp.X, vp.Y, vp.Z).Around(25f));
-                    var veh = SpawnVehicle(_dropConfig.JeepModel, ToWorld(street), _rng.Next(360));
+                    var veh = _manager.SpawnVehicle(Drop.JeepModel, ToWorld(street), _manager._rng.Next(360));
                     if (veh != null)
                     {
                         try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true); } catch { }
-                        active.Vehicles.Add(veh);
+                        return veh;
                     }
                 }
                 catch (Exception ex) { Logger.Debug("Drop escape vehicle failed: {0}", ex.Message); }
+                return null;
             }
-            Logger.Info("Event: {0} military guards at drop.", _dropConfig.GuardCount);
-        }
 
-        private void MaybeSpawnDropHostiles(ActiveEvent active, Ped player, long nowMs)
-        {
-            double chance = _context.Configuration.GetDouble("Events", "DropHostilesChance", 0.35);
-            if (_rng.NextDouble() >= chance) return;
-            Survivors.SurvivorManager survivors = null;
-            try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
-            if (survivors == null) return;
-            int count = SupplyDropPolicy.RollHostiles(_rng.NextDouble(), _dropConfig.HostileMin, _dropConfig.HostileMax);
-            for (int i = 0; i < count; i++)
+            public double HostilesChance()
             {
-                try
+                return _manager._context.Configuration.GetDouble("Events", "DropHostilesChance", 0.35);
+            }
+
+            public System.Collections.Generic.List<Ped> SpawnHostiles(WorldPosition target, int count)
+            {
+                Survivors.SurvivorManager survivors = null;
+                try { survivors = _manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                if (survivors == null) return null;
+                var hostiles = new System.Collections.Generic.List<Ped>();
+                for (int i = 0; i < count; i++)
                 {
-                    // SP parity: hostiles close to crate (10f), not 60f away
-                    var p = RingPoint(active.Target, 8f, 12f) ?? active.Target;
-                    var ped = survivors.SpawnAt(p, Survivors.SurvivorType.Bandit, false);
-                    if (ped != null) active.Peds.Add(ped);
+                    try
+                    {
+                        // SP parity: hostiles close to crate (10f), not 60f away
+                        var p = _manager.RingPoint(target, 8f, 12f) ?? target;
+                        var ped = survivors.SpawnAt(p, Survivors.SurvivorType.Bandit, false);
+                        if (ped != null) hostiles.Add(ped);
+                    }
+                    catch (Exception ex) { Logger.Debug("Drop hostile failed: {0}", ex.Message); }
                 }
-                catch (Exception ex) { Logger.Debug("Drop hostile failed: {0}", ex.Message); }
+                return hostiles;
             }
-            if (count > 0)
-            {
-                Logger.Info("Event: {0} hostiles converging on drop.", count);
-                NotifyEvent(_dropConfig.NotifyHostiles);
-            }
-        }
 
-        private void ThrowFlare(Ped player, WorldPosition pos)
-        {
-            try
+            public Prop SpawnCrateAt(WorldPosition pos, string[] models)
             {
-                uint flareHash = (uint)WeaponHash.Flare;
-                if (player != null && player.Exists())
-                {
-                    Function.Call(Hash.SHOOT_SINGLE_BULLET_BETWEEN_COORDS,
-                        pos.X, pos.Y, pos.Z + 3f, pos.X, pos.Y, pos.Z - 1f,
-                        0, true, flareHash, player, false, false, 10f);
-                }
-            }
-            catch (Exception ex) { Logger.Debug("Supply flare throw failed: {0}", ex.Message); }
-        }
-
-        private void SpawnFlareOnGround(ActiveEvent active)
-        {
-            if (active.Crate == null || !active.Crate.Exists()) return;
-            try
-            {
-                var cratePos = active.Crate.Position;
-                Vector3 flarePos = new Vector3(cratePos.X + 0.6f, cratePos.Y + 0.6f, cratePos.Z);
-                string[] candidates = { "weapon_flare", "prop_flare_01b", "prop_flare_01", "prop_flare_02" };
+                var candidates = new System.Collections.Generic.List<string>();
+                if (models != null) candidates.AddRange(models);
+                candidates.AddRange(new[] { "prop_mil_crate_01", "ch_prop_ch_crate_01a", "ex_prop_crate_closed_bc", "prop_box_wood05a", "prop_crate_01a", "prop_box_tea01a", "prop_box_guncase_01a" });
                 foreach (var name in candidates)
                 {
                     try
                     {
                         var model = new Model(name);
                         if (!model.IsValid) continue;
-                        model.Request(2000);
+                        model.Request(ModelRequestMs);
                         long start = Environment.TickCount;
-                        while (!model.IsLoaded && Environment.TickCount - start < 1500)
+                        while (!model.IsLoaded && Environment.TickCount - start < ModelRequestMs)
                         {
                             GTA.Script.Yield();
                         }
                         if (!model.IsLoaded) continue;
-                        var prop = GTA.World.CreateProp(model, flarePos, false, false);
-                        model.MarkAsNoLongerNeeded();
+                        var prop = GTA.World.CreateProp(model, new Vector3(pos.X, pos.Y, pos.Z), false, false);
                         if (prop == null || !prop.Exists()) continue;
                         Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, prop, true, true);
-                        active.FlareProp = prop;
-                        break;
+                        Logger.Info("Supply crate model: {0}.", name);
+                        return prop;
                     }
-                    catch { }
+                    catch (Exception ex) { Logger.Debug("Supply crate candidate {0} failed: {1}", name, ex.Message); }
                 }
-                StartGroundFlarePtfx(active, flarePos);
+                Logger.Warning("Supply drop aborted: no crate model available.");
+                return null;
             }
-            catch (Exception ex) { Logger.Debug("Spawn flare on ground failed: {0}", ex.Message); }
-        }
 
-        private void StartGroundFlarePtfx(ActiveEvent active, Vector3 pos)
-        {
-            try
+            public bool ExistsProp(Prop prop)
             {
-                string asset = "core";
-                string effect = "exp_grd_flare";
-                Function.Call(Hash.REQUEST_NAMED_PTFX_ASSET, asset);
-                long start = Environment.TickCount;
-                while (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, asset) && Environment.TickCount - start < 1500)
-                {
-                    GTA.Script.Yield();
-                }
-                if (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, asset)) return;
-                Function.Call(Hash.USE_PARTICLE_FX_ASSET, asset);
-                Entity targetEntity = active.FlareProp != null && active.FlareProp.Exists() ? (Entity)active.FlareProp : active.Crate;
-                if (targetEntity != null && targetEntity.Exists())
-                {
-                    int handle = Function.Call<int>(Hash.START_PARTICLE_FX_LOOPED_ON_ENTITY,
-                        effect, targetEntity, 0f, 0f, 0.1f, 0f, 0f, 0f, 2.0f, false, false, false);
-                    if (handle != 0)
-                    {
-                        Function.Call(Hash.SET_PARTICLE_FX_LOOPED_COLOUR, handle, 1f, 0f, 0f);
-                    }
-                }
-                Function.Call(Hash.REMOVE_NAMED_PTFX_ASSET, asset);
+                try { return prop != null && prop.Exists(); } catch { return false; }
             }
-            catch (Exception ex) { Logger.Debug("Ground flare ptfx failed: {0}", ex.Message); }
-        }
 
-        private bool UpdateSupplyDrop(ActiveEvent active, Ped player, long nowMs)
-        {
-            // Evacuating escort owns its own update; finishes with cleanup.
-            if (active.Phase == 4)
-            {
-                return UpdateEvacuation(active, nowMs);
-            }
-            if (active.Phase == 0)
-            {
-                return UpdateFlyby(active, player, nowMs);
-            }
-            UpdateFlybyExit(active, nowMs);
-            if (active.Phase == 1)
-            {
-                if (active.Crate == null || !active.Crate.Exists())
-                {
-                    Logger.Warning("Event: supply drop lost its crate; releasing cap.");
-                    CleanupActive(active);
-                    return true;
-                }
-                if (!UpdateFallingPackage(active, nowMs)) return false;
-                if (!LandPackage(active, player, nowMs))
-                {
-                    return AbortDropForRetry(active, "landing failed");
-                }
-                return false;
-            }
-            if (SupplyDropPolicy.FlareDue(nowMs, active.LastFlareMs, _dropConfig.FlareIntervalMs))
-            {
-                ThrowFlare(player, active.Target);
-                active.LastFlareMs = nowMs;
-            }
-            if (SupplyDropPolicy.WarnDue(nowMs, active.ExpireMs, _dropConfig.WarnBeforeMs, active.Warned60))
-            {
-                active.Warned60 = true;
-                NotifyEvent(_dropConfig.NotifyExpiring);
-            }
-            if (active.Phase == 2)
-            {
-                // Settle-on-approach: the landing probe may have run with the
-                // area collision still unloaded (player far), leaving the
-                // crate floating or buried. Re-probe once the player is near
-                // and snap the crate + loot spot to the real ground.
-                if (!active.CrateSettled && active.Crate != null && active.Crate.Exists()
-                    && player != null && player.Exists())
-                {
-                    try
-                    {
-                        var cp = active.Crate.Position;
-                        float sdx = player.Position.X - cp.X;
-                        float sdy = player.Position.Y - cp.Y;
-                        if (sdx * sdx + sdy * sdy <= 200f * 200f)
-                        {
-                            var reprobe = Extinction.WorldGeometry.GroundClamp(cp.X, cp.Y, active.Target.Z);
-                            float wantZ = reprobe.Z + 0.05f;
-                            float diff = cp.Z - wantZ;
-                            bool sane = reprobe.Z > 1f && diff > -50f && diff < 50f;
-                            if (sane && AirdropPolicy.NeedsSettle(cp.Z, wantZ, 0.5f))
-                            {
-                                try { active.Crate.IsPositionFrozen = false; } catch { }
-                                active.Crate.Position = new Vector3(cp.X, cp.Y, wantZ);
-                                try { active.Crate.IsPositionFrozen = true; } catch { }
-                                active.Target = new WorldPosition(reprobe.X, reprobe.Y, reprobe.Z);
-                                try
-                                {
-                                    var lootMgr = Loot();
-                                    if (lootMgr != null && !string.IsNullOrEmpty(active.SpotName)
-                                        && lootMgr.IsSpotAvailable(active.SpotName, nowMs))
-                                    {
-                                        lootMgr.RemoveSpot(active.SpotName);
-                                        lootMgr.AddDynamicSpot(active.SpotName, active.Target, _dropConfig.SpotRadius,
-                                            active.TierTable, Math.Max(60000, active.ExpireMs - nowMs),
-                                            active.DropRolls, oneShot: true, bonusWeapons: active.BonusWeapons);
-                                    }
-                                }
-                                catch { }
-                                Logger.Info("Event: crate settled to ground ({0:F1}m correction).", diff);
-                            }
-                            if (sane) active.CrateSettled = true;
-                        }
-                    }
-                    catch (Exception ex) { Logger.Debug("Drop settle failed: {0}", ex.Message); }
-                }
-                // Exact crate blip only within CrateBlipRadius; before that
-                // the player navigates by the area circle + red smoke.
-                if (!active.CrateBlipped && active.Crate != null && active.Crate.Exists())
-                {
-                    try
-                    {
-                        var cp = active.Crate.Position;
-                        float cdx = player.Position.X - cp.X;
-                        float cdy = player.Position.Y - cp.Y;
-                        float cdz = player.Position.Z - cp.Z;
-                        float cdist = (float)Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz);
-                        if (AirdropPolicy.BlipVisible(cdist, _dropConfig.CrateBlipRadius))
-                        {
-                            Logger.Info("Event: player within {0:F0}m, attaching crate blip.", cdist);
-                            SwapToCrateBlip(active);
-                        }
-                    }
-                    catch (Exception ex) { Logger.Debug("Drop blip gate failed: {0}", ex.Message); }
-                }
-                UpdateDropBlips(active, player, nowMs);
-                PruneGuardBlips(active);
-                if (!active.WarnedZone)
-                {
-                    try
-                    {
-                        float zoneR = _dropConfig.ZoneRadius > 0f ? _dropConfig.ZoneRadius : _dropConfig.HostileRadius;
-                        float dx = player.Position.X - active.Target.X;
-                        float dy = player.Position.Y - active.Target.Y;
-                        if (dx * dx + dy * dy <= zoneR * zoneR)
-                        {
-                            active.WarnedZone = true;
-                            NotifyEvent(_dropConfig.NotifyHostileZone);
-                        }
-                    }
-                    catch { }
-                }
-            }
-            var loot = Loot();
-            if (loot == null)
-            {
-                CleanupActive(active);
-                return true;
-            }
-            if (active.Phase >= 2
-                && !string.IsNullOrEmpty(active.SpotName)
-                && !loot.IsSpotAvailable(active.SpotName, nowMs))
-            {
-                if (active.Phase == 2)
-                {
-                    active.Phase = 3;
-                    active.ExpireMs = Math.Min(active.ExpireMs, nowMs + 30000);
-                    if (active.Blip != null)
-                    {
-                        try { active.Blip.Delete(); } catch { }
-                        active.Blip = null;
-                    }
-                    NotifyEvent(_dropConfig.NotifyEmptied);
-                    Logger.Info("Event: supply drop ({0}) looted.", active.TierTable);
-                }
-            }
-            return false;
-        }
+            public Vector3 PropPos(Prop prop) => prop.Position;
 
-        /// <summary>
-        /// Hotfix: a failed crate spawn retries (spaced) inside a window
-        /// instead of aborting the whole flyby on the first miss. Returns
-        /// true only when the event must be dropped from the active list.
-        /// </summary>
-        private bool TryReleaseWithRetry(ActiveEvent active, long nowMs, string reason)
-        {
-            if (!AirdropPolicy.RetryDue(nowMs, active.LastReleaseMs, _dropConfig.ReleaseRetryEveryMs))
-                return false;
-            active.LastReleaseMs = nowMs;
-            active.ReleaseAttempts++;
-            Logger.Info("Event: releasing crate ({0}, attempt {1}).", reason, active.ReleaseAttempts);
-            if (ReleaseCrate(active, nowMs, quietRetry: true)) return false;
-            if (AirdropPolicy.ShouldRetryRelease(active.ReleaseAttempts, _dropConfig.ReleaseRetryMax,
-                    nowMs, active.ReleaseTriggerMs, _dropConfig.ReleaseRetryWindowMs))
+            public void SetPropPos(Prop prop, Vector3 pos)
             {
-                Logger.Warning("Event: crate release failed (attempt {0}); retrying.", active.ReleaseAttempts);
-                return false;
+                try { prop.Position = pos; } catch { }
             }
-            return AbortDropForRetry(active, "no crate at release after retries");
-        }
 
-        /// <summary>
-        /// Kinematic route guidance: the Titan is snapped along its straight
-        /// route by elapsed time, then given matching velocity/heading.
-        /// Physics is never simulated outside the streaming bubble, so
-        /// velocity-only guidance left the plane frozen at spawn.
-        /// </summary>
-        private void AdvanceFlyby(ActiveEvent active, long nowMs)
-        {
-            try
+            public void SetCrateFrozen(Prop crate, bool frozen)
             {
-                Vehicle plane = active.Vehicles.Count > 0 ? active.Vehicles[0] : null;
-                if (plane == null || !plane.Exists()) return;
-                float elapsedSec = Math.Max(0f, (nowMs - active.FlyStartMs) / 1000f);
-                float travel = AirdropPolicy.RouteTravel(_dropConfig.FlybySpeed, elapsedSec);
-                float x = active.RouteStartX + active.FlyDirX * travel;
-                float y = active.RouteStartY + active.FlyDirY * travel;
-                try { plane.Position = new Vector3(x, y, active.RouteStartZ); } catch { return; }
-                try { plane.Velocity = active.FlyVelocity; } catch { }
-                try { Function.Call(Hash.SET_VEHICLE_ENGINE_ON, plane, true, true, false); } catch { }
-                try { Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, plane, _dropConfig.FlybySpeed); } catch { }
+                try { crate.IsPositionFrozen = frozen; } catch { }
             }
-            catch (Exception ex) { Logger.Debug("Drop flyby advance failed: {0}", ex.Message); }
-        }
 
-        private bool UpdateFlyby(ActiveEvent active, Ped player, long nowMs)
-        {
-            Vehicle plane = active.Vehicles.Count > 0 ? active.Vehicles[0] : null;
-            if (plane == null || !plane.Exists())
+            public void SetLodDist(Prop crate, int dist)
             {
-                if (!SupplyDropPolicy.FlybyTimedOut(nowMs, active.FlyStartMs, _dropConfig.StreamGraceMs))
-                {
-                    return false;
-                }
-                if (active.ReleaseTriggerMs <= 0) active.ReleaseTriggerMs = nowMs;
-                Logger.Debug("Event: supply drop flyby never streamed; releasing at target.");
-                return TryReleaseWithRetry(active, nowMs, "fallback-no-plane");
+                try { Function.Call(Hash.SET_ENTITY_LOD_DIST, crate, dist); } catch { }
             }
-            AdvanceFlyby(active, nowMs);
-            float dist2D = 0f;
-            float currAlong = 0f;
-            bool alongValid = false;
-            try
+
+            public void ReleaseCrateModel(Prop crate)
             {
-                var pp = plane.Position;
-                float dx = pp.X - active.Target.X;
-                float dy = pp.Y - active.Target.Y;
-                dist2D = (float)Math.Sqrt(dx * dx + dy * dy);
-                currAlong = AirdropPolicy.AlongTrack(active.Target.X, active.Target.Y, pp.X, pp.Y, active.FlyDirX, active.FlyDirY);
-                alongValid = true;
-            }
-            catch { }
-            if (!active.Prepared && AirdropPolicy.ShouldPrepare(dist2D, _dropConfig.AircraftTriggerDistance))
-            {
-                active.Prepared = true;
-                Logger.Info("Event: Titan {0:F0}m out, preparing drop.", dist2D);
-                // Re-warm crate models while the area streams in; the
-                // announce-time preload may have expired from the cache.
-                PreloadCrateModels(active.TierTable);
-            }
-            bool crossed = alongValid && active.PrevAlongValid
-                && AirdropPolicy.HasPassedTarget(active.PrevAlong, currAlong);
-            if (alongValid) { active.PrevAlong = currAlong; active.PrevAlongValid = true; }
-            bool timedOut = SupplyDropPolicy.FlybyTimedOut(nowMs, active.FlyStartMs, _dropConfig.FlybyTimeoutMs);
-            if (SupplyDropPolicy.ShouldRelease(dist2D, _dropConfig.ReleaseRadius)
-                || crossed
-                || timedOut)
-            {
-                if (active.ReleaseTriggerMs <= 0) active.ReleaseTriggerMs = nowMs;
-                string reason = timedOut ? "timeout"
-                    : crossed ? "crossed" : "radius";
                 try
                 {
-                    var pp = plane.Position;
-                    Logger.Info("Event: release trigger ({0}) dist={1:F0}m plane=({2:F0},{3:F0}) target=({4:F0},{5:F0}).",
-                        reason, dist2D, pp.X, pp.Y, active.Target.X, active.Target.Y);
-                }
-                catch { }
-                return TryReleaseWithRetry(active, nowMs, reason);
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Keeps the Titan flying straight past the target after release
-        /// (end-to-end dispatch route) and despawns it past the far edge
-        /// or on timeout. No-op once cleaned.
-        /// </summary>
-        private void UpdateFlybyExit(ActiveEvent active, long nowMs)
-        {
-            try
-            {
-                if (active.Pilot == null) return;
-                Vehicle plane = active.Vehicles.Count > 0 ? active.Vehicles[0] : null;
-                bool planeGone = true;
-                try { planeGone = plane == null || !plane.Exists(); } catch { planeGone = true; }
-                bool timedOut = SupplyDropPolicy.FlybyTimedOut(nowMs, active.FlyStartMs, _dropConfig.FlybyTimeoutMs);
-                if (!planeGone && !timedOut)
-                {
-                    AdvanceFlyby(active, nowMs);
-                    bool pastEdge = false;
-                    try
-                    {
-                        var pp = plane.Position;
-                        float dx = pp.X - active.Target.X;
-                        float dy = pp.Y - active.Target.Y;
-                        float fx = active.FlyVelocity.X;
-                        float fy = active.FlyVelocity.Y;
-                        float len = (float)Math.Sqrt(fx * fx + fy * fy);
-                        if (len > 0.01f && (dx * fx + dy * fy) / len > _dropConfig.FlybyDistance) pastEdge = true;
-                    }
-                    catch { }
-                    if (!pastEdge) return;
-                }
-                try { if (plane != null && plane.Exists()) plane.Delete(); } catch { }
-                try { if (active.Pilot != null && active.Pilot.Exists()) active.Pilot.Delete(); } catch { }
-                active.Pilot = null;
-                try { if (plane != null) active.Vehicles.Remove(plane); } catch { }
-                Logger.Debug("Event: supply drop flyby exited.");
-            }
-            catch (Exception ex) { Logger.Debug("Drop flyby exit failed: {0}", ex.Message); }
-        }
-
-        private bool UpdateFallingPackage(ActiveEvent active, long nowMs)
-        {
-            if (active.Crate == null || !active.Crate.Exists())
-            {
-                return false;
-            }
-            float dt = Math.Max(0.05f, Math.Min(2f, (nowMs - active.LastPhysMs) / 1000f));
-            active.LastPhysMs = nowMs;
-            if (_dropConfig.Smoke && active.SmokeHandle == -2)
-            {
-                try { Function.Call(Hash.START_ENTITY_FIRE, active.Crate); } catch { }
-            }
-            Vector3 pos;
-            try { pos = active.Crate.Position; } catch { return false; }
-            Vector3 vel = active.CrateVelocity;
-            long elapsed = nowMs - active.FallStartMs;
-            float groundZ = active.Target.Z;
-            try
-            {
-                var ground = Extinction.WorldGeometry.GroundClamp(pos.X, pos.Y, active.Target.Z);
-                groundZ = ground.Z;
-            }
-            catch { }
-            bool landed;
-            SupplyDropPolicy.FallStep(ref pos, ref vel, dt, elapsed,
-                _dropConfig.Gravity, _dropConfig.TerminalVelocity, _dropConfig.ChuteDelayMs,
-                _dropConfig.WindX, _dropConfig.WindY, groundZ, out landed);
-            active.CrateVelocity = vel;
-            try { active.Crate.Position = pos; } catch { }
-            if (active.Chute != null && active.Chute.Exists())
-            {
-                try { active.Chute.Position = new Vector3(pos.X, pos.Y, pos.Z + 3f); } catch { }
-            }
-            return landed;
-        }
-
-        /// <summary>
-        /// Settles the fallen crate: validates open ground near the fall
-        /// point (never teleports it across the map), freezes it, lights
-        /// the flare, posts guards, registers the loot spot and refreshes
-        /// the blip. Returns false when anything load-bearing failed so the
-        /// caller aborts instead of leaving a marker without a crate.
-        /// </summary>
-        /// <summary>
-        /// Flattest open landing near the fall point: the exact spot when
-        /// flat, else a spiral search (10m..100m) for the first flat open
-        /// ground, else the flattest candidate seen. Crates no longer settle
-        /// on steep hillsides.
-        /// </summary>
-        private WorldPosition FindFlatLanding(float x, float y, float fallbackZ)
-        {
-            var first = Extinction.WorldGeometry.TryGetOpenLanding(x, y, fallbackZ);
-            if (AirdropPolicy.IsFlatEnough(first.Z, SlopeSamples(first.X, first.Y, fallbackZ), _dropConfig.MaxSlopeDz))
-                return first;
-            WorldPosition best = first;
-            float bestSpread = SlopeSpread(first.Z, SlopeSamples(first.X, first.Y, fallbackZ));
-            for (float r = 10f; r <= 100f; r += 10f)
-            {
-                for (int k = 0; k < 8; k++)
-                {
-                    double a = k * Math.PI / 4.0;
-                    float cx = x + (float)Math.Cos(a) * r;
-                    float cy = y + (float)Math.Sin(a) * r;
-                    float cdx = cx - x;
-                    float cdy = cy - y;
-                    if (cdx * cdx + cdy * cdy > 150f * 150f) continue;
-                    WorldPosition c;
-                    try { c = Extinction.WorldGeometry.TryGetOpenLanding(cx, cy, fallbackZ); }
-                    catch { continue; }
-                    var samples = SlopeSamples(c.X, c.Y, fallbackZ);
-                    if (AirdropPolicy.IsFlatEnough(c.Z, samples, _dropConfig.MaxSlopeDz))
-                    {
-                        Logger.Info("Event: drop landing adjusted to flat ground {0:F0}m away.", Math.Sqrt(cdx * cdx + cdy * cdy));
-                        return c;
-                    }
-                    float spread = SlopeSpread(c.Z, samples);
-                    if (spread < bestSpread) { bestSpread = spread; best = c; }
-                }
-            }
-            Logger.Warning("Event: no flat landing near fall point; using flattest (spread {0:F1}m).", bestSpread);
-            return best;
-        }
-
-        private float[] SlopeSamples(float x, float y, float fallbackZ)
-        {
-            var samples = new float[8];
-            for (int k = 0; k < 8; k++)
-            {
-                double a = k * Math.PI / 4.0;
-                try { samples[k] = Extinction.WorldGeometry.GroundClamp(x + (float)Math.Cos(a) * 8f, y + (float)Math.Sin(a) * 8f, fallbackZ).Z; }
-                catch { samples[k] = fallbackZ; }
-            }
-            return samples;
-        }
-
-        private static float SlopeSpread(float centerZ, float[] samples)
-        {
-            float spread = 0f;
-            if (samples == null) return spread;
-            foreach (var z in samples)
-            {
-                float dz = z - centerZ;
-                if (dz < 0f) dz = -dz;
-                if (dz > spread) spread = dz;
-            }
-            return spread;
-        }
-
-        private bool LandPackage(ActiveEvent active, Ped player, long nowMs)
-        {
-            try
-            {
-                if (active.Crate == null || !active.Crate.Exists())
-                {
-                    Logger.Warning("Event: supply drop landed without crate.");
-                    return false;
-                }
-                var fallPos = active.Crate.Position;
-                var ground = FindFlatLanding(fallPos.X, fallPos.Y, active.Target.Z);
-                active.Target = ground;
-                active.Crate.Position = new Vector3(ground.X, ground.Y, ground.Z + 0.05f);
-                try { active.Crate.IsPositionFrozen = true; } catch { }
-                try { Function.Call(Hash.SET_ENTITY_LOD_DIST, active.Crate, 1000); } catch { }
-                try
-                {
-                    var cmodel = new Model(active.Crate.Model.Hash);
+                    var cmodel = new Model(crate.Model.Hash);
                     cmodel.MarkAsNoLongerNeeded();
                 }
                 catch { }
-                active.Phase = 2;
             }
-            catch (Exception ex)
-            {
-                Logger.Warning("Event: supply drop landing failed: {0}.", ex.Message);
-                return false;
-            }
-            if (active.Chute != null)
-            {
-                try { if (active.Chute.Exists()) active.Chute.Delete(); } catch { }
-                active.Chute = null;
-            }
-            SpawnFlareOnGround(active);
-            ThrowFlare(player, active.Target);
-            active.LastFlareMs = nowMs;
-            SpawnDropGuards(active);
-            BlipDropGuards(active);
-            MaybeSpawnDropHostiles(active, player, nowMs);
-            UpdateDropBlips(active, player, nowMs);
-            try
-            {
-                var loot = Loot();
-                if (loot != null && !string.IsNullOrEmpty(active.SpotName))
-                {
-                    loot.RemoveSpot(active.SpotName);
-                    loot.AddDynamicSpot(active.SpotName, active.Target, _dropConfig.SpotRadius,
-                        active.TierTable, _dropConfig.SpotLifeMs, active.DropRolls, oneShot: true, bonusWeapons: active.BonusWeapons);
-                    if (!loot.IsSpotAvailable(active.SpotName, nowMs))
-                    {
-                        Logger.Warning("Event: supply drop loot spot did not register; retrying.");
-                        loot.AddDynamicSpot(active.SpotName, active.Target, _dropConfig.SpotRadius,
-                            active.TierTable, _dropConfig.SpotLifeMs, active.DropRolls, oneShot: true, bonusWeapons: active.BonusWeapons);
-                    }
-                    if (!loot.IsSpotAvailable(active.SpotName, nowMs))
-                    {
-                        Logger.Warning("Event: supply drop loot spot missing; aborting.");
-                        return false;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning("Event: supply drop spot failed: {0}.", ex.Message);
-                return false;
-            }
-            active.ExpireMs = nowMs + _dropConfig.SpotLifeMs;
-            active.Warned60 = false;
-            _dropAbortStreak = 0;
-            Logger.Info("Event: supply drop ({0}) landed.", active.TierTable);
-            NotifyEvent(_dropConfig.NotifyLanded);
-            CueAudio("SELECT", GameAudio.FrontendSet);
-            return true;
-        }
 
-        private void BlipDropGuards(ActiveEvent active)
-        {
-            foreach (var ped in active.Peds)
+            public Prop SpawnChute(WorldPosition pos)
             {
+                string[] candidates = { "p_parachute_s", "prop_parachute" };
+                foreach (var name in candidates)
+                {
+                    try
+                    {
+                        var model = new Model(name);
+                        if (!model.IsValid) continue;
+                        model.Request(ModelRequestMs);
+                        long start = Environment.TickCount;
+                        while (!model.IsLoaded && Environment.TickCount - start < ModelRequestMs)
+                        {
+                            GTA.Script.Yield();
+                        }
+                        if (!model.IsLoaded) continue;
+                        var prop = GTA.World.CreateProp(model, new Vector3(pos.X, pos.Y, pos.Z), false, false);
+                        model.MarkAsNoLongerNeeded();
+                        if (prop == null || !prop.Exists()) continue;
+                        Logger.Info("Supply chute model: {0}.", name);
+                        return prop;
+                    }
+                    catch { }
+                }
+                return null;
+            }
+
+            public Prop SpawnFlare(Prop crate, WorldPosition cratePos)
+            {
+                if (crate == null || !crate.Exists()) return null;
                 try
                 {
-                    if (ped == null || !ped.Exists()) continue;
-                    var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, ped.Handle);
-                    blip.Color = ParseBlipColor(_dropConfig.BlipColorName, BlipColor.Yellow);
-                    blip.Name = "Militar hostil";
-                    try { blip.IsFlashing = false; } catch { }
-                    active.GuardBlips.Add(blip);
-                }
-                catch (Exception ex) { Logger.Debug("Drop guard blip failed: {0}", ex.Message); }
-            }
-        }
-
-        /// <summary>
-        /// Swaps the route blip for an entity blip that follows the crate
-        /// from release to landing. IsShortRange off so it stays visible
-        /// until the event ends or expires. On failure the coord blip is
-        /// kept as fallback (never delete before the new one exists).
-        /// </summary>
-        private void SwapToCrateBlip(ActiveEvent active)
-        {
-            try
-            {
-                if (active.CrateBlipped) return;
-                if (active.Crate == null || !active.Crate.Exists()) return;
-                Blip blip = null;
-                try { blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, active.Crate.Handle); } catch { return; }
-                if (blip == null) return;
-                blip.Sprite = ParseBlipSprite(_dropConfig.CrateBlipSprite, BlipSprite.CrateDrop);
-                blip.Color = ParseBlipColor(_dropConfig.BlipColorName, BlipColor.Yellow);
-                try { blip.IsShortRange = false; } catch { }
-                blip.Name = "Supply Drop";
-                active.ExtraBlips.Add(blip);
-                if (active.Blip != null)
-                {
-                    try { active.Blip.Delete(); } catch { }
-                    active.Blip = null;
-                }
-                active.CrateBlipped = true;
-                Logger.Info("Event: supply drop crate blipped.");
-            }
-            catch (Exception ex) { Logger.Debug("Drop blip swap failed: {0}", ex.Message); }
-        }
-
-        private void UpdateDropBlips(ActiveEvent active, Ped player, long nowMs)
-        {
-            try
-            {
-                if (active.Crate == null || !active.Crate.Exists() || player == null || !player.Exists()) return;
-                if (nowMs - active.LastBlipNameMs > 15000)
-                {
-                    active.LastBlipNameMs = nowMs;
-                    string name = "Supply Drop " + SupplyDropPolicy.FormatTimer(active.ExpireMs - nowMs);
-                    foreach (var blip in active.ExtraBlips)
-                    {
-                        try { if (blip != null) blip.Name = name; } catch { }
-                    }
-                }
-            }
-            catch (Exception ex) { Logger.Debug("Drop blip update failed: {0}", ex.Message); }
-        }
-
-        /// <summary>
-        /// Staged expiry: the signal dies immediately (smoke, blips, crate
-        /// and loot spot are removed as "recovered"), but surviving guards
-        /// board the Jeep and drive off instead of being deleted in front of
-        /// the player. Returns false when there is no escort to stage, so the
-        /// caller falls back to instant cleanup.
-        /// </summary>
-        private bool StartEvacuation(ActiveEvent active, WorldPosition playerPos, long nowMs)
-        {
-            try
-            {
-                Ped firstAlive = null;
-                foreach (var ped in active.Peds)
-                {
-                    try { if (ped != null && ped.Exists() && !ped.IsDead) { firstAlive = ped; break; } } catch { }
-                }
-                Vehicle jeep = null;
-                foreach (var veh in active.Vehicles)
-                {
-                    try { if (veh != null && veh.Exists() && !veh.IsDead) { jeep = veh; break; } } catch { }
-                }
-                NotifyEvent(_dropConfig.NotifyExpired);
-                if (firstAlive == null || jeep == null)
-                {
-                    Logger.Info("Event: supply drop expired with no escort to stage.");
-                    return false;
-                }
-                StopDropSmoke(active);
-                if (active.Crate != null)
-                {
-                    try { if (active.Crate.Exists()) active.Crate.Delete(); } catch { }
-                    active.Crate = null;
-                }
-                if (active.Chute != null)
-                {
-                    try { if (active.Chute.Exists()) active.Chute.Delete(); } catch { }
-                    active.Chute = null;
-                }
-                if (active.FlareProp != null)
-                {
-                    try { if (active.FlareProp.Exists()) active.FlareProp.Delete(); } catch { }
-                    active.FlareProp = null;
-                }
-                if (active.Blip != null)
-                {
-                    try { active.Blip.Delete(); } catch { }
-                    active.Blip = null;
-                }
-                foreach (var blip in active.ExtraBlips)
-                {
-                    try { if (blip != null) blip.Delete(); } catch { }
-                }
-                active.ExtraBlips.Clear();
-                try { if (!string.IsNullOrEmpty(active.SpotName)) Loot()?.RemoveSpot(active.SpotName); } catch { }
-                AirdropPolicy.EvacDestination(active.Target.X, active.Target.Y,
-                    playerPos.X, playerPos.Y, _dropConfig.EvacDriveM,
-                    out float dx, out float dy);
-                active.EvacDestX = dx;
-                active.EvacDestY = dy;
-                active.EvacUntilMs = nowMs + _dropConfig.EvacTimeoutMs;
-                active.LastRetaskMs = 0;
-                active.Phase = 4;
-                BoardEvac(active, jeep);
-                Logger.Info("Event: supply drop expired; escort evacuating to ({0:F0},{1:F0}).", dx, dy);
-                return true;
-            }
-            catch (Exception ex) { Logger.Debug("Drop evac start failed: {0}", ex.Message); return false; }
-        }
-
-        private void BoardEvac(ActiveEvent active, Vehicle jeep)
-        {
-            int seat = 0;
-            foreach (var ped in active.Peds)
-            {
-                try
-                {
-                    if (ped == null || !ped.Exists() || ped.IsDead) continue;
-                    Vehicle cur = null;
-                    try { cur = ped.CurrentVehicle; } catch { }
-                    if (cur != null && cur.Exists()) continue;
-                    var target = seat < ConvoyCrewSeats.Length ? ConvoyCrewSeats[seat] : VehicleSeat.Any;
-                    seat++;
-                    try { ped.Task.EnterVehicle(jeep, target); } catch { }
-                }
-                catch { }
-            }
-        }
-
-        /// <summary>
-        /// Drives the evacuating escort until the Jeep is far enough from the
-        /// crate or the evacuation times out. Retasks every 20s because the
-        /// survivor AI may reclaim peds for combat near the player.
-        /// Returns true when the event is cleaned up.
-        /// </summary>
-        private bool UpdateEvacuation(ActiveEvent active, long nowMs)
-        {
-            try
-            {
-                Vehicle jeep = null;
-                foreach (var veh in active.Vehicles)
-                {
-                    try { if (veh != null && veh.Exists() && !veh.IsDead) { jeep = veh; break; } } catch { }
-                }
-                if (jeep == null)
-                {
-                    Logger.Info("Event: evacuation ride lost; cleaning up.");
-                    CleanupActive(active);
-                    return true;
-                }
-                float jdx = jeep.Position.X - active.Target.X;
-                float jdy = jeep.Position.Y - active.Target.Y;
-                float jdist = (float)Math.Sqrt(jdx * jdx + jdy * jdy);
-                if (AirdropPolicy.ShouldFinishEvac(jdist, nowMs, active.EvacUntilMs, _dropConfig.EvacFinishM))
-                {
-                    Logger.Info("Event: escort evacuated ({0:F0}m out); cleaning up.", jdist);
-                    CleanupActive(active);
-                    return true;
-                }
-                if (nowMs - active.LastRetaskMs >= 20000)
-                {
-                    active.LastRetaskMs = nowMs;
-                    float destZ = active.Target.Z;
-                    try { destZ = Extinction.WorldGeometry.GroundClamp(active.EvacDestX, active.EvacDestY, active.Target.Z).Z; } catch { }
-                    var dest = new Vector3(active.EvacDestX, active.EvacDestY, destZ);
-                    bool driving = false;
-                    foreach (var ped in active.Peds)
+                    Vector3 flarePos = new Vector3(cratePos.X + 0.6f, cratePos.Y + 0.6f, cratePos.Z);
+                    string[] candidates = { "weapon_flare", "prop_flare_01b", "prop_flare_01", "prop_flare_02" };
+                    Prop flare = null;
+                    foreach (var name in candidates)
                     {
                         try
                         {
-                            if (ped == null || !ped.Exists() || ped.IsDead) continue;
-                            Vehicle cur = null;
-                            try { cur = ped.CurrentVehicle; } catch { }
-                            if (cur != null && cur.Exists() && cur == jeep)
+                            var model = new Model(name);
+                            if (!model.IsValid) continue;
+                            model.Request(2000);
+                            long start = Environment.TickCount;
+                            while (!model.IsLoaded && Environment.TickCount - start < 1500)
                             {
-                                if (!driving)
-                                {
-                                    driving = true;
-                                    try { ped.Task.DriveTo(jeep, dest, 25f, 5f, DrivingStyle.Rushed); } catch { }
-                                }
-                                continue;
+                                GTA.Script.Yield();
                             }
-                            if (cur != null && cur.Exists()) continue;
-                            try { ped.Task.EnterVehicle(jeep, VehicleSeat.Any); } catch { }
+                            if (!model.IsLoaded) continue;
+                            var prop = GTA.World.CreateProp(model, flarePos, false, false);
+                            model.MarkAsNoLongerNeeded();
+                            if (prop == null || !prop.Exists()) continue;
+                            Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, prop, true, true);
+                            flare = prop;
+                            break;
                         }
                         catch { }
                     }
+                    StartGroundFlarePtfx(flare, crate, flarePos);
+                    return flare;
                 }
-                return false;
+                catch (Exception ex) { Logger.Debug("Spawn flare on ground failed: {0}", ex.Message); return null; }
             }
-            catch (Exception ex) { Logger.Debug("Drop evac update failed: {0}", ex.Message); return false; }
-        }
 
-        private void PruneGuardBlips(ActiveEvent active)
-        {
-            try
+            private void StartGroundFlarePtfx(Prop flare, Prop crate, Vector3 flarePos)
             {
-                for (int i = active.GuardBlips.Count - 1; i >= 0; i--)
+                try
                 {
-                    bool alive = i < active.Peds.Count;
-                    try
+                    string asset = "core";
+                    string effect = "exp_grd_flare";
+                    Function.Call(Hash.REQUEST_NAMED_PTFX_ASSET, asset);
+                    long start = Environment.TickCount;
+                    while (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, asset) && Environment.TickCount - start < 1500)
                     {
-                        var ped = alive ? active.Peds[i] : null;
-                        alive = ped != null && ped.Exists() && !ped.IsDead;
+                        GTA.Script.Yield();
                     }
-                    catch { alive = false; }
-                    if (alive) continue;
-                    try
+                    if (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, asset)) return;
+                    Function.Call(Hash.USE_PARTICLE_FX_ASSET, asset);
+                    Entity targetEntity = flare != null && flare.Exists() ? (Entity)flare : crate;
+                    if (targetEntity != null && targetEntity.Exists())
                     {
-                        var blip = active.GuardBlips[i];
-                        if (blip != null) blip.Delete();
+                        int handle = Function.Call<int>(Hash.START_PARTICLE_FX_LOOPED_ON_ENTITY,
+                            effect, targetEntity, 0f, 0f, 0.1f, 0f, 0f, 0f, 2.0f, false, false, false);
+                        if (handle != 0)
+                        {
+                            Function.Call(Hash.SET_PARTICLE_FX_LOOPED_COLOUR, handle, 1f, 0f, 0f);
+                        }
                     }
-                    catch { }
-                    active.GuardBlips.RemoveAt(i);
+                    Function.Call(Hash.REMOVE_NAMED_PTFX_ASSET, asset);
                 }
+                catch (Exception ex) { Logger.Debug("Ground flare ptfx failed: {0}", ex.Message); }
             }
-            catch { }
+
+            public void DeleteProp(Prop prop)
+            {
+                try { if (prop != null && prop.Exists()) prop.Delete(); } catch { }
+            }
+
+            public int StartSmoke(Prop crate)
+            {
+                if (!Drop.Smoke || crate == null || !crate.Exists()) return -1;
+                int handle = TryStartSmokePtfx(crate);
+                if (handle > 0) return handle;
+                try
+                {
+                    Function.Call(Hash.START_ENTITY_FIRE, crate);
+                    return -2;
+                }
+                catch (Exception ex) { Logger.Debug("Drop smoke failed: {0}", ex.Message); return -1; }
+            }
+
+            private int TryStartSmokePtfx(Prop crate)
+            {
+                try
+                {
+                    string asset = string.IsNullOrWhiteSpace(Drop.SmokeAsset) ? "core" : Drop.SmokeAsset;
+                    string effect = string.IsNullOrWhiteSpace(Drop.SmokeEffect) ? "exp_grd_flare" : Drop.SmokeEffect;
+                    Function.Call(Hash.REQUEST_NAMED_PTFX_ASSET, asset);
+                    long start = Environment.TickCount;
+                    while (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, asset) && Environment.TickCount - start < 2000)
+                    {
+                        GTA.Script.Yield();
+                    }
+                    if (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, asset)) return -1;
+                    Function.Call(Hash.USE_PARTICLE_FX_ASSET, asset);
+                    int handle = Function.Call<int>(Hash.START_PARTICLE_FX_LOOPED_ON_ENTITY,
+                        effect, crate, 0f, 0f, 0.5f, 0f, 0f, 0f, 1.5f, false, false, false);
+                    if (handle == 0) return -1;
+                    Function.Call(Hash.SET_PARTICLE_FX_LOOPED_COLOUR, handle, 1f, 0f, 0f);
+                    Function.Call(Hash.REMOVE_NAMED_PTFX_ASSET, asset);
+                    return handle;
+                }
+                catch (Exception ex) { Logger.Debug("Drop ptfx failed: {0}", ex.Message); return -1; }
+            }
+
+            public void StopSmoke(Prop crate, int handle)
+            {
+                if (handle < 0 && handle != -2) return;
+                try
+                {
+                    if (handle >= 0) Function.Call(Hash.STOP_PARTICLE_FX_LOOPED, handle, false);
+                    if (crate != null && crate.Exists())
+                        Function.Call(Hash.STOP_ENTITY_FIRE, crate);
+                }
+                catch { }
+            }
+
+            public void RestartFire(Prop crate)
+            {
+                try { Function.Call(Hash.START_ENTITY_FIRE, crate); } catch { }
+            }
+
+            public void ThrowFlare(Ped player, WorldPosition target)
+            {
+                try
+                {
+                    uint flareHash = (uint)WeaponHash.Flare;
+                    if (player != null && player.Exists())
+                    {
+                        Function.Call(Hash.SHOOT_SINGLE_BULLET_BETWEEN_COORDS,
+                            target.X, target.Y, target.Z + 3f, target.X, target.Y, target.Z - 1f,
+                            0, true, flareHash, player, false, false, 10f);
+                    }
+                }
+                catch (Exception ex) { Logger.Debug("Supply flare throw failed: {0}", ex.Message); }
+            }
+
+            public Blip CreateAreaBlip(WorldPosition ground)
+            {
+                try
+                {
+                    var areaBlip = GTA.World.CreateBlip(new Vector3(ground.X, ground.Y, ground.Z).Around(45f), Drop.ZoneRadius);
+                    areaBlip.Color = _manager.ParseBlipColor(Drop.BlipColorName, BlipColor.Yellow);
+                    areaBlip.Alpha = 150;
+                    try { areaBlip.IsShortRange = false; } catch { }
+                    return areaBlip;
+                }
+                catch (Exception ex) { Logger.Debug("Drop area blip failed: {0}", ex.Message); return null; }
+            }
+
+            public Blip AttachDropBlip(WorldPosition ground)
+            {
+                try
+                {
+                    var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, ground.X, ground.Y, ground.Z);
+                    blip.Sprite = BlipSprite.Standard;
+                    blip.Color = _manager.ParseBlipColor(Drop.BlipColorName, BlipColor.Yellow);
+                    blip.ShowRoute = true;
+                    try { blip.IsFlashing = true; } catch { }
+                    try { blip.IsShortRange = false; } catch { }
+                    blip.Name = "Supply Drop";
+                    return blip;
+                }
+                catch (Exception ex) { Logger.Debug("Supply blip failed: {0}", ex.Message); return null; }
+            }
+
+            public Blip AttachCrateBlip(Prop crate)
+            {
+                try
+                {
+                    Blip blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, crate.Handle);
+                    if (blip == null) return null;
+                    blip.Sprite = _manager.ParseBlipSprite(Drop.CrateBlipSprite, BlipSprite.CrateDrop);
+                    blip.Color = _manager.ParseBlipColor(Drop.BlipColorName, BlipColor.Yellow);
+                    try { blip.IsShortRange = false; } catch { }
+                    blip.Name = "Supply Drop";
+                    return blip;
+                }
+                catch { return null; }
+            }
+
+            public Blip AttachGuardBlip(Ped ped)
+            {
+                try
+                {
+                    var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, ped.Handle);
+                    blip.Color = _manager.ParseBlipColor(Drop.BlipColorName, BlipColor.Yellow);
+                    blip.Name = "Militar hostil";
+                    try { blip.IsFlashing = false; } catch { }
+                    return blip;
+                }
+                catch (Exception ex) { Logger.Debug("Drop guard blip failed: {0}", ex.Message); return null; }
+            }
+
+            public void DeleteBlip(Blip blip)
+            {
+                try { if (blip != null) blip.Delete(); } catch { }
+            }
+
+            public void RenameBlip(Blip blip, string name)
+            {
+                try { if (blip != null) blip.Name = name; } catch { }
+            }
+
+            public void ReleasePed(Ped ped) => DeleteAndUnregister(_manager, ped);
+
+            public void AddSpot(string name, WorldPosition target, float radius, string table, long lifeMs, int rolls, bool oneShot, int bonusWeapons, double moddedChance)
+            {
+                var loot = _manager.Loot();
+                loot?.AddDynamicSpot(name, target, radius, table, lifeMs, rolls, oneShot: oneShot, bonusWeapons: bonusWeapons, moddedChance: moddedChance);
+            }
+
+            public void MoveSpot(string name, WorldPosition target, float radius, string table, long lifeMs, int rolls, bool oneShot, int bonusWeapons, double moddedChance)
+            {
+                var loot = _manager.Loot();
+                if (loot == null) return;
+                loot.RemoveSpot(name);
+                loot.AddDynamicSpot(name, target, radius, table, lifeMs, rolls, oneShot: oneShot, bonusWeapons: bonusWeapons, moddedChance: moddedChance);
+            }
+
+            public void RemoveSpot(string name)
+            {
+                try { _manager.Loot()?.RemoveSpot(name); } catch { }
+            }
+
+            public bool IsSpotAvailable(string name, long nowMs)
+            {
+                var loot = _manager.Loot();
+                if (loot == null) return false;
+                return loot.IsSpotAvailable(name, nowMs);
+            }
+
+            public void EmitNoise(NoiseType type, WorldPosition pos, float radius)
+            {
+                try { _manager.Noise()?.Emit(type, pos, radius); } catch { }
+            }
+
+            public WorldPosition PlayerPos(Ped player) => ToWorld(player.Position);
+
+            public bool IsAlivePed(Ped ped)
+            {
+                try { return ped != null && ped.Exists() && !ped.IsDead; } catch { return false; }
+            }
+
+            public bool ExistsPed(Ped ped)
+            {
+                try { return ped != null && ped.Exists(); } catch { return false; }
+            }
+
+            public bool IsAliveVehicle(Vehicle veh)
+            {
+                try { return veh != null && veh.Exists() && !veh.IsDead; } catch { return false; }
+            }
+
+            public WorldPosition VehiclePos(Vehicle veh) => ToWorld(veh.Position);
+
+            public Vehicle CurrentVehicle(Ped ped)
+            {
+                try { return ped.CurrentVehicle; } catch { return null; }
+            }
+
+            public void EnterVehicle(Ped ped, Vehicle veh, VehicleSeat seat)
+            {
+                try { ped.Task.EnterVehicle(veh, seat); } catch { }
+            }
+
+            public void DriveTo(Ped driver, Vehicle veh, WorldPosition dest, float speed)
+            {
+                try { driver.Task.DriveTo(veh, new Vector3(dest.X, dest.Y, dest.Z), speed, 5f, DrivingStyle.Rushed); } catch { }
+            }
+
+            public void RefundCooldown()
+            {
+                try { _manager._lastMs.Remove(WorldEventType.SupplyDrop); } catch { }
+            }
+
+            public void Notify(string text) => _manager.NotifyEvent(text);
+
+            public void Cue(string sound, string soundSet) => _manager.CueAudio(sound, soundSet);
+
+            public void ShowToast(string text)
+            {
+                GTA.UI.Notification.Show(text);
+            }
         }
 
-        private void FireOutbreak(WorldPosition playerPos, long nowMs)
+        private bool FireOutbreak(WorldPosition playerPos, long nowMs)
         {
-            var zombies = Zombies();
-            if (zombies == null) return;
-            var pos = RingPoint(playerPos, _outbreak.RingMin, _outbreak.RingMax);
-            if (pos == null) return;
+            var outbreak = new Events.OutbreakEvent(
+                _context,
+                _outbreak,
+                _rng,
+                new OutbreakSpawnAdapter(this),
+                RingPoint,
+                IsNightNow,
+                IsShelterProtected,
+                NotifyEvent);
+            return outbreak.Fire(null, playerPos, nowMs);
+        }
+
+        private bool IsShelterProtected(WorldPosition pos)
+        {
             try
             {
                 var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
-                if (shelter != null && shelter.IsProtected(pos.Value)) return;
+                if (shelter != null && shelter.IsProtected(pos)) return true;
             }
             catch { }
-            int headroom = zombies.MaxGlobal - zombies.ZombieCount - zombies.QueuedSpawnCount;
-            if (headroom <= 0) return;
-            int count = OutbreakPolicy.RollCount(_rng.NextDouble(), _outbreak.CountMin, _outbreak.CountMax);
-            count = OutbreakPolicy.ScaleForNight(count, IsNightNow(), _outbreak.NightCountMult);
-            count = OutbreakPolicy.ClampToHeadroom(count, headroom);
-            if (count <= 0) return;
-            for (int i = 0; i < count; i++)
-            {
-                var p = RingPoint(pos.Value, 0f, _outbreak.ClusterRadius) ?? pos.Value;
-                zombies.QueueSpawn(zombies.PickThreatType(), p, isHordeMember: false);
-            }
-            if (_outbreak.ScreamRadius > 0) Noise()?.Emit(NoiseType.Scream, pos.Value, _outbreak.ScreamRadius);
-            Logger.Info("Event: outbreak ({0} zombies) at {1}.", count, pos.Value);
-            NotifyEvent(_outbreak.NotifyAlert);
+            return false;
         }
 
-        private static readonly VehicleSeat[] ConvoyCrewSeats = new VehicleSeat[]
+        private sealed class OutbreakSpawnAdapter : Events.IOutbreakSpawns
         {
-            VehicleSeat.Driver,
-            VehicleSeat.Passenger,
-            VehicleSeat.LeftRear,
-            VehicleSeat.RightRear
-        };
+            private readonly EventManager _manager;
 
-        private void FireConvoy(Ped player, WorldPosition playerPos, long nowMs)
-        {
-            if (HasActiveConvoy())
+            public OutbreakSpawnAdapter(EventManager manager) { _manager = manager; }
+
+            public bool HasZombies => _manager.Zombies() != null;
+
+            public int Headroom
             {
-                Logger.Debug("Convoy skipped: convoy already active.");
-                return;
+                get
+                {
+                    var zombies = _manager.Zombies();
+                    if (zombies == null) return 0;
+                    return zombies.MaxGlobal - zombies.ZombieCount - zombies.QueuedSpawnCount;
+                }
             }
-            var cfg = _context.Configuration;
-            long lifeMs = Math.Max(300000, cfg.GetInt("Events", "ConvoyLifeMs", 1800000));
-            var routes = ConvoyRoutePolicy.Routes();
-            int routeIdx = ConvoyRoutePolicy.PickRouteFrom(_rng.NextDouble(), _convoy.Routes, routes.Length);
-            if (routeIdx < 0) return;
-            var route = routes[routeIdx];
-            var start = route[0];
-            var first = route.Length > 1 ? route[1] : start;
-            float dirX = first.X - start.X;
-            float dirY = first.Y - start.Y;
-            var active = new ActiveEvent { Type = WorldEventType.Convoy, ExpireMs = nowMs + lifeMs, Target = first, Phase = 0, WaypointIndex = 1, RouteIndex = routeIdx, LastRetaskMs = nowMs };
-            int crewIndex = 0;
-            string[] models = _convoy.Models.Length > 0 ? _convoy.Models : new[] { "CRUSADER" };
-            for (int i = 0; i < models.Length; i++)
+
+            public ZombieType PickThreatType() => _manager.Zombies().PickThreatType();
+
+            public bool QueueSpawn(ZombieType type, WorldPosition position)
             {
-                var slot = ConvoyRoutePolicy.FormationSlot(start, dirX, dirY, i, _convoy.FormationSpacing);
-                var ground = Extinction.WorldGeometry.TryGetGround(slot.X, slot.Y, slot.Z) ?? slot;
-                var veh = SpawnVehicle(models[i], ground, _rng.Next(360));
-                if (veh == null) continue;
-                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true); } catch { }
-                active.Vehicles.Add(veh);
-                Ped driver = null;
-                for (int s = 0; s < _convoy.CrewPerVehicle && s < ConvoyCrewSeats.Length; s++)
+                return _manager.Zombies().QueueSpawn(type, position, isHordeMember: false);
+            }
+
+            public void Scream(WorldPosition position, float radius)
+            {
+                _manager.Noise()?.Emit(NoiseType.Scream, position, radius);
+            }
+        }
+
+        private bool FireConvoy(Ped player, WorldPosition playerPos, long nowMs)
+        {
+            if (_convoyEvent == null) return false;
+            return _convoyEvent.Fire(player, playerPos, nowMs);
+        }
+
+        private sealed class ConvoyWorldAdapter : Events.IConvoyWorld
+        {
+            private readonly EventManager _manager;
+
+            public ConvoyWorldAdapter(EventManager manager) { _manager = manager; }
+
+            public long GetLifeMs()
+            {
+                return Math.Max(300000, _manager._context.Configuration.GetInt("Events", "ConvoyLifeMs", 1800000));
+            }
+
+            public Events.ConvoyUpdateTuning GetUpdateTuning()
+            {
+                var cfg = _manager._context.Configuration;
+                return new Events.ConvoyUpdateTuning
                 {
-                    var seat = ConvoyCrewSeats[s];
-                    bool free = false;
-                    try { free = veh.IsSeatFree(seat); } catch { continue; }
-                    if (!free) continue;
-                    var trooper = SpawnPed(_convoy.CrewModel, ground, 0f);
-                    if (trooper == null) continue;
-                    try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, trooper, true, true); } catch { }
-                    active.Peds.Add(trooper);
-                    try
-                    {
-                        var gun = _convoyGuns[crewIndex % _convoyGuns.Length];
-                        Function.Call(Hash.GIVE_WEAPON_TO_PED, trooper, (uint)gun, _convoy.Ammo, false, false);
-                        crewIndex++;
-                    }
-                    catch (Exception ex) { Logger.Debug("Convoy arm failed: {0}", ex.Message); }
-                    try
-                    {
-                        trooper.SetIntoVehicle(veh, seat);
-                        if (seat == VehicleSeat.Driver) driver = trooper;
-                    }
-                    catch (Exception ex) { Logger.Debug("Convoy board failed: {0}", ex.Message); }
-                }
-                if (driver == null)
-                {
-                    try { driver = veh.Driver; } catch { driver = null; }
-                }
-                if (driver == null) continue;
+                    DetectM = Math.Max(20f, (float)cfg.GetDouble("Events", "ConvoyDetectionM", 100.0)),
+                    RevealM = Math.Max(50f, (float)cfg.GetDouble("Events", "ConvoyBlipRevealM", 150.0)),
+                    RetaskMs = Math.Max(1000, cfg.GetInt("Events", "ConvoyRetaskMs", 5000)),
+                    WaypointRadius = Math.Max(10f, (float)cfg.GetDouble("Events", "ConvoyWaypointRadius", 30.0)),
+                    EscapeRadius = Math.Max(10f, (float)cfg.GetDouble("Events", "ConvoyEscapeRadius", 30.0))
+                };
+            }
+
+            public WorldPosition FormationGround(WorldPosition slot)
+            {
+                return Extinction.WorldGeometry.TryGetGround(slot.X, slot.Y, slot.Z) ?? slot;
+            }
+
+            public int PickHeading() => _manager._rng.Next(360);
+
+            public Vehicle SpawnVehicle(string model, WorldPosition pos, int heading)
+            {
+                return _manager.SpawnVehicle(model, pos, heading);
+            }
+
+            public void MakeMission(Entity entity)
+            {
+                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, entity, true, true); } catch { }
+            }
+
+            public bool IsSeatFree(Vehicle veh, VehicleSeat seat)
+            {
+                try { return veh.IsSeatFree(seat); } catch { return false; }
+            }
+
+            public Ped SpawnTrooper(WorldPosition pos)
+            {
+                try { return _manager.SpawnPed(_manager._convoy.CrewModel, pos, 0f); } catch { return null; }
+            }
+
+            public WeaponHash PickGun(int index) => _manager._convoyGuns[index % _manager._convoyGuns.Length];
+
+            public bool ArmTrooper(Ped ped, WeaponHash gun)
+            {
                 try
                 {
-                    driver.Task.DriveTo(veh, new Vector3(first.X, first.Y, first.Z), _convoy.Speed, 5f, DrivingStyle.Rushed);
+                    Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)gun, _manager._convoy.Ammo, false, false);
+                    return true;
                 }
-                catch (Exception ex) { Logger.Debug("Convoy drive failed: {0}", ex.Message); }
+                catch { return false; }
             }
-            if (active.Vehicles.Count == 0 && active.Peds.Count == 0) return;
-            _active.Add(active);
-            string region = RegionName(start);
-            Logger.Info("Event: military convoy on route {0} near {1}.", routeIdx, region);
-            NotifyEvent(EventText.SafeFormat(_convoy.NotifySighted, "Comboio militar avistado na região: {0}", region));
+
+            public bool SeatPed(Ped ped, Vehicle veh, VehicleSeat seat)
+            {
+                try
+                {
+                    ped.SetIntoVehicle(veh, seat);
+                    return true;
+                }
+                catch (Exception ex) { _manager.Logger.Debug("Convoy board failed: {0}", ex.Message); return false; }
+            }
+
+            public Ped GetDriver(Vehicle veh)
+            {
+                try { return veh.Driver; } catch { return null; }
+            }
+
+            public void DriveTo(Ped driver, Vehicle veh, WorldPosition dest, float speed)
+            {
+                try { driver.Task.DriveTo(veh, new Vector3(dest.X, dest.Y, dest.Z), speed, 5f, DrivingStyle.Rushed); }
+                catch (Exception ex) { _manager.Logger.Debug("Convoy drive failed: {0}", ex.Message); }
+            }
+
+            public string RegionName(WorldPosition pos) => _manager.RegionName(pos);
+
+            public Blip CreateCargoBlip(Vehicle cargo)
+            {
+                if (cargo == null || !cargo.Exists()) return null;
+                try
+                {
+                    var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, cargo.Handle);
+                    blip.Sprite = BlipSprite.Standard;
+                    blip.Color = _manager.ParseBlipColor(_manager._convoy.BlipColor, BlipColor.Red);
+                    blip.Name = EventText.OrDefault(_manager._convoy.BlipName, "Comboio militar");
+                    return blip;
+                }
+                catch (Exception ex) { _manager.Logger.Debug("Convoy blip failed: {0}", ex.Message); return null; }
+            }
+
+            public void DeleteBlip(Blip blip)
+            {
+                try { if (blip != null) blip.Delete(); } catch { }
+            }
+
+            public bool ExistsVehicle(Vehicle veh)
+            {
+                try { return veh != null && veh.Exists(); } catch { return false; }
+            }
+
+            public bool IsAliveVehicle(Vehicle veh)
+            {
+                try { return veh != null && veh.Exists() && !veh.IsDead; } catch { return false; }
+            }
+
+            public bool IsVehicleGone(Vehicle veh)
+            {
+                try { return veh == null || !veh.Exists() || veh.IsDead; } catch { return true; }
+            }
+
+            public WorldPosition VehiclePos(Vehicle veh) => ToWorld(veh.Position);
+
+            public bool IsAlivePed(Ped ped)
+            {
+                try { return ped != null && ped.Exists() && !ped.IsDead; } catch { return false; }
+            }
+
+            public bool IsInVehicle(Ped ped)
+            {
+                try { return ped != null && ped.IsInVehicle(); } catch { return false; }
+            }
+
+            public void DismountPed(Ped ped)
+            {
+                try
+                {
+                    if (ped == null || !ped.Exists() || ped.IsDead) return;
+                    Vehicle v = null;
+                    try { v = ped.CurrentVehicle; } catch { }
+                    if (v != null && v.Exists()) Function.Call(Hash.TASK_LEAVE_VEHICLE, ped, v, 0);
+                }
+                catch { }
+            }
+
+            public void CombatPed(Ped ped, Ped target)
+            {
+                try { Function.Call(Hash.TASK_COMBAT_PED, ped, target, 0, 16); } catch { }
+            }
+
+            public Ped GetPlayerPed()
+            {
+                try
+                {
+                    var me = GamePlayer.TryGetPed();
+                    if (me != null && me.Exists() && !me.IsDead) return me;
+                }
+                catch { }
+                return null;
+            }
+
+            public void BlastNoise(WorldPosition anchor, float radius)
+            {
+                try { _manager.Noise()?.Emit(NoiseType.Gunshot, anchor, radius); } catch { }
+            }
+
+            public void DeleteVehicle(Vehicle veh)
+            {
+                try { if (veh != null && veh.Exists()) veh.Delete(); } catch { }
+            }
+
+            public void ReleasePed(Ped ped) => DeleteAndUnregister(_manager, ped);
+
+            public void Notify(string text) => _manager.NotifyEvent(text);
+
+            public void Cue(string sound, string soundSet) => _manager.CueAudio(sound, soundSet);
         }
 
         private string RegionName(WorldPosition pos)
@@ -1996,277 +1481,121 @@ namespace Extinction.World
             return "área desconhecida";
         }
 
-        /// <summary>
-        /// Drives the convoy along its route; on player detection or cargo
-        /// loss everyone dismounts and assaults (retasked every 5s). The
-        /// cargo truck wreck stays lootable through the vehicle-loot flow.
-        /// Ends when wiped, escaped at the final waypoint, or expired.
-        /// </summary>
-        private bool UpdateConvoy(ActiveEvent active, Ped player, WorldPosition playerPos, long nowMs)
+        #region Base raiders (Merryweather squad from Camp Altruist)
+
+        private bool FireRaiders(Ped player, WorldPosition playerPos, long nowMs)
         {
-            try
+            if (_raidersEvent == null) return false;
+            return _raidersEvent.Fire(player, playerPos, nowMs);
+        }
+
+        private sealed class RaidersWorldAdapter : Events.IRaidersWorld
+        {
+            private readonly EventManager _manager;
+
+            public RaidersWorldAdapter(EventManager manager) { _manager = manager; }
+
+            private RaidersConfig Raiders => _manager._raiders;
+            private Logger Logger => _manager._context.Logger;
+
+            public WorldPosition OpenLanding(float x, float y, float z)
             {
-                var cfg = _context.Configuration;
-                float detectM = Math.Max(20f, (float)cfg.GetDouble("Events", "ConvoyDetectionM", 100.0));
-                float revealM = Math.Max(50f, (float)cfg.GetDouble("Events", "ConvoyBlipRevealM", 150.0));
-                long retaskMs = Math.Max(1000, cfg.GetInt("Events", "ConvoyRetaskMs", 5000));
-                float waypointRadius = Math.Max(10f, (float)cfg.GetDouble("Events", "ConvoyWaypointRadius", 30.0));
-                float escapeRadius = Math.Max(10f, (float)cfg.GetDouble("Events", "ConvoyEscapeRadius", 30.0));
-                bool anyAlive = false;
-                foreach (var ped in active.Peds)
-                {
-                    try { if (ped != null && ped.Exists() && !ped.IsDead) { anyAlive = true; break; } } catch { }
-                }
-                if (!anyAlive)
-                {
-                    CleanupActive(active);
-                    return true;
-                }
-                Vehicle cargo = null;
-                if (active.Vehicles.Count > 1)
-                {
-                    try { var c = active.Vehicles[1]; if (c != null && c.Exists()) cargo = c; } catch { }
-                }
-                if (cargo == null)
-                {
-                    foreach (var veh in active.Vehicles)
-                    {
-                        try { if (veh != null && veh.Exists()) { cargo = veh; break; } } catch { }
-                    }
-                }
-                var anchor = cargo != null ? ToWorld(cargo.Position) : active.Target;
-                float playerDist = (float)anchor.DistanceTo(playerPos);
-                if (!active.BlipRevealed && playerDist <= revealM)
-                {
-                    active.BlipRevealed = true;
-                    RevealConvoyBlip(active, cargo);
-                }
-                if (active.Phase == 0)
-                {
-                    if (playerDist <= detectM)
-                    {
-                        active.Phase = 1;
-                        if (!active.BlipRevealed) { active.BlipRevealed = true; RevealConvoyBlip(active, cargo); }
-                        DismountAll(active);
-                        NotifyEvent(_convoy.NotifyAlert);
-                        CueAudio("ERROR", GameAudio.FrontendSet);
-                        Logger.Info("Event: convoy alerted by player.");
-                    }
-                    else
-                    {
-                        var routes = ConvoyRoutePolicy.Routes();
-                        int routeIdx = active.RouteIndex;
-                        if (routeIdx >= 0 && routeIdx < routes.Length)
-                        {
-                            var route = routes[routeIdx];
-                            if (active.WaypointIndex < 0 || active.WaypointIndex >= route.Length)
-                            {
-                                Logger.Info("Event: convoy escaped at route end.");
-                                NotifyEvent(_convoy.NotifyEscaped);
-                                CleanupActive(active);
-                                return true;
-                            }
-                            var wp = route[active.WaypointIndex];
-                            bool arrived = cargo != null && ConvoyRoutePolicy.HasArrived(
-                                (float)(cargo.Position.X - wp.X), (float)(cargo.Position.Y - wp.Y), waypointRadius);
-                            if (arrived)
-                            {
-                                int next = ConvoyRoutePolicy.Advance(active.WaypointIndex, route.Length);
-                                if (next < 0)
-                                {
-                                    Logger.Info("Event: convoy escaped at route end.");
-                                    NotifyEvent(_convoy.NotifyEscaped);
-                                    CleanupActive(active);
-                                    return true;
-                                }
-                                active.WaypointIndex = next;
-                                wp = route[next];
-                            }
-                            active.Target = wp;
-                            if (HuntersPolicy.RetaskDue(nowMs, active.LastRetaskMs, retaskMs))
-                            {
-                                active.LastRetaskMs = nowMs;
-                                RetaskConvoyDrivers(active, wp);
-                            }
-                        }
-                        return false;
-                    }
-                }
-                if (cargo == null || !cargo.Exists() || cargo.IsDead)
-                {
-                    if (active.Phase == 1)
-                    {
-                        active.Phase = 2;
-                        try { if (_convoy.CargoBlastNoiseRadius > 0) Noise()?.Emit(NoiseType.Gunshot, anchor, _convoy.CargoBlastNoiseRadius); } catch { }
-                        NotifyEvent(_convoy.NotifyCargo);
-                        Logger.Info("Event: convoy cargo destroyed, zombies may converge.");
-                    }
-                }
-                if (nowMs - active.LastCombatMs < _convoy.CombatRetaskMs) return false;
-                active.LastCombatMs = nowMs;
-                Ped target = null;
-                try
-                {
-                    var me = GamePlayer.TryGetPed();
-                    if (me != null && me.Exists() && !me.IsDead) target = me;
-                }
-                catch { }
-                if (target == null) return false;
-                foreach (var ped in active.Peds)
+                return Extinction.WorldGeometry.TryGetOpenLanding(x, y, z);
+            }
+
+            public WorldPosition? Ground(float x, float y, float z)
+            {
+                return Extinction.WorldGeometry.TryGetGround(x, y, z);
+            }
+
+            public WorldPosition? OutdoorGround(float x, float y, float z)
+            {
+                return Extinction.WorldGeometry.TryGetOutdoorGround(x, y, z, true);
+            }
+
+            public WorldPosition GroundClamp(float x, float y, float z)
+            {
+                return Extinction.WorldGeometry.GroundClamp(x, y, z);
+            }
+
+            public bool IsWaterAt(WorldPosition pos) => EventManager.IsWaterAt(pos);
+
+            public string BaseConfigRaw()
+            {
+                return _manager._context.Configuration.GetString("Events", "RaidersBase", "-970,4795,80");
+            }
+
+            public Ped SpawnRaider(WorldPosition pos, float heading, int loadoutIndex)
+            {
+                string[] models = Raiders.Models.Length > 0 ? Raiders.Models : new[] { "S_M_M_SECURITY_01" };
+                foreach (var model in models)
                 {
                     try
                     {
-                        if (ped == null || !ped.Exists() || ped.IsDead) continue;
-                        try { if (ped.IsInVehicle()) continue; } catch { }
-                        Function.Call(Hash.TASK_COMBAT_PED, ped, target, 0, 16);
+                        var ped = _manager.SpawnPed(model, pos, heading);
+                        if (ped == null) continue;
+                        try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true); } catch { }
+                        try
+                        {
+                            var gun = _manager._raiderGuns[loadoutIndex % _manager._raiderGuns.Length];
+                            Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)gun, Raiders.Ammo, false, false);
+                        }
+                        catch (Exception ex) { Logger.Debug("Raider arm failed: {0}", ex.Message); }
+                        return ped;
                     }
                     catch { }
                 }
-                return false;
+                return null;
             }
-            catch (Exception ex) { Logger.Debug("Convoy update failed: {0}", ex.Message); return false; }
-        }
 
-        #region Base raiders (Merryweather squad from Camp Altruist)
+            public int PickHeading() => _manager._rng.Next(360);
 
-        private void DismountAll(ActiveEvent active)
-        {
-            foreach (var ped in active.Peds)
+            public Blip CreateBaseBlip(WorldPosition home)
             {
                 try
                 {
-                    if (ped == null || !ped.Exists() || ped.IsDead) continue;
-                    Vehicle v = null;
-                    try { v = ped.CurrentVehicle; } catch { }
-                    if (v != null && v.Exists()) Function.Call(Hash.TASK_LEAVE_VEHICLE, ped, v, 0);
-                }
-                catch { }
-            }
-        }
-
-        private void RevealConvoyBlip(ActiveEvent active, Vehicle cargo)
-        {
-            if (cargo == null || !cargo.Exists()) return;
-            try
-            {
-                var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, cargo.Handle);
-                blip.Sprite = BlipSprite.Standard;
-                blip.Color = ParseBlipColor(_convoy.BlipColor, BlipColor.Red);
-                blip.Name = EventText.OrDefault(_convoy.BlipName, "Comboio militar");
-                active.ExtraBlips.Add(blip);
-            }
-            catch (Exception ex) { Logger.Debug("Convoy blip failed: {0}", ex.Message); }
-        }
-
-        private void RetaskConvoyDrivers(ActiveEvent active, WorldPosition dest)
-        {
-            foreach (var veh in active.Vehicles)
-            {
-                try
-                {
-                    if (veh == null || !veh.Exists() || veh.IsDead) continue;
-                    Ped driver = null;
-                    try { driver = veh.Driver; } catch { }
-                    if (driver == null || !driver.Exists() || driver.IsDead) continue;
-                    driver.Task.DriveTo(veh, new Vector3(dest.X, dest.Y, dest.Z), _convoy.Speed, 5f, DrivingStyle.Rushed);
-                }
-                catch (Exception ex) { Logger.Debug("Convoy retask failed: {0}", ex.Message); }
-            }
-        }
-
-        private Ped SpawnRaider(WorldPosition pos, float heading, int loadoutIndex)
-        {
-            string[] models = _raiders.Models.Length > 0 ? _raiders.Models : new[] { "S_M_M_SECURITY_01" };
-            foreach (var model in models)
-            {
-                try
-                {
-                    var ped = SpawnPed(model, pos, heading);
-                    if (ped == null) continue;
-                    try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true); } catch { }
-                    try
-                    {
-                        var gun = _raiderGuns[loadoutIndex % _raiderGuns.Length];
-                        Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)gun, _raiders.Ammo, false, false);
-                    }
-                    catch (Exception ex) { Logger.Debug("Raider arm failed: {0}", ex.Message); }
-                    return ped;
-                }
-                catch { }
-            }
-            return null;
-        }
-
-        private void SpawnRaiderBase()
-        {
-            try
-            {
-                var raw = _context.Configuration.GetString("Events", "RaidersBase", "-970,4795,80");
-                WorldPosition center;
-                if (!Zones.ZonePolicy.TryParseCenter(raw ?? string.Empty, out center))
-                {
-                    Logger.Warning("Raiders base position invalid; HQ disabled.");
-                    _raiderBase = null;
-                    return;
-                }
-                var ground = Extinction.WorldGeometry.TryGetOpenLanding(center.X, center.Y, center.Z);
-                _raiderBase = ground;
-                Logger.Info("Raiders base at {0}.", ground);
-                try
-                {
-                    var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, ground.X, ground.Y, ground.Z);
+                    var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, home.X, home.Y, home.Z);
                     blip.Sprite = BlipSprite.Standard;
                     blip.Color = BlipColor.Red;
-                    blip.Name = EventText.OrDefault(_raiders.BaseBlipName, "Base saqueadora");
-                    _raiderBlips.Add(blip);
+                    blip.Name = EventText.OrDefault(Raiders.BaseBlipName, "Base saqueadora");
+                    return blip;
                 }
-                catch (Exception ex) { Logger.Debug("Raider base blip failed: {0}", ex.Message); }
-                SpawnRaiderGarrison();
-                foreach (var table in _raiders.CrateTables)
-                {
-                    SpawnRaiderCrate("RaidersBase-" + table, table);
-                }
+                catch (Exception ex) { Logger.Debug("Raider base blip failed: {0}", ex.Message); return null; }
             }
-            catch (Exception ex) { Logger.Debug("Raider base failed: {0}", ex.Message); }
-        }
 
-        private void SpawnRaiderGarrison()
-        {
-            try
+            public Prop SpawnCrate(WorldPosition pos, string model)
             {
-                if (!_raiderBase.HasValue) return;
-                var home = _raiderBase.Value;
-                for (int i = 0; i < _raiders.Garrison; i++)
-                {
-                    try
-                    {
-                        var p = RingPoint(home, _raiders.GarrisonRingMin, _raiders.GarrisonRingMax) ?? home;
-                        var guard = SpawnRaider(p, _rng.Next(360), i);
-                        if (guard != null) _raiderGarrison.Add(guard);
-                    }
-                    catch (Exception ex) { Logger.Debug("Raider guard failed: {0}", ex.Message); }
-                }
-                Logger.Info("Event: raider garrison posted ({0}).", _raiderGarrison.Count);
+                return _manager.SpawnCrate(pos, model);
             }
-            catch (Exception ex) { Logger.Debug("Raider garrison failed: {0}", ex.Message); }
-        }
 
-        private void SpawnRaiderCrate(string spotName, string table)
-        {
-            try
+            public void SettleCrate(Prop crate, WorldPosition pos)
             {
-                if (!_raiderBase.HasValue) return;
-                var home = _raiderBase.Value;
-                var pos = RingPoint(home, _raiders.CrateRingMin, _raiders.CrateRingMax) ?? home;
-                var crate = SpawnCrate(pos, _raiders.CrateModel);
-                if (crate == null || !crate.Exists()) return;
-                _raiderCrates.Add(crate);
-                var loot = Loot();
-                if (loot != null)
+                try
                 {
-                    loot.RemoveSpot(spotName);
-                    loot.AddDynamicSpot(spotName, pos, _raiders.CrateSpotRadius, table, _raiderRestockMs, 0, oneShot: false, bonusWeapons: 0);
+                    var ground = Extinction.WorldGeometry.GroundClamp(pos.X, pos.Y, pos.Z);
+                    float wantZ = ground.Z + 0.05f;
+                    try { crate.IsPositionFrozen = false; } catch { }
+                    crate.Position = new Vector3(ground.X, ground.Y, wantZ);
+                    try { crate.IsPositionFrozen = true; } catch { }
                 }
+                catch (Exception ex) { Logger.Debug("Raider crate settle failed: {0}", ex.Message); }
+            }
+
+            public void AddCrateSpot(string spotName, WorldPosition pos, float radius, string table, long restockMs)
+            {
+                var loot = _manager.Loot();
+                if (loot == null) return;
+                loot.RemoveSpot(spotName);
+                loot.AddDynamicSpot(spotName, pos, radius, table, restockMs, 0, oneShot: false, bonusWeapons: 0);
+            }
+
+            public void RemoveSpot(string name)
+            {
+                try { _manager.Loot()?.RemoveSpot(name); } catch { }
+            }
+
+            public Blip AttachCrateBlip(Prop crate, string table)
+            {
                 try
                 {
                     var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, crate.Handle);
@@ -2278,724 +1607,772 @@ namespace Extinction.World
                         blip.Name = "Suprimentos medicos";
                     else
                         blip.Name = "Suprimentos (" + table + ")";
-                    _raiderBlips.Add(blip);
+                    return blip;
                 }
-                catch (Exception ex) { Logger.Debug("Raider crate blip failed: {0}", ex.Message); }
-                Logger.Info("Event: raider supply crate ({0}).", table);
+                catch (Exception ex) { Logger.Debug("Raider crate blip failed: {0}", ex.Message); return null; }
             }
-            catch (Exception ex) { Logger.Debug("Raider crate failed: {0}", ex.Message); }
-        }
 
-        private void TickRaiderBase(Ped player, long nowMs)
-        {
-            try
+            public void DeleteBlip(Blip blip)
             {
-                if (!_raiderBase.HasValue) return;
-                if (nowMs - _raiderCheckMs < _raiders.BaseCheckMs) return;
-                _raiderCheckMs = nowMs;
-                for (int i = _raiderGarrison.Count - 1; i >= 0; i--)
-                {
-                    try
-                    {
-                        var p = _raiderGarrison[i];
-                        if (p == null || !p.Exists() || p.IsDead) _raiderGarrison.RemoveAt(i);
-                    }
-                    catch { _raiderGarrison.RemoveAt(i); }
-                }
-                for (int i = _raiderCrates.Count - 1; i >= 0; i--)
-                {
-                    try
-                    {
-                        var c = _raiderCrates[i];
-                        if (c == null || !c.Exists()) _raiderCrates.RemoveAt(i);
-                    }
-                    catch { _raiderCrates.RemoveAt(i); }
-                }
-                int wantCrates = Math.Max(0, _raiders.CrateTables.Length);
-                if (_raiderCrates.Count < wantCrates)
-                {
-                    string table = _raiders.CrateTables[_raiderCrates.Count % Math.Max(1, wantCrates)];
-                    SpawnRaiderCrate("RaidersBase-" + table, table);
-                }
-                if (_raiderGarrison.Count > 0) return;
+                try { if (blip != null) blip.Delete(); } catch { }
+            }
+
+            public bool ExistsPed(Ped ped)
+            {
+                try { return ped != null && ped.Exists(); } catch { return false; }
+            }
+
+            public bool IsAlivePed(Ped ped)
+            {
+                try { return ped != null && ped.Exists() && !ped.IsDead; } catch { return false; }
+            }
+
+            public bool ExistsProp(Prop prop)
+            {
+                try { return prop != null && prop.Exists(); } catch { return false; }
+            }
+
+            public void ReleasePed(Ped ped) => DeleteAndUnregister(_manager, ped);
+
+            public void DeletePed(Ped ped)
+            {
+                try { if (ped != null && ped.Exists()) ped.Delete(); } catch { }
+            }
+
+            public void DeleteProp(Prop prop)
+            {
+                try { if (prop != null && prop.Exists()) prop.Delete(); } catch { }
+            }
+
+            public WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
+            {
+                return _manager.RingPoint(center, minD, maxD);
+            }
+
+            public WorldPosition? ShelterTarget()
+            {
                 try
                 {
-                    if (player == null || !player.Exists()) return;
-                    var b = _raiderBase.Value;
-                    float dx = player.Position.X - b.X;
-                    float dy = player.Position.Y - b.Y;
-                    if (dx * dx + dy * dy < _raiders.GarrisonRespawnM * _raiders.GarrisonRespawnM) return;
+                    var shelter = _manager._context.Services.Resolve<Shelter.ShelterManager>();
+                    if (shelter != null && shelter.HasShelter) return shelter.Position;
                 }
-                catch { return; }
-                SpawnRaiderGarrison();
-                Logger.Info("Event: raider base garrison restored.");
+                catch { }
+                return null;
             }
-            catch (Exception ex) { Logger.Debug("Raider base tick failed: {0}", ex.Message); }
-        }
 
-        private bool HasActiveRaiders()
-        {
-            foreach (var a in _active)
+            public Vehicle SpawnVehicle(string model, WorldPosition pos)
             {
-                if (a.Type == WorldEventType.Raiders) return true;
+                return _manager.SpawnVehicle(model, pos, 0f);
             }
-            return false;
-        }
 
-        private void FireRaiders(Ped player, WorldPosition playerPos, long nowMs)
-        {
-            if (HasActiveRaiders())
+            public void MakeMission(Entity entity)
             {
-                Logger.Debug("Raiders skipped: raid already active.");
-                return;
+                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, entity, true, true); } catch { }
             }
-            if (!_raiderBase.HasValue) return;
-            var home = _raiderBase.Value;
-            WorldPosition dest = playerPos;
-            bool invading = false;
-            try
+
+            public Blip CreateRaidBlip(Vehicle veh)
             {
-                Shelter.ShelterManager shelter = null;
-                try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
-                if (shelter != null && shelter.HasShelter)
-                {
-                    dest = shelter.Position;
-                    invading = true;
-                }
-            }
-            catch { }
-            var active = new ActiveEvent { Type = WorldEventType.Raiders, ExpireMs = nowMs + _raiders.RaidLifeMs, Target = dest, Phase = 0 };
-            var veh = SpawnVehicle(_raiders.Vehicle, home, 0f);
-            if (veh == null) return;
-            try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true); } catch { }
-            active.Vehicles.Add(veh);
-            try
-            {
-                var vblip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, veh.Handle);
-                vblip.Sprite = BlipSprite.Standard;
-                vblip.Color = ParseBlipColor(_raiders.BlipColor, BlipColor.Red);
-                vblip.Name = EventText.OrDefault(_raiders.BlipName, "Saqueadores");
-                active.ExtraBlips.Add(vblip);
-            }
-            catch (Exception ex) { Logger.Debug("Raiders blip failed: {0}", ex.Message); }
-            Ped driver = null;
-            int boarded = 0;
-            int want = RaidersPolicy.SquadSize(_rng.NextDouble(), _raiders.SquadMin, _raiders.SquadMax);
-            foreach (var seat in ConvoyCrewSeats)
-            {
-                if (boarded >= want) break;
-                bool free = false;
-                try { free = veh.IsSeatFree(seat); } catch { continue; }
-                if (!free) continue;
-                var soldier = SpawnRaider(home, 0f, boarded);
-                if (soldier == null) continue;
-                active.Peds.Add(soldier);
                 try
                 {
-                    soldier.SetIntoVehicle(veh, seat);
-                    if (seat == VehicleSeat.Driver) driver = soldier;
+                    var vblip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, veh.Handle);
+                    vblip.Sprite = BlipSprite.Standard;
+                    vblip.Color = _manager.ParseBlipColor(Raiders.BlipColor, BlipColor.Red);
+                    vblip.Name = EventText.OrDefault(Raiders.BlipName, "Saqueadores");
+                    return vblip;
                 }
-                catch (Exception ex) { Logger.Debug("Raiders board failed: {0}", ex.Message); }
-                boarded++;
+                catch (Exception ex) { Logger.Debug("Raiders blip failed: {0}", ex.Message); return null; }
             }
-            if (driver == null)
-            {
-                try { driver = veh.Driver; } catch { driver = null; }
-            }
-            if (driver == null)
-            {
-                CleanupActive(active);
-                return;
-            }
-            try
-            {
-                driver.Task.DriveTo(veh, new Vector3(dest.X, dest.Y, dest.Z), _raiders.RaidSpeed, 5f, DrivingStyle.Rushed);
-            }
-            catch (Exception ex) { Logger.Debug("Raiders drive failed: {0}", ex.Message); }
-            _active.Add(active);
-            Logger.Info("Event: raiders raid from {0} to {1} ({2} boarded).", home, dest, boarded);
-            NotifyEvent(invading ? _raiders.NotifyBaseRaid : _raiders.NotifyRaid);
-        }
 
-        /// <summary>
-        /// Drives the raider squad to its target; on arrival everyone
-        /// dismounts and assaults the player (retasked every 5s). Ends
-        /// when the squad is wiped.
-        /// </summary>
-        private bool UpdateRaiders(ActiveEvent active, Ped player, long nowMs)
-        {
-            try
+            public bool IsSeatFree(Vehicle veh, VehicleSeat seat)
             {
-                bool anyAlive = false;
-                foreach (var ped in active.Peds)
+                try { return veh.IsSeatFree(seat); } catch { return false; }
+            }
+
+            public bool BoardPed(Ped ped, Vehicle veh, VehicleSeat seat)
+            {
+                try
                 {
-                    try { if (ped != null && ped.Exists() && !ped.IsDead) { anyAlive = true; break; } } catch { }
-                }
-                if (!anyAlive)
-                {
-                    CleanupActive(active);
+                    ped.SetIntoVehicle(veh, seat);
                     return true;
                 }
-                if (active.Phase == 0)
+                catch (Exception ex) { Logger.Debug("Raiders board failed: {0}", ex.Message); return false; }
+            }
+
+            public Ped GetDriver(Vehicle veh)
+            {
+                try { return veh.Driver; } catch { return null; }
+            }
+
+            public void DriveTo(Ped driver, Vehicle veh, WorldPosition dest, float speed)
+            {
+                try { driver.Task.DriveTo(veh, new Vector3(dest.X, dest.Y, dest.Z), speed, 5f, DrivingStyle.Rushed); }
+                catch (Exception ex) { Logger.Debug("Raiders drive failed: {0}", ex.Message); }
+            }
+
+            public bool IsAliveVehicle(Vehicle veh)
+            {
+                try { return veh != null && veh.Exists() && !veh.IsDead; } catch { return false; }
+            }
+
+            public bool ExistsVehicle(Vehicle veh)
+            {
+                try { return veh != null && veh.Exists(); } catch { return false; }
+            }
+
+            public WorldPosition VehiclePos(Vehicle veh) => ToWorld(veh.Position);
+
+            public void LeaveVehicle(Ped ped)
+            {
+                try
                 {
-                    bool arrived = false;
-                    foreach (var veh in active.Vehicles)
-                    {
-                        try
-                        {
-                            if (veh == null || !veh.Exists()) continue;
-                            var p = veh.Position;
-                            if (RaidersPolicy.HasArrived(p.X - active.Target.X, p.Y - active.Target.Y, _raiders.ArriveM)) { arrived = true; break; }
-                        }
-                        catch { }
-                    }
-                    if (!arrived) return false;
-                    active.Phase = 1;
-                    foreach (var ped in active.Peds)
-                    {
-                        try
-                        {
-                            if (ped == null || !ped.Exists() || ped.IsDead) continue;
-                            Vehicle v = null;
-                            try { v = ped.CurrentVehicle; } catch { }
-                            if (v != null && v.Exists()) Function.Call(Hash.TASK_LEAVE_VEHICLE, ped, v, 0);
-                        }
-                        catch { }
-                    }
-                    NotifyEvent(_raiders.NotifyArrived);
-                    CueAudio("ERROR", GameAudio.FrontendSet);
-                    Logger.Info("Event: raiders arrived, assaulting.");
+                    if (ped == null || !ped.Exists() || ped.IsDead) return;
+                    Vehicle v = null;
+                    try { v = ped.CurrentVehicle; } catch { }
+                    if (v != null && v.Exists()) Function.Call(Hash.TASK_LEAVE_VEHICLE, ped, v, 0);
                 }
-                if (nowMs - active.LastCombatMs < _raiders.RetaskMs) return false;
-                active.LastCombatMs = nowMs;
-                Ped target = null;
+                catch { }
+            }
+
+            public void DeleteVehicle(Vehicle veh)
+            {
+                try { if (veh != null && veh.Exists()) veh.Delete(); } catch { }
+            }
+
+            public bool IsInVehicle(Ped ped)
+            {
+                try { return ped != null && ped.IsInVehicle(); } catch { return false; }
+            }
+
+            public void CombatPed(Ped ped, Ped target)
+            {
+                try { Function.Call(Hash.TASK_COMBAT_PED, ped, target, 0, 16); } catch { }
+            }
+
+            public Ped GetPlayerPed()
+            {
                 try
                 {
                     var me = GamePlayer.TryGetPed();
-                    if (me != null && me.Exists() && !me.IsDead) target = me;
+                    if (me != null && me.Exists() && !me.IsDead) return me;
                 }
                 catch { }
-                if (target == null) return false;
-                foreach (var ped in active.Peds)
-                {
-                    try
-                    {
-                        if (ped == null || !ped.Exists() || ped.IsDead) continue;
-                        try { if (ped.IsInVehicle()) continue; } catch { }
-                        Function.Call(Hash.TASK_COMBAT_PED, ped, target, 0, 16);
-                    }
-                    catch { }
-                }
-                return false;
+                return null;
             }
-            catch (Exception ex) { Logger.Debug("Raiders update failed: {0}", ex.Message); return false; }
+
+            public long CrateRestockMs() => _manager._raiderRestockMs;
+
+            public void Notify(string text) => _manager.NotifyEvent(text);
+
+            public void Cue(string sound, string soundSet) => _manager.CueAudio(sound, soundSet);
         }
 
-        private bool HasActiveHunters()
-        {
-            foreach (var a in _active)
-            {
-                if (a.Type == WorldEventType.Hunters) return true;
-            }
-            return false;
-        }
 
         /// <summary>
         /// Motorized bandit squad hunting the player: common car + armed crew,
         /// drives to the player, dismounts on arrival and assaults on foot.
         /// Dissolves when wiped or outrun.
         /// </summary>
-        private void FireHunters(Ped player, WorldPosition playerPos, long nowMs)
+        private bool FireHunters(Ped player, WorldPosition playerPos, long nowMs)
         {
-            if (HasActiveHunters())
-            {
-                Logger.Debug("Hunters skipped: squad already active.");
-                return;
-            }
-            Survivors.SurvivorManager survivors = null;
-            try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
-            if (survivors == null) return;
-            var cfg = _context.Configuration;
-            float ringMin = Math.Max(40f, (float)cfg.GetDouble("Events", "HuntersRingMin", 150.0));
-            float ringMax = Math.Max(ringMin + 10f, (float)cfg.GetDouble("Events", "HuntersRingMax", 400.0));
-            int squadMin = Math.Max(1, cfg.GetInt("Events", "HuntersSquadMin", 3));
-            int squadMax = Math.Max(squadMin, cfg.GetInt("Events", "HuntersSquadMax", 4));
-            long lifeMs = Math.Max(60000, cfg.GetInt("Events", "HuntersLifeMs", 600000));
-            var ring = RingPoint(playerPos, ringMin, ringMax);
-            if (ring == null) return;
-            var ground = Extinction.WorldGeometry.TryGetOpenLanding(ring.Value.X, ring.Value.Y, playerPos.Z);
-            // Snap vehicle to nearest street so it can drive (fixes off-road spawns)
-            try
-            {
-                var street = GTA.World.GetNextPositionOnStreet(new Vector3(ground.X, ground.Y, ground.Z));
-                if (street != Vector3.Zero) ground = ToWorld(street);
-            }
-            catch { }
-            string[] carModels = _hunters.CarModels.Length > 0 ? _hunters.CarModels : new[] { "BLISTA" };
-            var model = carModels[_rng.Next(carModels.Length)];
-            var veh = SpawnVehicle(model, ground, _rng.Next(360));
-            if (veh == null) return;
-            try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true); } catch { }
-            var active = new ActiveEvent { Type = WorldEventType.Hunters, ExpireMs = nowMs + lifeMs, Target = playerPos, Phase = 0, LastRetaskMs = nowMs };
-            active.Vehicles.Add(veh);
-            try
-            {
-                var vblip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, veh.Handle);
-                vblip.Sprite = BlipSprite.Standard;
-                vblip.Color = ParseBlipColor(_hunters.BlipColor, BlipColor.Red);
-                vblip.Name = EventText.OrDefault(_hunters.BlipName, "Caçadores");
-                active.ExtraBlips.Add(vblip);
-            }
-            catch (Exception ex) { Logger.Debug("Hunters blip failed: {0}", ex.Message); }
-            int want = HuntersPolicy.SquadSize(_rng.NextDouble(), squadMin, squadMax);
-            int boarded = 0;
-            foreach (var seat in ConvoyCrewSeats)
-            {
-                if (boarded >= want) break;
-                bool free = false;
-                try { free = veh.IsSeatFree(seat); } catch { continue; }
-                if (!free) continue;
-                var p = RingPoint(ground, 2f, 5f) ?? ground;
-                Ped hunter = null;
-                try { hunter = survivors.SpawnAt(p, Survivors.SurvivorType.Bandit, false); } catch { continue; }
-                if (hunter == null) continue;
-                active.Peds.Add(hunter);
-                try
-                {
-                    hunter.SetIntoVehicle(veh, seat);
-                    boarded++;
-                }
-                catch (Exception ex) { Logger.Debug("Hunters board failed: {0}", ex.Message); }
-            }
-            Ped driver = null;
-            try { driver = veh.Driver; } catch { driver = null; }
-            if (driver == null)
-            {
-                CleanupActive(active);
-                return;
-            }
-            try
-            {
-                driver.Task.DriveTo(veh, new Vector3(playerPos.X, playerPos.Y, playerPos.Z), _hunters.Speed, 5f, DrivingStyle.Rushed);
-            }
-            catch (Exception ex) { Logger.Debug("Hunters drive failed: {0}", ex.Message); }
-            _active.Add(active);
-            Logger.Info("Event: hunters squad ({0} boarded) converging on player.", boarded);
-            NotifyEvent(_hunters.NotifyAlert);
+            if (_huntersEvent == null) return false;
+            return _huntersEvent.Fire(player, playerPos, nowMs);
         }
 
-        /// <summary>
-        /// Drives the hunter squad at the player (retasked on cadence);
-        /// dismounts on arrival and lets bandit AI assault. Ends when the
-        /// squad is wiped or the player outruns it.
-        /// </summary>
-        private bool UpdateHunters(ActiveEvent active, Ped player, WorldPosition playerPos, long nowMs)
+        /// <summary>Shared ped release: delete + unregister from survivors.</summary>
+        private static void DeleteAndUnregister(EventManager manager, Ped ped)
         {
             try
             {
-                var cfg = _context.Configuration;
-                float dissolveDist = Math.Max(100f, (float)cfg.GetDouble("Events", "HuntersDissolveDistance", 500.0));
-                float arriveRadius = Math.Max(5f, (float)cfg.GetDouble("Events", "HuntersArriveRadius", 25.0));
-                long retaskMs = Math.Max(1000, cfg.GetInt("Events", "HuntersRetaskMs", 5000));
-                int alive = 0;
-                foreach (var ped in active.Peds)
+                if (ped == null) return;
+                int handle = ped.Handle;
+                if (ped.Exists()) ped.Delete();
+                Survivors.SurvivorManager survivors = null;
+                try { survivors = manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                survivors?.UnregisterPed(handle);
+            }
+            catch { }
+        }
+
+        private sealed class HuntersWorldAdapter : Events.IHuntersWorld
+        {
+            private readonly EventManager _manager;
+
+            public HuntersWorldAdapter(EventManager manager) { _manager = manager; }
+
+            public bool HasSurvivors
+            {
+                get
                 {
-                    try { if (ped != null && ped.Exists() && !ped.IsDead) alive++; } catch { }
+                    Survivors.SurvivorManager survivors = null;
+                    try { survivors = _manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                    return survivors != null;
                 }
-                Vehicle veh = null;
-                foreach (var v in active.Vehicles)
+            }
+
+            public Events.HuntersFireTuning GetFireTuning()
+            {
+                var cfg = _manager._context.Configuration;
+                float ringMin = Math.Max(40f, (float)cfg.GetDouble("Events", "HuntersRingMin", 150.0));
+                int squadMin = Math.Max(1, cfg.GetInt("Events", "HuntersSquadMin", 3));
+                return new Events.HuntersFireTuning
                 {
-                    try { if (v != null && v.Exists() && !v.IsDead) { veh = v; break; } } catch { }
+                    RingMin = ringMin,
+                    RingMax = Math.Max(ringMin + 10f, (float)cfg.GetDouble("Events", "HuntersRingMax", 400.0)),
+                    SquadMin = squadMin,
+                    SquadMax = Math.Max(squadMin, cfg.GetInt("Events", "HuntersSquadMax", 4)),
+                    LifeMs = Math.Max(60000, cfg.GetInt("Events", "HuntersLifeMs", 600000))
+                };
+            }
+
+            public Events.HuntersUpdateTuning GetUpdateTuning()
+            {
+                var cfg = _manager._context.Configuration;
+                return new Events.HuntersUpdateTuning
+                {
+                    DissolveDistance = Math.Max(100f, (float)cfg.GetDouble("Events", "HuntersDissolveDistance", 500.0)),
+                    ArriveRadius = Math.Max(5f, (float)cfg.GetDouble("Events", "HuntersArriveRadius", 25.0)),
+                    RetaskMs = Math.Max(1000, cfg.GetInt("Events", "HuntersRetaskMs", 5000))
+                };
+            }
+
+            public WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
+            {
+                return _manager.RingPoint(center, minD, maxD);
+            }
+
+            public WorldPosition SnapForVehicle(WorldPosition ring, float refZ)
+            {
+                var ground = Extinction.WorldGeometry.TryGetOpenLanding(ring.X, ring.Y, refZ);
+                // Snap vehicle to nearest street so it can drive (fixes off-road spawns)
+                try
+                {
+                    var street = GTA.World.GetNextPositionOnStreet(new Vector3(ground.X, ground.Y, ground.Z));
+                    if (street != Vector3.Zero) ground = ToWorld(street);
                 }
-                var anchor = veh != null ? ToWorld(veh.Position) : playerPos;
-                if (HuntersPolicy.ShouldDissolve((float)anchor.DistanceTo(playerPos), dissolveDist, alive))
+                catch { }
+                return ground;
+            }
+
+            public string PickCarModel(string[] models) => models[_manager._rng.Next(models.Length)];
+
+            public int PickHeading() => _manager._rng.Next(360);
+
+            public Vehicle SpawnVehicle(string model, WorldPosition pos, int heading)
+            {
+                return _manager.SpawnVehicle(model, pos, heading);
+            }
+
+            public void MakeMission(Entity entity)
+            {
+                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, entity, true, true); } catch { }
+            }
+
+            public Blip CreateVehicleBlip(Vehicle veh)
+            {
+                try
                 {
-                    Logger.Info("Event: hunters dissolved (alive={0}).", alive);
-                    CleanupActive(active);
+                    var vblip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, veh.Handle);
+                    vblip.Sprite = BlipSprite.Standard;
+                    vblip.Color = _manager.ParseBlipColor(_manager._hunters.BlipColor, BlipColor.Red);
+                    vblip.Name = EventText.OrDefault(_manager._hunters.BlipName, "Caçadores");
+                    return vblip;
+                }
+                catch (Exception ex) { _manager.Logger.Debug("Hunters blip failed: {0}", ex.Message); return null; }
+            }
+
+            public void DeleteBlip(Blip blip)
+            {
+                try { if (blip != null) blip.Delete(); } catch { }
+            }
+
+            public bool IsSeatFree(Vehicle veh, VehicleSeat seat)
+            {
+                try { return veh.IsSeatFree(seat); } catch { return false; }
+            }
+
+            public Ped SpawnHunter(WorldPosition pos)
+            {
+                Survivors.SurvivorManager survivors = null;
+                try { survivors = _manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                if (survivors == null) return null;
+                try { return survivors.SpawnAt(pos, Survivors.SurvivorType.Bandit, false); } catch { return null; }
+            }
+
+            public bool BoardPed(Ped ped, Vehicle veh, VehicleSeat seat)
+            {
+                try
+                {
+                    ped.SetIntoVehicle(veh, seat);
                     return true;
                 }
-                if (active.Phase == 0)
-                {
-                    bool arrived = veh == null
-                        || HuntersPolicy.HasArrived((float)(veh.Position.X - playerPos.X), (float)(veh.Position.Y - playerPos.Y), arriveRadius);
-                    if (arrived)
-                    {
-                        active.Phase = 1;
-                        foreach (var ped in active.Peds)
-                        {
-                            try
-                            {
-                                if (ped == null || !ped.Exists() || ped.IsDead) continue;
-                                Vehicle v = null;
-                                try { v = ped.CurrentVehicle; } catch { }
-                                if (v != null && v.Exists()) Function.Call(Hash.TASK_LEAVE_VEHICLE, ped, v, 0);
-                            }
-                            catch { }
-                        }
-                        NotifyEvent(_hunters.NotifyArrived);
-                        CueAudio("ERROR", GameAudio.FrontendSet);
-                        Logger.Info("Event: hunters arrived, assaulting on foot.");
-                    }
-                    else if (veh != null && HuntersPolicy.RetaskDue(nowMs, active.LastRetaskMs, retaskMs))
-                    {
-                        active.LastRetaskMs = nowMs;
-                        Ped driver = null;
-                        try { driver = veh.Driver; } catch { }
-                        if (driver == null || !driver.Exists() || driver.IsDead)
-                        {
-                            active.Phase = 1;
-                        }
-                        else
-                        {
-                            try { driver.Task.DriveTo(veh, new Vector3(playerPos.X, playerPos.Y, playerPos.Z), _hunters.Speed, 5f, DrivingStyle.Rushed); }
-                            catch (Exception ex) { Logger.Debug("Hunters retask failed: {0}", ex.Message); }
-                        }
-                    }
-                }
-                return false;
+                catch (Exception ex) { _manager.Logger.Debug("Hunters board failed: {0}", ex.Message); return false; }
             }
-            catch (Exception ex) { Logger.Debug("Hunters update failed: {0}", ex.Message); return false; }
+
+            public Ped GetDriver(Vehicle veh)
+            {
+                try { return veh.Driver; } catch { return null; }
+            }
+
+            public void DriveTo(Ped driver, Vehicle veh, WorldPosition dest, float speed)
+            {
+                try { driver.Task.DriveTo(veh, new Vector3(dest.X, dest.Y, dest.Z), speed, 5f, DrivingStyle.Rushed); }
+                catch (Exception ex) { _manager.Logger.Debug("Hunters drive failed: {0}", ex.Message); }
+            }
+
+            public bool IsAlivePed(Ped ped)
+            {
+                try { return ped != null && ped.Exists() && !ped.IsDead; } catch { return false; }
+            }
+
+            public bool IsAliveVehicle(Vehicle veh)
+            {
+                try { return veh != null && veh.Exists() && !veh.IsDead; } catch { return false; }
+            }
+
+            public WorldPosition VehiclePos(Vehicle veh) => ToWorld(veh.Position);
+
+            public void LeaveVehicle(Ped ped)
+            {
+                try
+                {
+                    if (ped == null || !ped.Exists() || ped.IsDead) return;
+                    Vehicle v = null;
+                    try { v = ped.CurrentVehicle; } catch { }
+                    if (v != null && v.Exists()) Function.Call(Hash.TASK_LEAVE_VEHICLE, ped, v, 0);
+                }
+                catch { }
+            }
+
+            public void DeleteVehicle(Vehicle veh)
+            {
+                try { if (veh != null && veh.Exists()) veh.Delete(); } catch { }
+            }
+
+            public void ReleasePed(Ped ped) => DeleteAndUnregister(_manager, ped);
+
+            public void Notify(string text) => _manager.NotifyEvent(text);
+
+            public void Cue(string sound, string soundSet) => _manager.CueAudio(sound, soundSet);
         }
 
         #endregion
 
-        private void FireHelicopter(Ped player, WorldPosition playerPos, long nowMs)
+        private bool FireHelicopter(Ped player, WorldPosition playerPos, long nowMs)
         {
-            var pos = RingPoint(playerPos, _heliConfig.RingMin, _heliConfig.RingMax);
-            if (pos == null) return;
-            var skyPos = new WorldPosition(pos.Value.X, pos.Value.Y, playerPos.Z + _heliConfig.Altitude);
-            var heli = SpawnVehicle(_heliConfig.Model, skyPos, 0f);
-            if (heli == null) return;
-            var pilot = SpawnPed(_heliConfig.PilotModel, skyPos, 0f);
-            if (pilot == null) { try { heli.Delete(); } catch { } return; }
-            try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, heli, true, true); } catch { }
-            try { pilot.SetIntoVehicle(heli, VehicleSeat.Driver); } catch { }
-            var dir = new Vector3(playerPos.X - pos.Value.X, playerPos.Y - pos.Value.Y, 0f);
-            float len = dir.Length();
-            if (len > 0.01f) dir /= len;
-            try { heli.Velocity = dir * _heliConfig.Speed; } catch { }
-            _active.Add(new ActiveEvent
-            {
-                Type = WorldEventType.Helicopter,
-                ExpireMs = nowMs + _heliConfig.LifeMs,
-                Vehicles = new List<Vehicle> { heli },
-                Peds = new List<Ped> { pilot },
-                Target = playerPos,
-                Phase = 0,
-                LastNoiseMs = 0
-            });
-            Logger.Info("Event: recon helicopter overhead.");
-            NotifyEvent(_heliConfig.NotifyRecon);
+            if (_heliEvent == null) return false;
+            return _heliEvent.Fire(player, playerPos, nowMs);
         }
 
-        private bool UpdateHelicopter(ActiveEvent active, Ped player, WorldPosition playerPos, long nowMs)
+        private sealed class HelicopterWorldAdapter : Events.IHelicopterWorld
         {
-            var heli = active.Vehicles.Count > 0 ? active.Vehicles[0] : null;
-            if (active.Phase == 0)
-            {
-                if (heli == null || !heli.Exists())
-                {
-                    CleanupActive(active);
-                    return true;
-                }
-                if (nowMs - active.LastNoiseMs > _heliConfig.NoiseIntervalMs)
-                {
-                    active.LastNoiseMs = nowMs;
-                    Noise()?.Emit(NoiseType.Vehicle, ToWorld(heli.Position), _heliConfig.NoiseRadius);
-                }
-                if (IsHeliCrashed(heli))
-                {
-                    RegisterCrashSite(active, player, heli, nowMs);
-                    return false;
-                }
-                if (heli.Position.DistanceTo(player.Position) > _heliConfig.DespawnDistance)
-                {
-                    CleanupActive(active);
-                    return true;
-                }
-                return false;
-            }
-            if (HelicopterPolicy.WreckExpired(nowMs, active.FallStartMs, _heliConfig.WreckLifeMs))
-            {
-                CleanupActive(active);
-                return true;
-            }
-            return false;
-        }
+            private readonly EventManager _manager;
 
-        private bool IsHeliCrashed(Vehicle heli)
-        {
-            try
-            {
-                bool dead = heli.IsDead;
-                bool driveable = true;
-                float health = 1000f;
-                try { driveable = heli.IsDriveable; } catch { }
-                try { health = heli.Health; } catch { }
-                return HelicopterPolicy.IsCrashed(true, dead, driveable, health);
-            }
-            catch { return false; }
-        }
+            public HelicopterWorldAdapter(EventManager manager) { _manager = manager; }
 
-        private void RegisterCrashSite(ActiveEvent active, Ped player, Vehicle heli, long nowMs)
-        {
-            active.Phase = 1;
-            WorldPosition ground = active.Target;
-            try
+            public WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
             {
-                var p = heli.Position;
-                ground = Extinction.WorldGeometry.GroundClamp(p.X, p.Y, p.Z);
+                return _manager.RingPoint(center, minD, maxD);
             }
-            catch { }
-            active.Target = ground;
-            active.FallStartMs = nowMs;
-            active.ExpireMs = nowMs + _heliConfig.WreckLifeMs;
-            var crate = SpawnCrate(ground, "ch_prop_ch_crate_01a");
-            if (crate != null) active.Crate = crate;
-            string spotName = "HeliWreck-" + (nowMs % 100000) + "-" + (_spotSeq++ % 1000);
-            active.SpotName = spotName;
-            try { Loot()?.AddDynamicSpot(spotName, ground, _heliConfig.WreckSpotRadius, _heliConfig.WreckLootTable, _heliConfig.WreckLifeMs); }
-            catch (Exception ex) { Logger.Debug("Heli wreck spot failed: {0}", ex.Message); }
-            active.Blip = AttachCrashBlip(ground);
-            if (_heliConfig.CrashNoiseRadius > 0) Noise()?.Emit(NoiseType.Gunshot, ground, _heliConfig.CrashNoiseRadius);
-            Logger.Info("Event: helicopter crashed at {0} ({1} loot).", ground, _heliConfig.WreckLootTable);
-            NotifyEvent(_heliConfig.NotifyCrash);
-            CueAudio("ERROR", GameAudio.FrontendSet);
-        }
 
-        private Blip AttachCrashBlip(WorldPosition target)
-        {
-            try
+            public Vehicle SpawnVehicle(string model, WorldPosition pos)
             {
-                var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, target.X, target.Y, target.Z);
-                blip.Sprite = ParseBlipSprite(_heliConfig.CrashBlipSprite, BlipSprite.Dead);
-                blip.Color = ParseBlipColor(_heliConfig.CrashBlipColor, BlipColor.GreyDark);
-                blip.ShowRoute = true;
-                try { blip.IsFlashing = true; } catch { }
-                blip.Name = EventText.OrDefault(_heliConfig.CrashBlipName, "Queda de helicoptero");
-                return blip;
+                return _manager.SpawnVehicle(model, pos, 0f);
             }
-            catch (Exception ex) { Logger.Debug("Heli crash blip failed: {0}", ex.Message); return null; }
-        }
 
-        private void FireLooters(Ped player, WorldPosition playerPos, long nowMs)
-        {
-            var loot = Loot();
-            WorldPosition anchor = playerPos;
-            var spot = loot?.NearestSpotPosition(playerPos, _looters.SpotSearchRadius);
-            if (spot != null) anchor = spot.Value;
-            if (_looters.Count <= 0) return;
-            var active = new ActiveEvent { Type = WorldEventType.Looters, ExpireMs = nowMs + _looters.LifeMs, Target = anchor };
-            for (int i = 0; i < _looters.Count; i++)
+            public Ped SpawnPilot(WorldPosition pos)
             {
-                string modelName = LootersPolicy.ModelForSlot(_looters.Models, i, "A_M_M_HILLBILLY_01");
-                var p = RingPoint(anchor, _looters.RingMin, _looters.RingMax) ?? anchor;
-                var ped = SpawnPed(modelName, p, 0f);
-                if (ped == null) continue;
-                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true); } catch { }
-                active.Peds.Add(ped);
+                return _manager.SpawnPed(_manager._heliConfig.PilotModel, pos, 0f);
             }
-            if (active.Peds.Count == 0) return;
-            _active.Add(active);
-            Logger.Info("Event: looters near {0}.", anchor);
-            NotifyEvent(_looters.NotifyAlert);
-        }
 
-        private void FireRescue(WorldPosition playerPos, long nowMs)
-        {
-            Survivors.SurvivorManager survivors = null;
-            try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
-            var zombies = Zombies();
-            if (survivors == null || zombies == null) return;
-            var pos = RingPoint(playerPos, _rescue.RingMin, _rescue.RingMax);
-            if (pos == null) return;
-            var target = survivors.SpawnRescueTarget(pos.Value, nowMs);
-            if (target == null) return;
-            int headroom = zombies.MaxGlobal - zombies.ZombieCount - zombies.QueuedSpawnCount;
-            if (headroom <= 0) return;
-            int attackers = 0;
-            for (int i = 0; i < RescuePolicy.AttackerLimit(headroom, _rescue.AttackersMax); i++)
+            public void DeleteVehicle(Vehicle heli)
             {
-                var p = RingPoint(pos.Value, _rescue.AttackerRingMin, _rescue.AttackerRingMax) ?? pos.Value;
-                if (zombies.QueueSpawn(zombies.PickThreatType(), p, isHordeMember: false)) attackers++;
+                try { if (heli != null && heli.Exists()) heli.Delete(); } catch { }
             }
-            if (_rescue.ScreamRadius > 0) Noise()?.Emit(NoiseType.Scream, pos.Value, _rescue.ScreamRadius);
-            var active = new ActiveEvent
-            {
-                Type = WorldEventType.Rescue,
-                ExpireMs = nowMs + _rescue.LifeMs,
-                TargetPed = target,
-                Target = pos.Value,
-                Phase = attackers
-            };
-            try
-            {
-                var rblip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, pos.Value.X, pos.Value.Y, pos.Value.Z);
-                rblip.Sprite = ParseBlipSprite(_rescue.BlipSprite, BlipSprite.Standard);
-                rblip.Color = ParseBlipColor(_rescue.BlipColor, BlipColor.Green);
-                rblip.ShowRoute = true;
-                try { rblip.IsShortRange = false; } catch { }
-                rblip.Name = EventText.OrDefault(_rescue.BlipName, "Resgate");
-                active.Blip = rblip;
-            }
-            catch (Exception ex) { Logger.Debug("Rescue blip failed: {0}", ex.Message); }
-            _active.Add(active);
-            Logger.Info("Event: survivor rescue at {0}.", pos.Value);
-            NotifyEvent(_rescue.NotifyAlert);
-            CueAudio("RANK_UP", GameAudio.AwardsSet);
-        }
 
-        private void UpdateRescue(ActiveEvent active, Ped player, WorldPosition playerPos, long nowMs)
-        {
-            var target = active.TargetPed;
-            if (target == null || !target.Exists() || target.IsDead)
+            public void MakeMission(Entity entity)
             {
-                NotifyEvent(_rescue.NotifyLost);
-                Logger.Info("Event: rescue target lost.");
-                active.ExpireMs = nowMs;
-                return;
+                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, entity, true, true); } catch { }
             }
-            var zombies = Zombies();
-            bool threatNear = false;
-            if (zombies != null && _rescue.ThreatScanM > 0)
+
+            public void SeatPilot(Ped pilot, Vehicle heli)
+            {
+                try { pilot.SetIntoVehicle(heli, VehicleSeat.Driver); } catch { }
+            }
+
+            public void FlyToward(Vehicle heli, WorldPosition from, WorldPosition dest, float speed)
             {
                 try
                 {
-                    foreach (var ped in GTA.World.GetNearbyPeds(target.Position, _rescue.ThreatScanM))
+                    var dir = new Vector3(dest.X - from.X, dest.Y - from.Y, 0f);
+                    float len = dir.Length();
+                    if (len > 0.01f) dir /= len;
+                    heli.Velocity = dir * speed;
+                }
+                catch { }
+            }
+
+            public bool ExistsVehicle(Vehicle heli)
+            {
+                try { return heli != null && heli.Exists(); } catch { return false; }
+            }
+
+            public WorldPosition VehiclePos(Vehicle heli) => ToWorld(heli.Position);
+
+            public void EmitNoise(NoiseType type, WorldPosition pos, float radius)
+            {
+                try { _manager.Noise()?.Emit(type, pos, radius); } catch { }
+            }
+
+            public Events.HeliCrashState GetCrashState(Vehicle heli)
+            {
+                try
+                {
+                    bool dead = heli.IsDead;
+                    bool driveable = true;
+                    float health = 1000f;
+                    try { driveable = heli.IsDriveable; } catch { }
+                    try { health = heli.Health; } catch { }
+                    return new Events.HeliCrashState { Exists = true, Dead = dead, Driveable = driveable, Health = health };
+                }
+                catch { return new Events.HeliCrashState { Exists = false, Dead = false, Driveable = true, Health = 1000f }; }
+            }
+
+            public WorldPosition CrashGround(Vehicle heli, WorldPosition fallback)
+            {
+                try
+                {
+                    var p = heli.Position;
+                    return Extinction.WorldGeometry.GroundClamp(p.X, p.Y, p.Z);
+                }
+                catch { return fallback; }
+            }
+
+            public Prop SpawnCrate(WorldPosition ground)
+            {
+                return _manager.SpawnCrate(ground, "ch_prop_ch_crate_01a", "prop_mil_crate_01", "ex_prop_crate_closed_bc", "prop_box_wood05a");
+            }
+
+            public void DeleteCrate(Prop crate)
+            {
+                try { if (crate != null && crate.Exists()) crate.Delete(); } catch { }
+            }
+
+            public string RegisterWreckSpot(WorldPosition ground, long nowMs)
+            {
+                var cfg = _manager._heliConfig;
+                string spotName = _manager.NextSpotName("HeliWreck", nowMs);
+                try
+                {
+                    var loot = _manager.Loot();
+                    loot?.AddDynamicSpot(spotName, ground, cfg.WreckSpotRadius, cfg.WreckLootTable, cfg.WreckLifeMs, cfg.WreckRolls, oneShot: true, bonusWeapons: cfg.WreckBonusWeapons, moddedChance: cfg.ModdedChance);
+                }
+                catch (Exception ex) { _manager.Logger.Debug("Heli wreck spot failed: {0}", ex.Message); }
+                return spotName;
+            }
+
+            public void RemoveSpot(string spotName)
+            {
+                try { _manager.Loot()?.RemoveSpot(spotName); } catch { }
+            }
+
+            public System.Collections.Generic.List<Ped> SpawnGuards(WorldPosition target)
+            {
+                var cfg = _manager._heliConfig;
+                int count = HelicopterPolicy.ClampGuards(cfg.GuardCount);
+                if (count <= 0) return new System.Collections.Generic.List<Ped>();
+                Survivors.SurvivorManager survivors = null;
+                try { survivors = _manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                if (survivors == null) return null;
+                var guards = new System.Collections.Generic.List<Ped>();
+                for (int i = 0; i < count; i++)
+                {
+                    try
+                    {
+                        var p = _manager.RingPoint(target, 3f, 10f) ?? target;
+                        var ped = survivors.SpawnAt(p, Survivors.SurvivorType.Military, true, hostile: true, leashRadius: cfg.GuardLeashM);
+                        if (ped != null) guards.Add(ped);
+                    }
+                    catch (Exception ex) { _manager.Logger.Debug("Heli guard failed: {0}", ex.Message); }
+                }
+                return guards;
+            }
+
+            public Blip AttachCrashBlip(WorldPosition target)
+            {
+                try
+                {
+                    var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, target.X, target.Y, target.Z);
+                    blip.Sprite = _manager.ParseBlipSprite(_manager._heliConfig.CrashBlipSprite, BlipSprite.Dead);
+                    blip.Color = _manager.ParseBlipColor(_manager._heliConfig.CrashBlipColor, BlipColor.Red);
+                    blip.ShowRoute = true;
+                    try { blip.IsFlashing = true; } catch { }
+                    blip.Name = EventText.OrDefault(_manager._heliConfig.CrashBlipName, "Queda de helicoptero");
+                    return blip;
+                }
+                catch (Exception ex) { _manager.Logger.Debug("Heli crash blip failed: {0}", ex.Message); return null; }
+            }
+
+            public void DeleteBlip(Blip blip)
+            {
+                try { if (blip != null) blip.Delete(); } catch { }
+            }
+
+            public void ReleasePed(Ped ped) => DeleteAndUnregister(_manager, ped);
+
+            public void Notify(string text) => _manager.NotifyEvent(text);
+
+            public void Cue(string sound, string soundSet) => _manager.CueAudio(sound, soundSet);
+        }
+
+
+        private bool FireLooters(Ped player, WorldPosition playerPos, long nowMs)
+        {
+            if (_lootersEvent == null) return false;
+            return _lootersEvent.Fire(player, playerPos, nowMs);
+        }
+
+        private sealed class LootersWorldAdapter : Events.ILootersWorld
+        {
+            private readonly EventManager _manager;
+
+            public LootersWorldAdapter(EventManager manager) { _manager = manager; }
+
+            public WorldPosition? NearestSpot(WorldPosition playerPos, float radius)
+            {
+                var loot = _manager.Loot();
+                if (loot == null) return null;
+                return loot.NearestSpotPosition(playerPos, radius);
+            }
+
+            public WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
+            {
+                return _manager.RingPoint(center, minD, maxD);
+            }
+
+            public Ped SpawnPed(string model, WorldPosition pos)
+            {
+                return _manager.SpawnPed(model, pos, 0f);
+            }
+
+            public void MakeMission(Ped ped)
+            {
+                try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true); } catch { }
+            }
+
+            public bool IsAlive(Ped ped)
+            {
+                try { return ped != null && ped.Exists() && !ped.IsDead; } catch { return false; }
+            }
+
+            public WorldPosition PedPos(Ped ped) => ToWorld(ped.Position);
+
+            public void OrderCombat(Ped ped, Ped player)
+            {
+                try { Function.Call(Hash.TASK_COMBAT_PED, ped, player, 0, 16); } catch { }
+            }
+
+            public void OrderGo(Ped ped, WorldPosition target, float speed)
+            {
+                try { Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, ped, target.X, target.Y, target.Z, speed, 10000, 0f, 0.5f); } catch { }
+            }
+
+            public void Wander(Ped ped)
+            {
+                try { ped.Task.WanderAround(); } catch { }
+            }
+
+            public void Release(Ped ped) => DeleteAndUnregister(_manager, ped);
+
+            public bool StripSpot(WorldPosition target, long nowMs, float radius)
+            {
+                var loot = _manager.Loot();
+                if (loot == null) return false;
+                return loot.ForceCooldownNearest(target, nowMs, radius);
+            }
+
+            public void Notify(string text) => _manager.NotifyEvent(text);
+        }
+
+        private bool FireRescue(WorldPosition playerPos, long nowMs)
+        {
+            if (_rescueEvent == null) return false;
+            return _rescueEvent.Fire(null, playerPos, nowMs);
+        }
+
+        private sealed class RescueWorldAdapter : Events.IRescueWorld
+        {
+            private readonly EventManager _manager;
+
+            public RescueWorldAdapter(EventManager manager) { _manager = manager; }
+
+            public bool HasServices
+            {
+                get
+                {
+                    Survivors.SurvivorManager survivors = null;
+                    try { survivors = _manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                    return survivors != null && _manager.Zombies() != null;
+                }
+            }
+
+            public WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
+            {
+                return _manager.RingPoint(center, minD, maxD);
+            }
+
+            public int Headroom
+            {
+                get
+                {
+                    var zombies = _manager.Zombies();
+                    if (zombies == null) return 0;
+                    return zombies.MaxGlobal - zombies.ZombieCount - zombies.QueuedSpawnCount;
+                }
+            }
+
+            public Ped SpawnTarget(WorldPosition pos, long nowMs)
+            {
+                Survivors.SurvivorManager survivors = null;
+                try { survivors = _manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                if (survivors == null) return null;
+                try { return survivors.SpawnRescueTarget(pos, nowMs); } catch { return null; }
+            }
+
+            public ZombieType PickThreatType() => _manager.Zombies().PickThreatType();
+
+            public bool QueueSpawn(ZombieType type, WorldPosition position)
+            {
+                return _manager.Zombies().QueueSpawn(type, position, isHordeMember: false);
+            }
+
+            public void Scream(WorldPosition position, float radius)
+            {
+                _manager.Noise()?.Emit(NoiseType.Scream, position, radius);
+            }
+
+            public Blip CreateBlip(WorldPosition pos)
+            {
+                try
+                {
+                    var rblip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, pos.X, pos.Y, pos.Z);
+                    rblip.Sprite = _manager.ParseBlipSprite(_manager._rescue.BlipSprite, BlipSprite.Standard);
+                    rblip.Color = _manager.ParseBlipColor(_manager._rescue.BlipColor, BlipColor.Green);
+                    rblip.ShowRoute = true;
+                    try { rblip.IsShortRange = false; } catch { }
+                    rblip.Name = EventText.OrDefault(_manager._rescue.BlipName, "Resgate");
+                    return rblip;
+                }
+                catch (Exception ex) { _manager.Logger.Debug("Rescue blip failed: {0}", ex.Message); return null; }
+            }
+
+            public void DeleteBlip(Blip blip)
+            {
+                try { if (blip != null) blip.Delete(); } catch { }
+            }
+
+            public bool TargetAlive(Ped target)
+            {
+                try { return target != null && target.Exists() && !target.IsDead; } catch { return false; }
+            }
+
+            public WorldPosition TargetPos(Ped target) => ToWorld(target.Position);
+
+            public bool HasConvertedThreat(WorldPosition around, float radius)
+            {
+                var zombies = _manager.Zombies();
+                if (zombies == null) return false;
+                try
+                {
+                    foreach (var ped in GTA.World.GetNearbyPeds(ToVector(around), radius))
                     {
                         try
                         {
                             if (ped != null && ped.Exists() && !ped.IsDead && zombies.IsPedConverted(ped))
                             {
-                                threatNear = true;
-                                break;
+                                return true;
                             }
                         }
                         catch { }
                     }
                 }
                 catch { }
+                return false;
             }
-            if (!threatNear)
+
+            public void Reward(int gold, int bandages)
             {
-                if (!RescuePolicy.PlayerInRescueRange((float)playerPos.DistanceTo(active.Target), _rescue.RescueRadiusM)) return;
                 try
                 {
-                    var survival = _context.Services.Resolve<Survival.SurvivalManager>();
+                    var survival = _manager._context.Services.Resolve<Survival.SurvivalManager>();
                     if (survival != null)
                     {
-                        if (_rescue.RewardGold > 0) survival.TryAddCapped("Gold", _rescue.RewardGold);
-                        if (_rescue.RewardBandage > 0) survival.TryAddCapped("Bandage", _rescue.RewardBandage);
+                        if (gold > 0) survival.TryAddCapped("Gold", gold);
+                        if (bandages > 0) survival.TryAddCapped("Bandage", bandages);
                     }
                 }
                 catch { }
-                NotifyEvent(EventText.SafeFormat(_rescue.NotifySaved, "Resgatado! +{0} ouro", _rescue.RewardGold));
-                CueAudio("SELECT", GameAudio.FrontendSet);
-                Logger.Info("Event: rescue completed (+{0} gold, +{1} bandage).", _rescue.RewardGold, _rescue.RewardBandage);
+            }
+
+            public void AddRescueXp()
+            {
                 try
                 {
-                    var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                    var progression = _manager._context.Services.Resolve<Progression.ProgressionManager>();
                     progression?.AddRescueXp();
                 }
                 catch { }
-                active.ExpireMs = nowMs;
+            }
+
+            public void ReleaseTarget(Ped target)
+            {
+                Survivors.SurvivorManager survivors = null;
+                try { survivors = _manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
+                try
+                {
+                    if (target == null) return;
+                    int handle = target.Handle;
+                    bool follower = false;
+                    try { follower = survivors != null && survivors.IsFollower(handle); } catch { }
+                    if (!follower && target.Exists()) target.Delete();
+                    if (!follower) survivors?.UnregisterPed(handle);
+                }
+                catch { }
+            }
+
+            public void Notify(string text) => _manager.NotifyEvent(text);
+
+            public void Cue(string sound, string soundSet) => _manager.CueAudio(sound, soundSet);
+
+            private static Vector3 ToVector(WorldPosition pos)
+            {
+                return new Vector3(pos.X, pos.Y, pos.Z);
             }
         }
 
         private void UpdateActives(Ped player, WorldPosition playerPos, long nowMs)
         {
-            for (int i = _active.Count - 1; i >= 0; i--)
-            {
-                var active = _active[i];
-                if (EventPolicy.IsExpired(nowMs, active.ExpireMs))
-                {
-                    // Landed (unlooted) drops evacuate in stages instead of
-                    // vanishing; evacuating escorts own their lifetime until
-                    // ShouldFinishEvac; everything else cleans up immediately.
-                    if (active.Type == WorldEventType.SupplyDrop && active.Phase == 2
-                        && StartEvacuation(active, playerPos, nowMs))
-                    {
-                        continue;
-                    }
-                    if (active.Type == WorldEventType.SupplyDrop && active.Phase == 4)
-                    {
-                        continue;
-                    }
-                    if (active.Type == WorldEventType.SupplyDrop)
-                        Logger.Info("Event: supply drop ended (phase {0}).", active.Phase);
-                    CleanupActive(active);
-                    _active.RemoveAt(i);
-                    continue;
-                }
-                try
-                {
-                    if (active.Type == WorldEventType.Helicopter)
-                    {
-                        if (UpdateHelicopter(active, player, playerPos, nowMs)) _active.RemoveAt(i);
-                    }
-                    else if (active.Type == WorldEventType.Looters)
-                    {
-                        UpdateLooters(active, player, nowMs);
-                    }
-                    else if (active.Type == WorldEventType.Rescue)
-                    {
-                        UpdateRescue(active, player, playerPos, nowMs);
-                    }
-                    else if (active.Type == WorldEventType.SupplyDrop)
-                    {
-                        if (UpdateSupplyDrop(active, player, nowMs)) _active.RemoveAt(i);
-                    }
-                    else if (active.Type == WorldEventType.Raiders)
-                    {
-                        if (UpdateRaiders(active, player, nowMs)) _active.RemoveAt(i);
-                    }
-                    else if (active.Type == WorldEventType.Hunters)
-                    {
-                        if (UpdateHunters(active, player, playerPos, nowMs)) _active.RemoveAt(i);
-                    }
-                    else if (active.Type == WorldEventType.Convoy)
-                    {
-                        if (UpdateConvoy(active, player, playerPos, nowMs)) _active.RemoveAt(i);
-                    }
-                }
-                catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
-            }
-        }
-
-        private void UpdateLooters(ActiveEvent active, Ped player, long nowMs)
-        {
-            var loot = Loot();
-            foreach (var ped in active.Peds)
-            {
-                if (ped == null || !ped.Exists() || ped.IsDead) continue;
-                float distPlayer = ped.Position.DistanceTo(player.Position);
-                if (LootersPolicy.ShouldAttack(distPlayer, _looters.AggroM))
-                {
-                    try { Function.Call(Hash.TASK_COMBAT_PED, ped, player, 0, 16); } catch { }
-                    continue;
-                }
-                if (active.Phase == 0)
-                {
-                    try { Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, ped, active.Target.X, active.Target.Y, active.Target.Z, _looters.WalkSpeed, 10000, 0f, 0.5f); } catch { }
-                    var pp = ped.Position;
-                    if (LootersPolicy.HasArrived(pp.X - active.Target.X, pp.Y - active.Target.Y, pp.Z - active.Target.Z, _looters.ArriveM))
-                    {
-                        active.Phase = 1;
-                        if (loot != null && _looters.StripRadiusM > 0 && loot.ForceCooldownNearest(active.Target, nowMs, _looters.StripRadiusM))
-                        {
-                            NotifyEvent(_looters.NotifyStrip);
-                            Logger.Info("Event: looters stripped a loot spot.");
-                        }
-                        try { ped.Task.WanderAround(); } catch { }
-                    }
-                }
-            }
+            // Each event owns its live set; a throwing event must not block
+            // the rest (mirrors the old per-active isolation).
+            try { _heliEvent?.Update(player, playerPos, nowMs); }
+            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
+            try { _lootersEvent?.Update(player, playerPos, nowMs); }
+            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
+            try { _rescueEvent?.Update(player, playerPos, nowMs); }
+            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
+            try { _dropEvent?.Update(player, playerPos, nowMs); }
+            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
+            try { _raidersEvent?.Update(player, playerPos, nowMs); }
+            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
+            try { _huntersEvent?.Update(player, playerPos, nowMs); }
+            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
+            try { _convoyEvent?.Update(player, playerPos, nowMs); }
+            catch (Exception ex) { Logger.Debug("Event update failed: {0}", ex.Message); }
         }
 
         /// <summary>Streaming budget for event models (heavy scenes stall loads).</summary>
         private const int ModelRequestMs = 5000;
 
-        private bool IsWaterAt(WorldPosition pos)
+        private static bool IsWaterAt(WorldPosition pos)
         {
             try
             {
@@ -3003,20 +2380,6 @@ namespace Extinction.World
                 return wh > -1000f && wh > pos.Z - 0.5f;
             }
             catch { return false; }
-        }
-
-        private WorldPosition? RandomMapPoint(Random rng)
-        {
-            for (int i = 0; i < 24; i++)
-            {
-                float x = -3000f + (float)rng.NextDouble() * 6000f;
-                float y = -3000f + (float)rng.NextDouble() * 7500f;
-                var g = Extinction.WorldGeometry.TryGetOpenLanding(x, y, 30f);
-                if (g.Z <= 1f) continue;
-                if (IsWaterAt(g)) continue;
-                return g;
-            }
-            return null;
         }
 
         private Prop SpawnCrate(WorldPosition pos, params string[] preferred)
@@ -3049,132 +2412,9 @@ namespace Extinction.World
             return null;
         }
 
-        private Prop SpawnChute(WorldPosition pos)
+        private static WorldPosition ToWorld(Vector3 v)
         {
-            string[] candidates = { "p_parachute_s", "prop_parachute" };
-            foreach (var name in candidates)
-            {
-                try
-                {
-                    var model = new Model(name);
-                    if (!model.IsValid) continue;
-                    model.Request(ModelRequestMs);
-                    long start = Environment.TickCount;
-                    while (!model.IsLoaded && Environment.TickCount - start < ModelRequestMs)
-                    {
-                        GTA.Script.Yield();
-                    }
-                    if (!model.IsLoaded) continue;
-                    var prop = GTA.World.CreateProp(model, new Vector3(pos.X, pos.Y, pos.Z), false, false);
-                    model.MarkAsNoLongerNeeded();
-                    if (prop == null || !prop.Exists()) continue;
-                    Logger.Info("Supply chute model: {0}.", name);
-                    return prop;
-                }
-                catch { }
-            }
-            return null;
-        }
-
-        private void CleanupActive(ActiveEvent active)
-        {
-            try
-            {
-                StopDropSmoke(active);
-                if (active.Blip != null)
-                {
-                    try { active.Blip.Delete(); } catch { }
-                    active.Blip = null;
-                }
-                foreach (var blip in active.ExtraBlips)
-                {
-                    try { if (blip != null) blip.Delete(); } catch { }
-                }
-                active.ExtraBlips.Clear();
-                foreach (var blip in active.GuardBlips)
-                {
-                    try { if (blip != null) blip.Delete(); } catch { }
-                }
-                active.GuardBlips.Clear();
-                if (active.Crate != null)
-                {
-                    try { if (active.Crate.Exists()) active.Crate.Delete(); } catch { }
-                    active.Crate = null;
-                }
-                if (active.Chute != null)
-                {
-                    try { if (active.Chute.Exists()) active.Chute.Delete(); } catch { }
-                    active.Chute = null;
-                }
-                if (active.FlareProp != null)
-                {
-                    try { if (active.FlareProp.Exists()) active.FlareProp.Delete(); } catch { }
-                    active.FlareProp = null;
-                }
-                if (!string.IsNullOrEmpty(active.SpotName))
-                {
-                    try { Loot()?.RemoveSpot(active.SpotName); } catch { }
-                }
-                Survivors.SurvivorManager survivors = null;
-                try { survivors = _context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
-                foreach (var ped in active.Peds)
-                {
-                    try
-                    {
-                        if (ped == null) continue;
-                        int handle = ped.Handle;
-                        if (ped.Exists()) ped.Delete();
-                        survivors?.UnregisterPed(handle);
-                    }
-                    catch { }
-                }
-                if (active.Pilot != null)
-                {
-                    try { if (active.Pilot.Exists()) active.Pilot.Delete(); } catch { }
-                    active.Pilot = null;
-                }
-                foreach (var veh in active.Vehicles)
-                {
-                    try { if (veh != null && veh.Exists()) veh.Delete(); } catch { }
-                }
-            }
-            catch { }
-        }
-
-        private void Cleanup()
-        {
-            long nowMs = Environment.TickCount;
-            for (int i = _active.Count - 1; i >= 0; i--)
-            {
-                if (EventPolicy.IsExpired(nowMs, _active[i].ExpireMs))
-                {
-                    CleanupActive(_active[i]);
-                    _active.RemoveAt(i);
-                }
-            }
-        }
-
-        private WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
-        {
-            for (int i = 0; i < 12; i++)
-            {
-                double angle = _rng.NextDouble() * Math.PI * 2.0;
-                float dist = minD + (float)_rng.NextDouble() * Math.Max(1f, maxD - minD);
-                float x = center.X + (float)Math.Cos(angle) * dist;
-                float y = center.Y + (float)Math.Sin(angle) * dist;
-                var ground = Extinction.WorldGeometry.TryGetOutdoorGround(x, y, center.Z, true);
-                if (ground != null) return ground;
-            }
-            for (int i = 0; i < 6; i++)
-            {
-                double angle = _rng.NextDouble() * Math.PI * 2.0;
-                float dist = minD + (float)_rng.NextDouble() * Math.Max(1f, maxD - minD);
-                float x = center.X + (float)Math.Cos(angle) * dist;
-                float y = center.Y + (float)Math.Sin(angle) * dist;
-                var ground = Extinction.WorldGeometry.TryGetGround(x, y, center.Z);
-                if (ground != null) return ground;
-            }
-            return null;
+            return new WorldPosition(v.X, v.Y, v.Z);
         }
 
         private Ped SpawnPed(string modelName, WorldPosition pos, float heading)
@@ -3229,6 +2469,29 @@ namespace Extinction.World
             catch { return false; }
         }
 
+        private WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                double angle = _rng.NextDouble() * Math.PI * 2.0;
+                float dist = minD + (float)_rng.NextDouble() * Math.Max(1f, maxD - minD);
+                float x = center.X + (float)Math.Cos(angle) * dist;
+                float y = center.Y + (float)Math.Sin(angle) * dist;
+                var ground = Extinction.WorldGeometry.TryGetOutdoorGround(x, y, center.Z, true);
+                if (ground != null) return ground;
+            }
+            for (int i = 0; i < 6; i++)
+            {
+                double angle = _rng.NextDouble() * Math.PI * 2.0;
+                float dist = minD + (float)_rng.NextDouble() * Math.Max(1f, maxD - minD);
+                float x = center.X + (float)Math.Cos(angle) * dist;
+                float y = center.Y + (float)Math.Sin(angle) * dist;
+                var ground = Extinction.WorldGeometry.TryGetGround(x, y, center.Z);
+                if (ground != null) return ground;
+            }
+            return null;
+        }
+
         private ZombieManager Zombies()
         {
             try
@@ -3259,98 +2522,18 @@ namespace Extinction.World
             catch { return null; }
         }
 
-        private static WorldPosition ToWorld(Vector3 v)
-        {
-            return new WorldPosition(v.X, v.Y, v.Z);
-        }
-
-        private sealed class ActiveEvent
-        {
-            public WorldEventType Type;
-            public long ExpireMs;
-            public Ped TargetPed;
-            public Ped Pilot;
-            public Prop Crate;
-            public Prop Chute;
-            public Prop FlareProp;
-            public long FallStartMs;
-            public long LastPhysMs;
-            public long LastFlareMs;
-            public long FlyStartMs;
-            public Vector3 FlyVelocity;
-            public float FlyDirX = 1f;
-            public float FlyDirY;
-            public float PrevAlong;
-            public bool PrevAlongValid;
-            public bool Prepared;
-            public int ReleaseAttempts;
-            public long ReleaseTriggerMs;
-            public long LastReleaseMs;
-            public float RouteStartX;
-            public float RouteStartY;
-            public float RouteStartZ;
-            public bool CrateSettled;
-            public long EvacUntilMs;
-            public float EvacDestX;
-            public float EvacDestY;
-            public Vector3 CrateVelocity;
-            public int SmokeHandle = -1;
-            public string TierTable;
-            public int DropRolls;
-            public int BonusWeapons;
-            public long LastCombatMs;
-            public bool Warned60;
-            public bool WarnedZone;
-            public bool CrateBlipped;
-            public long LastBlipNameMs;
-            public List<Ped> Peds = new List<Ped>();
-            public List<Vehicle> Vehicles = new List<Vehicle>();
-            public List<Blip> ExtraBlips = new List<Blip>();
-            public List<Blip> GuardBlips = new List<Blip>();
-            public Blip Blip;
-            public string SpotName;
-            public WorldPosition Target;
-            public int Phase;
-            public long LastNoiseMs;
-            public long LastRetaskMs;
-            public int WaypointIndex;
-            public bool BlipRevealed;
-            public int RouteIndex;
-        }
-
         public void Shutdown()
         {
-            for (int i = _active.Count - 1; i >= 0; i--) CleanupActive(_active[i]);
-            _active.Clear();
+            try { _lootersEvent?.Reset(); } catch { }
+            try { _rescueEvent?.Reset(); } catch { }
+            try { _huntersEvent?.Reset(); } catch { }
+            try { _convoyEvent?.Reset(); } catch { }
+            try { _heliEvent?.Reset(); } catch { }
+            try { _dropEvent?.Reset(); } catch { }
+            try { _raidersEvent?.Reset(); } catch { }
+            try { _raidersEvent?.StopBase(); } catch { }
             try
             {
-                foreach (var p in _raiderGarrison)
-                {
-                    try { if (p != null && p.Exists()) p.Delete(); } catch { }
-                }
-                _raiderGarrison.Clear();
-                foreach (var c in _raiderCrates)
-                {
-                    try { if (c != null && c.Exists()) c.Delete(); } catch { }
-                }
-                _raiderCrates.Clear();
-                foreach (var b in _raiderBlips)
-                {
-                    try { if (b != null) b.Delete(); } catch { }
-                }
-                _raiderBlips.Clear();
-                try
-                {
-                    var loot = Loot();
-                    if (loot != null)
-                    {
-                        foreach (var table in _raiders.CrateTables)
-                        {
-                            try { loot.RemoveSpot("RaidersBase-" + table); } catch { }
-                        }
-                    }
-                }
-                catch { }
             }
             catch { }
             Logger.Debug("Event system shut down.");

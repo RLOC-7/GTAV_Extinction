@@ -7,7 +7,7 @@ namespace Extinction.World
         public float SkyHeight = 60f;
         public long FallMs = 8000;
         public float SpotRadius = 4f;
-        public long SpotLifeMs = 600000;
+        public long SpotLifeMs = 1800000;
         public long FlareIntervalMs = 25000;
         public long WarnBeforeMs = 60000;
         public int GuardCount = 6;
@@ -16,19 +16,25 @@ namespace Extinction.World
         public double MedicalWeight = 0.15;
         public double BaseWeight = 0.25;
         public int DropRolls = 4;
+        public double ModdedChance = 0.35;
         public int DropWeaponMin = 3;
         public int DropWeaponMax = 5;
         public string PlaneModel = "TITAN";
-        public float FlybyDistance = 500f;
+        public float FlybyDistance = 2500f;
         public float FlybySpeed = 60f;
         public float FlybyAltitude = 150f;
+        // Terrain following: floor above ground kept under the flight path.
+        public float FlyClearanceM = 80f;
         public float ReleaseRadius = 40f;
         public double ReleaseDamp = 0.15;
-        public long FlybyTimeoutMs = 90000;
+        public long FlybyTimeoutMs = 150000;
         public long StreamGraceMs = 5000;
         public float Gravity = 9.8f;
         public float TerminalVelocity = 8f;
         public long ChuteDelayMs = 1500;
+        // Anti-tunnel: max vertical meters per physics step when close to
+        // the ground (hillsides rise between probes otherwise).
+        public float MaxFallStepM = 4f;
         public float WindX;
         public float WindY;
         public bool Smoke = true;

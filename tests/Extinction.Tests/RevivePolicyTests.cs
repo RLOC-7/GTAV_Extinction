@@ -47,5 +47,14 @@ namespace Extinction.Tests
             Assert.False(RevivePolicy.ReviveDue(20000, 15000, true));
             Assert.False(RevivePolicy.ReviveDue(20000, 0, false));
         }
+
+        [Fact]
+        public void RearmAfterPauseGivesGraceOnStepAway()
+        {
+            Assert.Equal(22000, RevivePolicy.RearmAfterPause(20000, 15000, true, 2000));
+            Assert.Equal(15000, RevivePolicy.RearmAfterPause(20000, 15000, false, 2000));
+            Assert.Equal(15000, RevivePolicy.RearmAfterPause(14000, 15000, true, 2000));
+            Assert.Equal(0, RevivePolicy.RearmAfterPause(20000, 0, true, 2000));
+        }
     }
 }

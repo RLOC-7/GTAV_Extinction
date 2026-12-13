@@ -26,6 +26,7 @@ namespace Extinction.World
         public string Plate = string.Empty;
         public bool Stored;
         public GarageVehicleKind Kind = GarageVehicleKind.Land;
+        public float Fuel = 100f;
     }
 
     /// <summary>Persisted position of the garage meter prop.</summary>
@@ -69,6 +70,7 @@ namespace Extinction.World
                 sb.AppendLine("Plate=" + slot.Plate);
                 sb.AppendLine("Stored=" + (slot.Stored ? "true" : "false"));
                 sb.AppendLine("Kind=" + slot.Kind);
+                sb.AppendLine("Fuel=" + slot.Fuel.ToString(CultureInfo.InvariantCulture));
             }
             if (spot != null)
             {
@@ -125,6 +127,10 @@ namespace Extinction.World
                 if (sec.TryGetValue("Stored", out var storedRaw)) stored = ParseBool(storedRaw);
                 GarageVehicleKind kind = GarageVehicleKind.Land;
                 if (sec.TryGetValue("Kind", out var kindRaw)) GaragePolicy.TryParseKind(kindRaw, out kind);
+                float fuel = 100f;
+                if (sec.TryGetValue("Fuel", out var fuelRaw))
+                    float.TryParse(fuelRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out fuel);
+                if (fuel < 0) fuel = 0f;
                 slots[index] = new GarageSlotData
                 {
                     ModelHash = hash,
@@ -137,7 +143,8 @@ namespace Extinction.World
                     Tint = tint,
                     Plate = plate ?? string.Empty,
                     Stored = stored,
-                    Kind = kind
+                    Kind = kind,
+                    Fuel = fuel
                 };
                 found = true;
             }

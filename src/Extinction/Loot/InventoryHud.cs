@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Windows.Forms;
 using Extinction.Core;
 using Extinction.Survival;
 using Extinction.UI;
@@ -18,7 +19,8 @@ namespace Extinction.Loot
             Grid = 0,
             Craft = 1,
             Skills = 2,
-            Achievements = 3
+            Achievements = 3,
+            Weapons = 4
         }
 
         private const int SkillCols = 3;
@@ -30,6 +32,10 @@ namespace Extinction.Loot
         private readonly InventoryView _gridView = new InventoryView();
         private readonly InventoryView _craftView = new InventoryView();
         private readonly InventoryView _achView = new InventoryView();
+        private readonly InventoryView _weaponsView = new InventoryView();
+        private List<WeaponCell> _weapons = new List<WeaponCell>();
+        private readonly Dictionary<Keys, long[]> _repeatHeld = new Dictionary<Keys, long[]>();
+        private Func<Keys, bool> _keyPressed = Game.IsKeyPressed;
         private int _skillCursor;
         private int _seenInventoryVersion = -1;
         private bool _refreshDirty = true;
@@ -48,11 +54,11 @@ namespace Extinction.Loot
 
         public bool CraftMode => _tab == Tab.Craft;
 
-        /// <summary>Cycles Grid -&gt; Craft -&gt; Skills -&gt; Achievements.</summary>
+        /// <summary>Cycles Grid -&gt; Craft -&gt; Skills -&gt; Achievements -&gt; Weapons.</summary>
         public void CycleTab()
         {
             if (!IsOpen) return;
-            _tab = (Tab)(((int)_tab + 1) % 4);
+            _tab = (Tab)(((int)_tab + 1) % 5);
             ResetViews();
         }
 
@@ -75,6 +81,7 @@ namespace Extinction.Loot
             _gridView.Reset();
             _craftView.Reset();
             _achView.Reset();
+            _weaponsView.Reset();
             _skillCursor = 0;
         }
 
@@ -94,6 +101,7 @@ namespace Extinction.Loot
             _gridView.PageSize = _gridCols * _gridRows;
             _craftView.PageSize = _gridCols * CraftGridRows;
             _achView.PageSize = AchCols * AchRows;
+            _weaponsView.PageSize = _gridCols * _gridRows;
             _theme = MenuTheme.FromConfig(cfg);
             _rankDir = ResolveRankDir();
             _icons.SetDirectory(ResolveItemsDir());
@@ -170,6 +178,7 @@ namespace Extinction.Loot
             if (!IsOpen) return;
             RefreshIfDirty();
             if (_tab == Tab.Craft) { MoveGridVertical(_craftView, delta, _gridCols, _basicRecipes.Count); return; }
+            if (_tab == Tab.Weapons) { MoveGridVertical(_weaponsView, delta, _gridCols, _weapons.Count); return; }
             if (_tab == Tab.Skills) { _skillCursor = Math.Max(0, Math.Min(SkillCount - 1, _skillCursor + delta * SkillCols)); return; }
             if (_tab == Tab.Achievements)
             {
@@ -198,6 +207,13 @@ namespace Extinction.Loot
             {
                 int visible = Math.Min(_craftView.PageSize, _basicRecipes.Count - _craftView.Page * _craftView.PageSize);
                 _craftView.SetCursor(GridNav.MoveHorizontal(_craftView.Cursor, delta, _gridCols, visible), _basicRecipes.Count);
+                return;
+            }
+
+            if (_tab == Tab.Weapons)
+            {
+                int weaponsVisible = Math.Min(_weaponsView.PageSize, _weapons.Count - _weaponsView.Page * _weaponsView.PageSize);
+                _weaponsView.SetCursor(GridNav.MoveHorizontal(_weaponsView.Cursor, delta, _gridCols, weaponsVisible), _weapons.Count);
                 return;
             }
 
@@ -230,6 +246,13 @@ namespace Extinction.Loot
                 return;
             }
 
+            if (_tab == Tab.Weapons)
+            {
+                if (delta > 0) _weaponsView.NextPage(_weapons.Count);
+                else _weaponsView.PrevPage(_weapons.Count);
+                return;
+            }
+
             if (_tab == Tab.Achievements)
             {
                 int total = Progression.AchievementDefs.All.Length;
@@ -255,6 +278,11 @@ namespace Extinction.Loot
             }
 
             if (_tab == Tab.Achievements)
+            {
+                return;
+            }
+
+            if (_tab == Tab.Weapons)
             {
                 return;
             }
@@ -328,10 +356,62 @@ namespace Extinction.Loot
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
             RefreshIfDirty();
+            PollRepeat(Environment.TickCount);
             if (_tab == Tab.Grid) DrawGrid();
             else if (_tab == Tab.Craft) DrawCraft();
             else if (_tab == Tab.Skills) DrawSkills();
+            else if (_tab == Tab.Weapons) DrawWeapons();
             else DrawAchievements();
+        }
+
+        /// <summary>
+        /// Auto-repeat for held arrows (400ms delay, 90ms cadence).
+        /// KeyUp single steps are guarded by TryConsumeRepeat.
+        /// </summary>
+        private void PollRepeat(long nowMs)
+        {
+            PollRepeatKey(Keys.Up, nowMs, () => MoveCursor(-1));
+            PollRepeatKey(Keys.Down, nowMs, () => MoveCursor(1));
+            PollRepeatKey(Keys.Left, nowMs, () => MoveCursorHorizontal(-1));
+            PollRepeatKey(Keys.Right, nowMs, () => MoveCursorHorizontal(1));
+        }
+
+        private void PollRepeatKey(Keys key, long nowMs, Action step)
+        {
+            bool held = false;
+            try { held = _keyPressed(key); } catch { held = false; }
+            if (!held)
+            {
+                _repeatHeld.Remove(key);
+                return;
+            }
+            long[] stamp;
+            if (!_repeatHeld.TryGetValue(key, out stamp))
+            {
+                _repeatHeld[key] = new long[] { nowMs, -1 };
+                return;
+            }
+            long lastRepeat = stamp[1] < 0 ? -1 : stamp[1] - stamp[0];
+            if (KeyRepeatPolicy.ShouldFire(nowMs - stamp[0], lastRepeat))
+            {
+                stamp[1] = nowMs;
+                try { step(); } catch { }
+            }
+        }
+
+        /// <summary>
+        /// Consumes a fired repeat so the KeyUp handler skips its single
+        /// step (avoids a double move on release). Returns true when consumed.
+        /// </summary>
+        public bool TryConsumeRepeat(Keys key)
+        {
+            long[] stamp;
+            if (!_repeatHeld.TryGetValue(key, out stamp))
+            {
+                return false;
+            }
+            _repeatHeld.Remove(key);
+            return stamp[1] >= 0;
         }
 
         private void SpendSkill()
@@ -379,6 +459,33 @@ namespace Extinction.Loot
             }
             catch { }
             _craftView.Clamp(_basicRecipes.Count);
+            RefreshWeapons();
+        }
+
+        /// <summary>Snapshots owned ped weapons (once per refresh, never per frame).</summary>
+        private void RefreshWeapons()
+        {
+            _weapons.Clear();
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists()) return;
+                _weapons.AddRange(WeaponCells.Build(id => OwnsWeapon(player, id)));
+            }
+            catch { }
+            _weaponsView.Clamp(_weapons.Count);
+        }
+
+        private static bool OwnsWeapon(Ped ped, string id)
+        {
+            try
+            {
+                if (ped == null || !ped.Exists()) return false;
+                GTA.WeaponHash hash;
+                if (!System.Enum.TryParse<WeaponHash>(Core.WeaponNames.Normalize(id), true, out hash)) return false;
+                return GTA.Native.Function.Call<bool>(GTA.Native.Hash.HAS_PED_GOT_WEAPON, ped, (uint)hash, false);
+            }
+            catch { return false; }
         }
 
         private void RefreshIfDirty()
@@ -404,8 +511,8 @@ namespace Extinction.Loot
             int pages = Math.Max(1, _gridView.PageCount(_items.Count));
             string subtitle = $"PESO: {totalKg:F1} / {capKg:F1} kg";
             string footer = _items.Count == 0
-                ? "Vazia | C fabrica"
-                : $"Pag {_gridView.Page + 1}/{pages} | Setas navega | PgUp/PgDn pagina | Enter usa | C fabrica";
+                ? "Vazia | C troca aba"
+                : $"Pag {_gridView.Page + 1}/{pages} | Setas navega | PgUp/PgDn pagina | Enter usa | C troca aba";
             MenuChrome.DrawPanel(theme, panel, "MOCHILA", subtitle, footer);
 
             float barW = 150f * s;
@@ -485,6 +592,67 @@ namespace Extinction.Loot
         {
             int max = _gridCols <= 5 ? 14 : _gridCols <= 6 ? 12 : 10;
             return InventoryLabels.Short(name, max);
+        }
+
+        private void DrawWeapons()
+        {
+            var theme = _theme;
+            float s = theme.Scale;
+            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
+
+            int pages = Math.Max(1, _weaponsView.PageCount(_weapons.Count));
+            string subtitle = _weapons.Count == 1 ? "1 arma" : $"{_weapons.Count} armas";
+            string footer = _weapons.Count == 0
+                ? "Vazia | C troca aba"
+                : $"Pag {_weaponsView.Page + 1}/{pages} | Setas navega | PgUp/PgDn pagina | C troca aba";
+            MenuChrome.DrawPanel(theme, panel, "ARMAS", subtitle, footer);
+
+            float gap = 15f * s;
+            float ox = panel.X + 25f * s;
+            float oy = panel.Y + 64f * s;
+            float availW = panel.Width - 50f * s;
+            float availH = panel.Height - 64f * s - 44f * s;
+            float slot = MenuGeometry.FitSlot(availW, availH, _gridCols, _gridRows, gap);
+            if (slot <= 0) return;
+
+            var cells = MenuGeometry.GridCells(ox, oy, _gridCols, _gridRows, slot, gap);
+            int start = _weaponsView.Page * _weaponsView.PageSize;
+            int visible = Math.Min(_weaponsView.PageSize, _weapons.Count - start);
+            if (visible < 0) visible = 0;
+
+            SlotGrid.Draw(theme, cells, visible > 0 ? _weaponsView.Cursor : -1);
+
+            if (_weapons.Count == 0)
+            {
+                DrawLine("Mãos vazias - saqueie armas com E", panel.X + panel.Width / 2f, oy + 20f * s, 0.25f * s, theme.Muted);
+                return;
+            }
+
+            float nameScale = 0.24f * s * (_gridCols > 5 ? 5f / _gridCols : 1f);
+            float iconSize = slot - 54f * s;
+            for (int i = 0; i < visible; i++)
+            {
+                var cell = _weapons[start + i];
+                var box = cells[i];
+                bool selected = i == _weaponsView.Cursor;
+                var nameColor = selected ? theme.Accent : theme.Text;
+                if (iconSize > 0 && !string.IsNullOrEmpty(cell.Icon))
+                {
+                    _icons.Draw(cell.Icon,
+                        box.X + (slot - iconSize) / 2f, box.Y + 6f * s,
+                        iconSize, Color.FromArgb(255, 255, 255, 255));
+                }
+
+                try
+                {
+                    var name = new TextElement(
+                        ShortCell(cell.Label),
+                        new PointF(box.X + 8f * s, box.Y + slot - 46f * s),
+                        nameScale, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                    name.Draw();
+                }
+                catch { }
+            }
         }
 
         private void DrawCraft()

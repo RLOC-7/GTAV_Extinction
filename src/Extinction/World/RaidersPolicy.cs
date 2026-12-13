@@ -22,6 +22,10 @@ namespace Extinction.World
         public string CrateModel = "ch_prop_ch_crate_01a";
         public string[] CrateTables = new[] { "Military", "AirdropMedical" };
         public float CrateSpotRadius = 4f;
+        // Crate settling: max ground spread over 8m samples + attempts
+        // before keeping the flattest candidate (never a hillside).
+        public float CrateMaxSlopeDz = 3f;
+        public int CrateSettleTries = 6;
         public long RaidLifeMs = 600000;
         public float RaidSpeed = 20f;
         public float ArriveM = 30f;
@@ -57,6 +61,30 @@ namespace Extinction.World
             if (roll < 0) roll = 0;
             if (roll >= 1) roll = 0.999999;
             return min + (int)System.Math.Floor(roll * (max - min + 1));
+        }
+
+        /// <summary>
+        /// True when a raider crate may settle at centerZ (every 8m sample
+        /// within maxDz). Non-positive maxDz disables the check.
+        /// </summary>
+        public static bool CrateSpotValid(float centerZ, float[] sampleZ, float maxDz)
+        {
+            if (maxDz <= 0f) return true;
+            if (sampleZ == null || sampleZ.Length == 0) return true;
+            foreach (var z in sampleZ)
+            {
+                float dz = z - centerZ;
+                if (dz < 0f) dz = -dz;
+                if (dz > maxDz) return false;
+            }
+            return true;
+        }
+
+        public static int ClampSettleTries(int tries)
+        {
+            if (tries < 1) return 1;
+            if (tries > 12) return 12;
+            return tries;
         }
     }
 }

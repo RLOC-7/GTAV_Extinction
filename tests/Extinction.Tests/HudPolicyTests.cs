@@ -89,7 +89,7 @@ namespace Extinction.Tests
         {
             var g0 = HudPolicy.HudLayout(0, 1f, 0, 0, "HorizontalCenter");
             var g3 = HudPolicy.HudLayout(3, 1f, 0, 0, "HorizontalCenter");
-            float totalW = 5 * 120f + 4 * 8f;
+            float totalW = HudPolicy.IconCount * 120f + (HudPolicy.IconCount - 1) * 8f;
             float startX = (1280f - totalW) / 2f;
             Assert.Equal(startX, g0.X, 3);
             Assert.Equal(startX + 3 * (120f + 8f), g3.X, 3);
@@ -163,6 +163,49 @@ namespace Extinction.Tests
             var scaled = HudPolicy.HudLayout(1, 2f, 0, 0, "IconOnlyRight");
             Assert.Equal(base_.Width * 2f, scaled.Width, 3);
             var offset = HudPolicy.HudLayout(1, 1f, 10f, -5f, "IconOnlyRight");
+            Assert.Equal(base_.X + 10f, offset.X, 3);
+            Assert.Equal(base_.Y - 5f, offset.Y, 3);
+        }
+
+        [Fact]
+        public void IconRowHoldsSixIcons()
+        {
+            Assert.Equal(6, HudPolicy.IconCount);
+            var g0 = HudPolicy.HudLayout(0, 1f, 0, 0, "IconOnlyRight");
+            var g5 = HudPolicy.HudLayout(5, 1f, 0, 0, "IconOnlyRight");
+            float expected = 5 * (32f + 6f);
+            Assert.Equal(expected, g5.X - g0.X, 1);
+            Assert.True(g5.X + g5.Width <= 1280f);
+        }
+
+        [Fact]
+        public void FuelBarSitsUnderMinimap()
+        {
+            var bar = HudPolicy.FuelBarLayout(1f, 0f, 0f, "IconOnlyRight");
+            Assert.Equal(20f, bar.X, 3);
+            Assert.Equal(HudPolicy.MinimapWidth, bar.Width, 3);
+            Assert.Equal(6f, bar.Height, 3);
+            Assert.Equal(706f, bar.Y, 3);
+            Assert.Equal(bar.X + bar.Width / 2f, bar.LabelX, 3);
+            Assert.True(bar.Y + bar.Height <= 720f);
+        }
+
+        [Fact]
+        public void FuelBarEmptyForOtherLayouts()
+        {
+            var bar = HudPolicy.FuelBarLayout(1f, 0f, 0f, "HorizontalCenter");
+            Assert.Equal(0f, bar.Width);
+            var vertical = HudPolicy.FuelBarLayout(1f, 0f, 0f, "VerticalLeft");
+            Assert.Equal(0f, vertical.Width);
+        }
+
+        [Fact]
+        public void FuelBarFollowsScaleAndOffsets()
+        {
+            var base_ = HudPolicy.FuelBarLayout(1f, 0f, 0f, "IconOnlyRight");
+            var scaled = HudPolicy.FuelBarLayout(2f, 0f, 0f, "IconOnlyRight");
+            Assert.Equal(base_.Width * 2f, scaled.Width, 3);
+            var offset = HudPolicy.FuelBarLayout(1f, 10f, -5f, "IconOnlyRight");
             Assert.Equal(base_.X + 10f, offset.X, 3);
             Assert.Equal(base_.Y - 5f, offset.Y, 3);
         }

@@ -1,3 +1,5 @@
+using Extinction.Core;
+
 namespace Extinction.Zombies
 {
     /// <summary>
@@ -103,7 +105,7 @@ namespace Extinction.Zombies
                 return;
             }
 
-            if (nowMs - _stateEnteredAtMs >= _config.InvestigateTimeoutMs)
+            if (GameClock.ElapsedMs(nowMs, _stateEnteredAtMs) >= _config.InvestigateTimeoutMs)
             {
                 Enter(zombie, ZombieState.Idle, nowMs);
             }
@@ -118,7 +120,7 @@ namespace Extinction.Zombies
                 return;
             }
 
-            if (!perception.CanSeeTarget && nowMs - zombie.LastSeenTargetMs >= _config.LoseSightMs)
+            if (!perception.CanSeeTarget && GameClock.ElapsedMs(nowMs, zombie.LastSeenTargetMs) >= _config.LoseSightMs)
             {
                 ClearOrbit(zombie);
                 Enter(zombie, ZombieState.Searching, nowMs);
@@ -151,7 +153,7 @@ namespace Extinction.Zombies
                 zombie.HeightStuckSinceMs = 0;
             }
 
-            if (zombie.IsOrbiting && nowMs - zombie.OrbitStartedMs >= _config.OrbitTimeoutMs)
+            if (zombie.IsOrbiting && GameClock.ElapsedMs(nowMs, zombie.OrbitStartedMs) >= _config.OrbitTimeoutMs)
             {
                 ClearOrbit(zombie);
                 Enter(zombie, ZombieState.Searching, nowMs);
@@ -175,7 +177,7 @@ namespace Extinction.Zombies
                 return;
             }
 
-            if (!perception.CanSeeTarget && nowMs - zombie.LastSeenTargetMs >= _config.LoseSightMs)
+            if (!perception.CanSeeTarget && GameClock.ElapsedMs(nowMs, zombie.LastSeenTargetMs) >= _config.LoseSightMs)
             {
                 Enter(zombie, ZombieState.Searching, nowMs);
                 return;
@@ -185,6 +187,27 @@ namespace Extinction.Zombies
             {
                 Enter(zombie, ZombieState.Chasing, nowMs);
                 return;
+            }
+
+            // Same roof/bridge give-up as chasing: no flapping at the
+            // boundary when the target is vertically unreachable.
+            float dz = perception.TargetPosition.Z - zombie.Position.Z;
+            if (System.Math.Abs(dz) >= _config.HeightGiveUpZ)
+            {
+                if (zombie.HeightStuckSinceMs <= 0)
+                {
+                    zombie.HeightStuckSinceMs = nowMs;
+                }
+                else if (GameClock.ElapsedMs(nowMs, zombie.HeightStuckSinceMs) >= _config.HeightGiveUpMs)
+                {
+                    ClearOrbit(zombie);
+                    Enter(zombie, ZombieState.Searching, nowMs);
+                    return;
+                }
+            }
+            else
+            {
+                zombie.HeightStuckSinceMs = 0;
             }
 
             if (nowMs >= _attackCooldownUntilMs)
@@ -202,7 +225,7 @@ namespace Extinction.Zombies
                 return;
             }
 
-            if (nowMs - _stateEnteredAtMs >= _config.SearchTimeoutMs)
+            if (GameClock.ElapsedMs(nowMs, _stateEnteredAtMs) >= _config.SearchTimeoutMs)
             {
                 Enter(zombie, ZombieState.Idle, nowMs);
             }

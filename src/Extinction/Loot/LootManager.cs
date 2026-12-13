@@ -49,7 +49,7 @@ namespace Extinction.Loot
             _corpseLootCapMs = Math.Max(60000, cfg.GetInt("Despawn", "CorpseLootCapMs", 300000));
             _scanIntervalMs = Math.Max(100, cfg.GetInt("Loot", "ScanMs", 250));
             _spotCooldownMs = Math.Max(0, cfg.GetInt("Loot", "SpotCooldownMs", 600000));
-            _defaultAmmo = Math.Max(1, cfg.GetInt("Loot", "DefaultAmmo", 60));
+            _defaultAmmo = Math.Max(1, cfg.GetInt("Loot", "DefaultAmmo", 20));
             _repairMs = Math.Max(2000, cfg.GetInt("Loot", "RepairMs", 7000));
 
             _tables.Clear();
@@ -116,7 +116,7 @@ namespace Extinction.Loot
         public void Tick()
         {
             long nowMs = Environment.TickCount;
-            if (nowMs - _lastScanMs >= _scanIntervalMs)
+            if (Core.GameClock.ElapsedMs(nowMs, _lastScanMs) >= _scanIntervalMs)
             {
                 _lastScanMs = nowMs;
                 Scan(nowMs);
@@ -424,9 +424,12 @@ namespace Extinction.Loot
                 return;
             }
             double multiplier = CurrentLootMultiplier();
-            int rolls = Math.Max(1, LootTable.RollCount(_rng, multiplier) + ScavengingBonusRolls());
             var grantSpot = source.Kind == LootSourceKind.Spot ? source.Spot : null;
+            int rolls = LootTable.RollCount(_rng, multiplier) + ScavengingBonusRolls();
             if (grantSpot != null) rolls += grantSpot.BonusRolls;
+            // Spots always pay at least one roll; corpses/vehicles in poor
+            // zones may yield nothing (scarcity is real, no floor).
+            rolls = Math.Max(grantSpot != null ? 1 : 0, rolls);
             var found = new List<string>();
             int lost = 0;
             for (int i = 0; i < rolls; i++)
@@ -455,10 +458,19 @@ namespace Extinction.Loot
             }
             if (grantSpot != null && grantSpot.BonusWeapons > 0)
             {
-                foreach (var label in GrantRandomWeapons(player, grantSpot.BonusWeapons))
+                foreach (var label in GrantRandomWeapons(player, grantSpot.BonusWeapons, grantSpot.ModdedWeaponChance))
                 {
                     found.Add(label);
                 }
+            }
+            // Backpack full and nothing fit: keep the source (no cooldown,
+            // no one-shot consume) so nothing is destroyed.
+            if (found.Count == 0 && lost > 0)
+            {
+                _promptLabel = null;
+                Logger.Info("Looted {0}: nothing fit (lost={1}); source kept.", source.Table, lost);
+                Notify.Show("Mochila cheia! Nada coube.");
+                return;
             }
             if (grantSpot != null && grantSpot.OneShot) RemoveSpot(grantSpot.Name);
             else MarkLooted(source, nowMs);
@@ -482,18 +494,18 @@ namespace Extinction.Loot
             }
         }
 
-        private List<string> GrantRandomWeapons(Ped player, int count)
+        private List<string> GrantRandomWeapons(Ped player, int count, double moddedChance = 0.0)
         {
             var labels = new List<string>();
             try
             {
+                // Curated pool only (no heavies/explosives/throwables/melee).
                 var pool = new List<WeaponHash>();
-                foreach (WeaponHash hash in Enum.GetValues(typeof(WeaponHash)))
+                foreach (var name in BonusWeaponPolicy.AllowedWeapons)
                 {
                     try
                     {
-                        if (hash == WeaponHash.Unarmed || hash == WeaponHash.BZGas
-                            || hash == WeaponHash.Ball || hash == WeaponHash.Snowball) continue;
+                        if (!TryParseWeapon(name, out var hash)) continue;
                         if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) continue;
                         pool.Add(hash);
                     }
@@ -511,15 +523,51 @@ namespace Extinction.Loot
                 {
                     try
                     {
-                        int ammo = _rng.Next(20, 46);
+                        int ammo = _rng.Next(10, 21);
                         Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)pool[i], ammo, false, false);
-                        labels.Add(InventoryLabels.DisplayName("WEAPON_" + pool[i].ToString().ToUpperInvariant()));
+                        string label = InventoryLabels.DisplayName("WEAPON_" + pool[i].ToString().ToUpperInvariant());
+                        if (TryAttachWeaponMod(player, pool[i], moddedChance))
+                            label += " (+mod)";
+                        labels.Add(label);
                     }
                     catch (Exception ex) { Logger.Debug("Random weapon failed: {0}", ex.Message); }
                 }
             }
             catch (Exception ex) { Logger.Debug("Random weapons failed: {0}", ex.Message); }
             return labels;
+        }
+
+        private bool TryAttachWeaponMod(Ped player, WeaponHash weapon, double moddedChance)
+        {
+            try
+            {
+                if (!WeaponModPolicy.ShouldAttachMod(_rng.NextDouble(), moddedChance)) return false;
+                uint hash = (uint)weapon;
+                string weaponName = "WEAPON_" + weapon.ToString().ToUpperInvariant();
+                bool modded = false;
+                try
+                {
+                    if (WeaponSuppressorPolicy.TryGetComponent(weaponName, out var component) && component != 0)
+                    {
+                        Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, player, hash, component);
+                        try { modded = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON_COMPONENT, player, hash, component); }
+                        catch { modded = true; }
+                    }
+                }
+                catch (Exception ex) { Logger.Debug("Weapon suppressor failed: {0}", ex.Message); }
+                if (!modded)
+                {
+                    try
+                    {
+                        int tint = WeaponModPolicy.PickTintIndex(_rng.NextDouble());
+                        Function.Call(Hash.SET_PED_WEAPON_TINT_INDEX, player, hash, tint);
+                        modded = true;
+                    }
+                    catch (Exception ex) { Logger.Debug("Weapon tint failed: {0}", ex.Message); }
+                }
+                return modded;
+            }
+            catch { return false; }
         }
 
         private string GrantItem(LootItem item, Ped player, out bool full)
@@ -559,8 +607,18 @@ namespace Extinction.Loot
                             bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
                             if (!owned)
                             {
-                                Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, ammo, false, false);
-                                return InventoryLabels.DisplayName(weaponName) + " (+" + ammo + ")";
+                                // No free guns: stash as AMMO:* for UseAmmo once owned.
+                                if (survival == null) return null;
+                                string ammoId = "AMMO:" + weaponName;
+                                if (survival.Inventory.Get(ammoId) >= survival.Inventory.MaxPerItem)
+                                {
+                                    full = true;
+                                    Notify.Show("Mochila cheia!");
+                                    Core.GameAudio.Error(_context.Configuration);
+                                    return null;
+                                }
+                                survival.Inventory.Add(ammoId, ammo);
+                                return "+" + ammo + " " + InventoryLabels.DisplayName(item.Id) + " (sem arma)";
                             }
                             Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, ammo);
                             return "+" + ammo + " " + InventoryLabels.DisplayName(item.Id);
@@ -588,6 +646,20 @@ namespace Extinction.Loot
         public long LastLootedMs(int pedHandle)
         {
             return _lootedPedMs.TryGetValue(pedHandle, out var ms) ? ms : 0;
+        }
+
+        /// <summary>
+        /// Drops loot bookkeeping for a handle (zombie removed): a recycled
+        /// game handle must not inherit corpse grace or looted flags.
+        /// </summary>
+        public void ForgetPed(int pedHandle)
+        {
+            try
+            {
+                _lootedPeds.Remove(pedHandle);
+                _lootedPedMs.Remove(pedHandle);
+            }
+            catch { }
         }
 
         private void MarkLooted(LootSource source, long nowMs)
@@ -779,11 +851,11 @@ namespace Extinction.Loot
             return null;
         }
 
-        public void AddDynamicSpot(string name, WorldPosition pos, float radius, string table, long cooldownMs, int bonusRolls = 0, bool oneShot = false, string animAction = null, int bonusWeapons = 0)
+        public void AddDynamicSpot(string name, WorldPosition pos, float radius, string table, long cooldownMs, int bonusRolls = 0, bool oneShot = false, string animAction = null, int bonusWeapons = 0, double moddedChance = 0.0)
         {
             if (string.IsNullOrEmpty(name)) return;
             RemoveSpot(name);
-            _spots.Add(new LootSpot(name, pos, radius, table, cooldownMs, bonusRolls, oneShot, animAction, bonusWeapons));
+            _spots.Add(new LootSpot(name, pos, radius, table, cooldownMs, bonusRolls, oneShot, animAction, bonusWeapons, moddedChance));
         }
 
         public bool IsSpotAvailable(string name, long nowMs)

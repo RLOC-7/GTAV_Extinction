@@ -76,12 +76,44 @@ namespace Extinction.Survival
             public float IconY;
         }
 
+        /// <summary>Icons in the bottom-right row (HP/Food/Water/Blood/Fatigue/Vest).</summary>
+        public const int IconCount = 6;
+
+        /// <summary>Minimap width in px (fuel bar matches it).</summary>
+        public const float MinimapWidth = 240f;
+
         public static float IconOnlyRightStartX(float scale, float offsetX)
         {
             float iconSize = 32f * scale;
             float gap = 6f * scale;
-            float totalW = 5 * iconSize + 4 * gap;
+            float totalW = IconCount * iconSize + (IconCount - 1) * gap;
             return 1280f - totalW - 20f * scale + offsetX;
+        }
+
+        /// <summary>
+        /// Fuel bar under the minimap (bottom-left), as wide as the map
+        /// with a small gap. Bottom-anchored so it never leaves the canvas;
+        /// follows the shared OffsetX/Y (F10 moves it too).
+        /// </summary>
+        public static BarGeometry FuelBarLayout(float scale, float offsetX, float offsetY, string layout)
+        {
+            var empty = new BarGeometry();
+            if (layout != "IconOnlyRight") return empty;
+            float w = MinimapWidth * scale;
+            float h = 6f * scale;
+            float x = 20f * scale + offsetX;
+            float y = 720f - 8f * scale - h + offsetY;
+            return new BarGeometry
+            {
+                X = x,
+                Y = y,
+                Width = w,
+                Height = h,
+                LabelX = x + w / 2f,
+                LabelY = y + h / 2f,
+                IconX = x,
+                IconY = y
+            };
         }
 
         public static BarGeometry BadgeLayout(int slot, float scale, float offsetX, float offsetY, string layout)
@@ -112,7 +144,7 @@ namespace Extinction.Survival
                 // Horizontal row in bottom-right corner, icons only
                 float iconSize = 32f * scale;
                 float gap = 6f * scale;
-                float totalW = 5 * iconSize + 4 * gap;
+                float totalW = IconCount * iconSize + (IconCount - 1) * gap;
                 float startX = 1280f - totalW - 20f * scale + offsetX;
                 float y = 720f - 48f * scale + offsetY; // Moved up 8px for text margin
                 float x = startX + index * (iconSize + gap);
@@ -158,7 +190,7 @@ namespace Extinction.Survival
                 float barH = 12f * scale;
                 float gap = 8f * scale;
                 float y = 672f + offsetY;
-                float totalW = 5 * barW + 4 * gap;
+                float totalW = IconCount * barW + (IconCount - 1) * gap;
                 float startX = (1280f - totalW) / 2f + offsetX;
                 float x = startX + index * (barW + gap);
 

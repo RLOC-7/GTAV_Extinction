@@ -1,4 +1,5 @@
 using System;
+using Extinction.Core;
 
 namespace Extinction.World
 {
@@ -45,7 +46,7 @@ namespace Extinction.World
         public static bool RetaskDue(long nowMs, long lastMs, long intervalMs)
         {
             if (intervalMs <= 0) return true;
-            return nowMs - lastMs >= intervalMs;
+            return GameClock.ElapsedMs(nowMs, lastMs) >= intervalMs;
         }
 
         /// <summary>Squad size from a 0..1 roll within [min, max].</summary>

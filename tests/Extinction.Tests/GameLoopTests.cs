@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Extinction.Core;
 using Xunit;
 
@@ -105,6 +106,31 @@ namespace Extinction.Tests
             loop.Stop();
 
             Assert.Equal(1, healthy.TickCount);
+        }
+
+        [Fact]
+        public void ThrottlesRepeatedSystemErrors()
+        {
+            var lines = new List<string>();
+            var logger = new Logger(null, lines.Add, logToFile: false);
+            var now = 0L;
+            var loop = new GameLoop(logger, null, () => now);
+            loop.Start();
+            var systems = new List<IGameSystem> { new ThrowingSystem() };
+
+            loop.Tick(systems);
+            now = 1000;
+            loop.Tick(systems);
+            now = 2000;
+            loop.Tick(systems);
+            Assert.Equal(1, lines.Count(l => l.Contains("Unhandled exception")));
+
+            now = 61001;
+            loop.Tick(systems);
+            var errors = lines.Where(l => l.Contains("Unhandled exception")).ToList();
+            Assert.Equal(2, errors.Count);
+            Assert.Contains("+2 suppressed", errors[1]);
+            loop.Stop();
         }
 
         [Fact]

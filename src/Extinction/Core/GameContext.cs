@@ -18,17 +18,34 @@ namespace Extinction.Core
             Logger = logger;
             Configuration = configuration;
             Services = new ServiceContainer();
-            GameLoop = new GameLoop(logger, ReadLoopIntervals(configuration));
+            GameLoop = new GameLoop(logger, ReadLoopIntervals(configuration, logger));
         }
 
-        private static System.Collections.Generic.Dictionary<TickFrequency, System.TimeSpan> ReadLoopIntervals(Configuration configuration)
+        private static System.Collections.Generic.Dictionary<TickFrequency, System.TimeSpan> ReadLoopIntervals(Configuration configuration, Logger logger)
         {
             var map = new System.Collections.Generic.Dictionary<TickFrequency, System.TimeSpan>();
             if (configuration == null) return map;
-            map[TickFrequency.Slow] = System.TimeSpan.FromMilliseconds(System.Math.Max(50, configuration.GetInt("Loop", "SlowTickIntervalMs", 250)));
-            map[TickFrequency.Regular] = System.TimeSpan.FromMilliseconds(System.Math.Max(250, configuration.GetInt("Loop", "SlowTick2IntervalMs", 1000)));
-            map[TickFrequency.Infrequent] = System.TimeSpan.FromMilliseconds(System.Math.Max(1000, configuration.GetInt("Loop", "RegularTickIntervalMs", 5000)));
+            map[TickFrequency.Slow] = ReadLoopMs(configuration, logger, "SlowMs", "SlowTickIntervalMs", 250, 50);
+            map[TickFrequency.Regular] = ReadLoopMs(configuration, logger, "RegularMs", "SlowTick2IntervalMs", 1000, 250);
+            map[TickFrequency.Infrequent] = ReadLoopMs(configuration, logger, "InfrequentMs", "RegularTickIntervalMs", 5000, 1000);
             return map;
+        }
+
+        /// <summary>
+        /// Honest [Loop] keys (SlowMs/RegularMs/InfrequentMs) with a fallback
+        /// to the historical misleading names. Using a legacy key logs one
+        /// deprecation warning at boot; when both are present the new one wins.
+        /// </summary>
+        private static System.TimeSpan ReadLoopMs(Configuration configuration, Logger logger, string key, string legacyKey, int @default, int min)
+        {
+            if (configuration.Has("Loop", key))
+                return System.TimeSpan.FromMilliseconds(System.Math.Max(min, configuration.GetInt("Loop", key, @default)));
+            if (configuration.Has("Loop", legacyKey))
+            {
+                try { logger?.Warning("Config [Loop] {0} is deprecated; use {1}.", legacyKey, key); } catch { }
+                return System.TimeSpan.FromMilliseconds(System.Math.Max(min, configuration.GetInt("Loop", legacyKey, @default)));
+            }
+            return System.TimeSpan.FromMilliseconds(@default);
         }
 
         /// <summary>The centralized logger.</summary>
@@ -79,7 +96,25 @@ namespace Extinction.Core
 
             IsRunning = true;
             GameLoop.Start();
+            ReportUnreadConfigKeys();
             Logger.Info("Extinction initialized.");
+        }
+
+        /// <summary>
+        /// One-time boot report of ini keys no system consumed (probable
+        /// typos or dead config). Logged at Debug: keys read lazily on
+        /// first use (event tuning) appear until their system first runs —
+        /// use the `config` debug command for an on-demand audit instead.
+        /// </summary>
+        private void ReportUnreadConfigKeys()
+        {
+            try
+            {
+                if (Configuration == null) return;
+                foreach (var key in Configuration.UnreadKeys())
+                    Logger.Debug("Config key never read (typo?): {0}", key);
+            }
+            catch { }
         }
 
         /// <summary>Advances the game loop by one frame.</summary>

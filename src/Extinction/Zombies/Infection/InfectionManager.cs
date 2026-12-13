@@ -166,7 +166,7 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
-            if (nowMs - _lastSweepMs < _config.IntervalMs)
+            if (Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) < _config.IntervalMs)
             {
                 return;
             }
@@ -200,6 +200,8 @@ namespace Extinction.Zombies.Infection
                 _zombieManager.ZombieCount,
                 _zombieManager.MaxGlobal);
             budget = Zones.DensityPolicy.ScaleBudget(budget, CurrentZoneDensity() * Difficulty());
+            budget = InfectionPolicy.ClampBudget(
+                _config, budget, _zombieManager.MaxGlobal - _zombieManager.ZombieCount);
 
             if (budget <= 0)
             {
@@ -247,7 +249,7 @@ namespace Extinction.Zombies.Infection
                 deleted = DeleteLeftovers(candidates, convertedHandles);
             }
 
-            Logger.Info(
+            Logger.Debug(
                 "Infection sweep: screened={0}, candidates={1}, budget={2}, converted={3}, deleted={4}.",
                 screened,
                 candidates.Count,
@@ -302,7 +304,7 @@ namespace Extinction.Zombies.Infection
 
                     if (!InfectionPolicy.ShouldDeleteSurvivor(_config, eligible: true, converted: false))
                     {
-                        return deleted;
+                        continue;
                     }
 
                     if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, ped))
@@ -367,7 +369,7 @@ namespace Extinction.Zombies.Infection
             var spawned = _zombieManager.SeedZombiesFromInfection(_config.SeedBatchSize);
             if (spawned > 0)
             {
-                Logger.Info(
+                Logger.Debug(
                     "Infection found no civilians to convert; seeded {0} zombie(s) ({1} total).",
                     spawned,
                     _zombieManager.ZombieCount);
@@ -441,6 +443,15 @@ namespace Extinction.Zombies.Infection
                 }
                 catch { }
 
+                // Safe zones and tent ground never convert.
+                try
+                {
+                    if (_zombieManager != null && _zombieManager.IsProtectedPosition(ToWorld(ped.Position)))
+                    {
+                        return false;
+                    }
+                }
+                catch { }
                 var distance = player.Position.DistanceTo(ped.Position);
                 return InfectionPolicy.IsEligible(_config, distance);
             }
@@ -448,6 +459,11 @@ namespace Extinction.Zombies.Infection
             {
                 return false;
             }
+        }
+
+        private static WorldPosition ToWorld(Vector3 v)
+        {
+            return new WorldPosition(v.X, v.Y, v.Z);
         }
 
         private void Shuffle(IList<Ped> items)

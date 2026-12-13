@@ -54,6 +54,15 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void AddXpSaturatesInsteadOfWrapping()
+        {
+            var state = new ProgressionState { TotalXp = int.MaxValue - 10, XpIntoLevel = 0 };
+            ProgressionPolicy.AddXp(state, Cfg(), 100);
+            Assert.Equal(int.MaxValue, state.TotalXp);
+            Assert.True(state.TotalXp >= 0);
+        }
+
+        [Fact]
         public void SpendPointRespectsMax()
         {
             var cfg = Cfg();

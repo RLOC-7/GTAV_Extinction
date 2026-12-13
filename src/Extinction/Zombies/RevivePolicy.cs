@@ -43,5 +43,17 @@ namespace Extinction.Zombies
             if (playerNear) return false;
             return nowMs >= reviveAtMs;
         }
+
+        /// <summary>
+        /// Re-arms a revive that became due while paused: stepping out of
+        /// range gives a short grace instead of an instant get-up.
+        /// </summary>
+        public static long RearmAfterPause(long nowMs, long reviveAtMs, bool playerNear, long rearmMs)
+        {
+            if (reviveAtMs <= 0 || rearmMs <= 0) return reviveAtMs;
+            if (!playerNear) return reviveAtMs;
+            if (nowMs < reviveAtMs) return reviveAtMs;
+            return nowMs + rearmMs;
+        }
     }
 }

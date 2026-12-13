@@ -206,10 +206,34 @@ Zones, safe areas, dangerous areas, dynamic density, world events.
 - [x] UI skills (`U`: `↑/↓` + `Enter`, `Esc` fecha) + comandos `xp/level/skill/addexp/achievements` + toasts; overlay com `Lvl/XP/Pts/xDificuldade`.
 - [x] Fiação: Survival (−dreno), Medical (+cura), Scavenging (+rolls), Engineering (+peças), Combat (−dano recebido corpo-a-corpo), Stealth (−ruído); dificuldade → população/hordas/conversão.
 
-## Phase 9 — Persistence
-Save/load, migration, backups, corruption protection.
+## Phase 9 — Persistence (parcial em 0.10.3, fechar no 1.0)
 
-## Phase 10 — Polish
-UI, sounds, animations, balancing, optimization, bug fixing.
+Já entregue:
+
+- [x] Escrita atômica com `.bak` rotativo em todos os saves (`SaveFiles`)
+- [x] Fallback principal → backup + aviso → padrões; `SaveVersion` com recusa de versão futura
+- [x] `SaveMigration` normalizando saves legados sem `SaveVersion`
+- [x] Saves versionados: survival (+ arsenal), followers, shelter, vehicles, progression, system (F10), shops
+- [x] Testes: `SaveFilesTests`, `SaveMigrationTests`, `SurvivalSaveTests`, `ShopSaveTests`, `VehicleGarageSaveTests`, `SystemMenuSaveTests`
+
+Falta:
+
+- [ ] Zerar os itens de persistência do `manual-test-checklist.md` (relogar mantém tudo; corrompido carrega `.bak`; versão futura recusada)
+- [ ] Auditoria única de saves no boot (um aviso por arquivo ausente/corrompido, sem spam)
+
+## Phase 10 — Polish (parcial, fechar no 1.0)
+
+Já entregue:
+
+- [x] `[Loop]` configurável; HUDs com caches; `SensingRange` 120→90m
+- [x] Sons vanilla (`[Audio]`), anims best-effort (`[Anims]`), rebalance de economia
+- [x] Identidade `Extinction.UI` (`MenuTheme`/`MenuGeometry`/`MenuChrome`/`SlotGrid`)
+
+Falta:
+
+- [ ] Telemetria de tick por sistema + performance budget (§30 do `PROJECT_PLAN.md`)
+- [ ] `MenuShell` comum F9/F10 (navegação/anti-overlap compartilhados, sem mudar teclas)
+- [ ] Zerar o `manual-test-checklist.md` (~25 itens `[ ]` abertos) ou convertê-los em issues pós-1.0
+- [ ] Balance final + varredura de `ERROR`/`FATAL` em sessão longa
 
 See `PROJECT_PLAN.md` for the full design document.

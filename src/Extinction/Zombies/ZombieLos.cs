@@ -25,7 +25,7 @@ namespace Extinction.Zombies
                 if (ray.HitEntity != null && ray.HitEntity.Handle == target.Handle) return true;
                 return ray.HitPosition.DistanceTo(end) < 3f;
             }
-            catch { return true; }
+            catch { return false; }
         }
     }
 }

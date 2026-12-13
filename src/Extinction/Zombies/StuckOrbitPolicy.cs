@@ -12,7 +12,7 @@ namespace Extinction.Zombies
             float stuckDistance,
             long stuckTimeMs)
         {
-            if (nowMs - lastProgressMs < stuckTimeMs) return false;
+            if (GameClock.ElapsedMs(nowMs, lastProgressMs) < stuckTimeMs) return false;
             return lastProgress.DistanceTo(current) < stuckDistance;
         }
 
@@ -39,7 +39,7 @@ namespace Extinction.Zombies
         {
             if (System.Math.Abs(dz) < giveUpZ) return false;
             if (heightStuckSinceMs <= 0) return false;
-            return nowMs - heightStuckSinceMs >= giveUpMs;
+            return GameClock.ElapsedMs(nowMs, heightStuckSinceMs) >= giveUpMs;
         }
     }
 }

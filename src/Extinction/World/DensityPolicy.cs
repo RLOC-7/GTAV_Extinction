@@ -21,7 +21,8 @@ namespace Extinction.Zones
         public static int ScaleBudget(int budget, double zoneDensity)
         {
             if (budget <= 0) return 0;
-            return Math.Max(1, (int)Math.Round(budget * Math.Max(0, zoneDensity)));
+            // No floor: low density may suppress conversions entirely.
+            return Math.Max(0, (int)Math.Round(budget * Math.Max(0, zoneDensity)));
         }
 
         public static double ThreatTypeMultiplier(ZoneThreat threat, string typeName)
