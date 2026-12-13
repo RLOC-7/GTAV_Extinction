@@ -14,20 +14,20 @@ namespace Extinction.World
     {
         private const string PilotModel = "S_M_M_PILOT_01";
 
-        private readonly SupplyDropConfig _config;
+        private readonly Func<SupplyDropConfig> _getConfig;
         private readonly Random _rng;
         private readonly Func<string, WorldPosition, float, Vehicle> _spawnVehicle;
         private readonly Func<string, WorldPosition, float, Ped> _spawnPed;
         private readonly Action<string> _logFailure;
 
         public AirdropAircraftSpawner(
-            SupplyDropConfig config,
+            Func<SupplyDropConfig> getConfig,
             Random rng,
             Func<string, WorldPosition, float, Vehicle> spawnVehicle,
             Func<string, WorldPosition, float, Ped> spawnPed,
             Action<string> logFailure)
         {
-            _config = config ?? throw new ArgumentNullException(nameof(config));
+            _getConfig = getConfig ?? throw new ArgumentNullException(nameof(getConfig));
             _rng = rng ?? throw new ArgumentNullException(nameof(rng));
             _spawnVehicle = spawnVehicle ?? throw new ArgumentNullException(nameof(spawnVehicle));
             _spawnPed = spawnPed ?? throw new ArgumentNullException(nameof(spawnPed));
@@ -40,6 +40,9 @@ namespace Extinction.World
 
             try
             {
+                var config = _getConfig();
+                if (config == null) throw new InvalidOperationException("Airdrop configuration is unavailable.");
+
                 float dx;
                 float dy;
                 if (aircraftHeading.HasValue)
@@ -57,7 +60,7 @@ namespace Extinction.World
                 }
 
                 var start = new WorldPosition(
-                    target.X - dx * _config.FlybyDistance,
+                    target.X - dx * config.FlybyDistance,
                     target.Y - dy * _config.FlybyDistance,
                     target.Z + _config.FlybyAltitude);
 
