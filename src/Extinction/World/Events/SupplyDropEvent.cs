@@ -22,6 +22,7 @@ namespace Extinction.World.Events
         private readonly ISupplyDropWorld _world;
         private readonly AirdropBlips _blips;
         private readonly AirdropEvac _evac;
+        private readonly AirdropGuards _guards;
         private AirdropDropState _drop;
         private int _abortStreak;
 
@@ -33,6 +34,7 @@ namespace Extinction.World.Events
             _world = world ?? throw new ArgumentNullException(nameof(world));
             _blips = new AirdropBlips(context, world);
             _evac = new AirdropEvac(context, config, world);
+            _guards = new AirdropGuards(context, config, rng, world);
         }
 
         public WorldEventType Type => WorldEventType.SupplyDrop;
@@ -160,9 +162,9 @@ namespace Extinction.World.Events
             catch (Exception ex) { _context.Logger.Debug("Drop spot failed: {0}", ex.Message); }
             // Guards tight to crate (SP: Around(10f)), not 45f away.
             // Single Jeep lives in the guard spawn (DropJeepModel).
-            SpawnDropGuards(drop);
+            _guards.Spawn(drop);
             _blips.AttachGuards(drop);
-            MaybeSpawnDropHostiles(drop, nowMs);
+            _guards.MaybeSpawnHostiles(drop);
             _drop = drop;
             _world.EmitNoise(NoiseType.Vehicle, ground, 200f);
             _abortStreak = 0;
@@ -813,9 +815,9 @@ namespace Extinction.World.Events
             catch (Exception ex) { _context.Logger.Debug("Spawn flare on ground failed: {0}", ex.Message); }
             _world.ThrowFlare(player, drop.Target);
             drop.LastFlareMs = nowMs;
-            SpawnDropGuards(drop);
+            _guards.Spawn(drop);
             _blips.AttachGuards(drop);
-            MaybeSpawnDropHostiles(drop, nowMs);
+            _guards.MaybeSpawnHostiles(drop);
             _blips.RefreshName(drop, player, nowMs);
             try
             {
@@ -906,32 +908,6 @@ namespace Extinction.World.Events
             foreach (var veh in drop.Vehicles)
             {
                 _world.DeleteVehicle(veh);
-            }
-        }
-
-        private void SpawnDropGuards(AirdropDropState drop)
-        {
-            if (_config.GuardCount <= 0) return;
-            var guards = _world.SpawnGuards(drop.Target);
-            if (guards == null) return;
-            foreach (var guard in guards) drop.Peds.Add(guard);
-            var jeep = _world.SpawnJeep(drop.Target);
-            if (jeep != null) drop.Vehicles.Add(jeep);
-            _context.Logger.Info("Event: {0} military guards at drop.", _config.GuardCount);
-        }
-
-        private void MaybeSpawnDropHostiles(AirdropDropState drop, long nowMs)
-        {
-            double chance = _world.HostilesChance();
-            if (_rng.NextDouble() >= chance) return;
-            int count = SupplyDropPolicy.RollHostiles(_rng.NextDouble(), _config.HostileMin, _config.HostileMax);
-            var hostiles = _world.SpawnHostiles(drop.Target, count);
-            if (hostiles == null) return;
-            foreach (var hostile in hostiles) drop.Peds.Add(hostile);
-            if (hostiles.Count > 0)
-            {
-                _context.Logger.Info("Event: {0} hostiles converging on drop.", hostiles.Count);
-                _world.Notify(_config.NotifyHostiles);
             }
         }
     }
