@@ -1,39 +1,7 @@
-using System;
 using Extinction.Core;
 
 namespace Extinction.World
 {
-    /// <summary>
-    /// Military airdrop lifecycle. Mirrors the int Phase used by
-    /// EventManager.ActiveEvent but explicit so logic stays testable.
-    /// </summary>
-    public enum AirdropState
-    {
-        Waiting = 0,
-        Announced = 1,
-        Approaching = 2,
-        Preparing = 3,
-        Dropping = 4,
-        Descending = 5,
-        Landed = 6,
-        Looted = 7,
-        Completed = 8,
-        Expired = 9,
-        Cancelled = 10
-    }
-
-    /// <summary>
-    /// Fixed drop point from [Airdrop.*]. Pure data, no game API.
-    /// </summary>
-    public struct AirdropLocation
-    {
-        public string Name;
-        public WorldPosition Position;
-        public float Heading;
-        public float DropRadius;
-        public float AircraftHeading;
-    }
-
     /// <summary>
     /// Pure airdrop rules: distance gates, flyby plane-crossing, expiry
     /// and fixed-location selection. No GTA types; unit-testable.
