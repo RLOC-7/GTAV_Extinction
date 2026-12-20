@@ -268,9 +268,26 @@ namespace Extinction.World.Events
                 drop.PrevAlong = -_config.FlybyDistance;
                 drop.PrevAlongValid = true;
                 drop.Prepared = false;
+                // Audio de aproximação: o player ouve o avião antes de ver.
+                try
+                {
+                    CueApproachAudio();
+                }
+                catch { }
                 return true;
             }
             catch (Exception ex) { _context.Logger.Debug("Drop flyby failed: {0}", ex.Message); return false; }
+        }
+
+        /// <summary>
+        /// Toca o som de aproximação do avião militar quando ele aparece.
+        /// O player ouve o motor antes de ver o Titan, criando antecipação.
+        /// </summary>
+        private void CueApproachAudio()
+        {
+            if (!_context.Configuration.GetBool("Events", "EventAudioEnabled", true)) return;
+            // Som de aproximação militar / veículo. Desconhecido cai em silêncio.
+            GameAudio.Play(_context.Configuration, "NAV_UP_DOWN", GameAudio.FrontendSet);
         }
 
         /// <summary>
@@ -328,7 +345,11 @@ namespace Extinction.World.Events
                 if (planeUsable)
                 {
                     var pp = _world.PlanePos(plane);
-                    origin = new Vector3(pp.X, pp.Y, pp.Z - 2f);
+                    // Desvio aleatório de +-15m no release para o crate não
+                    // cair sempre no mesmo ponto exato (menos previsível).
+                    float offsetX = (float)(_rng.NextDouble() * 30f - 15f);
+                    float offsetY = (float)(_rng.NextDouble() * 30f - 15f);
+                    origin = new Vector3(pp.X + offsetX, pp.Y + offsetY, pp.Z - 2f);
                     try { velocity = _world.PlaneVel(plane); } catch { velocity = drop.FlyVelocity; }
                     // Crate cai verticalmente no ponto de release; nao herda
                     // velocidade horizontal do aviao (evita o efeito de voar
