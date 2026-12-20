@@ -17,6 +17,23 @@ namespace Extinction.World.Events
     /// </summary>
     public sealed class SupplyDropEvent : ITickableWorldEvent
     {
+        private const string SpotNamePrefix = "SupplyDrop";
+        private const string AbortReasonNoPlane = "no plane at spawn";
+        private const string AbortReasonNoCrate = "no crate at spawn";
+        private const string AbortReasonLandingFailed = "landing failed";
+        private const string AbortReasonNoCrateAfterRetries = "no crate at release after retries";
+        private const string ReleaseReasonTimeout = "timeout";
+        private const string ReleaseReasonCrossed = "crossed";
+        private const string ReleaseReasonRadius = "radius";
+        private const string PlaneSoundName = "PLANE";
+        private const string PlaneSoundSet = "PLANES";
+        private const string LandedSoundName = "SELECT";
+        private const string MilitaryCrateModel = "prop_mil_crate_01";
+        private const string MedicalCrateModel = "ex_prop_crate_closed_bc";
+        private const string DefaultCrateModelFallback1 = "prop_crate_01a";
+        private const string DefaultCrateModelFallback2 = "prop_box_wood05a";
+        private const string MerryweatherToastPrefix = "~y~Merryweather~s~ ";
+
         private readonly GameContext _context;
         private readonly SupplyDropConfig _config;
         private readonly Random _rng;
@@ -66,7 +83,7 @@ namespace Extinction.World.Events
 
             var tier = SupplyDropPolicy.TierForRoll(_rng.NextDouble(), _config.MedicalWeight, _config.BaseWeight);
             string tierTable = SupplyDropPolicy.TierTable(tier);
-            string name = _world.NextSpotName("SupplyDrop", nowMs);
+            string name = _world.NextSpotName(SpotNamePrefix, nowMs);
             AnnounceDrop(ground, fixedName, tier, tierTable);
 
             if (_config.FlybyEnabled)
@@ -157,13 +174,13 @@ namespace Extinction.World.Events
         private bool SpawnDirectDrop(WorldPosition ground, SupplyDropTier tier, string tierTable, string name, long nowMs)
         {
             // SP uses prop_mil_crate_01 for weapons, ex_prop_crate_closed_bc for loot - keep our tier mapping but force valid fallback
-            string crateModel = tier == SupplyDropTier.Military ? "prop_mil_crate_01" : "ex_prop_crate_closed_bc";
-            Prop crate = _world.SpawnCrateAt(ground, new[] { crateModel, "prop_mil_crate_01", "ex_prop_crate_closed_bc", "prop_box_wood05a" });
+            string crateModel = tier == SupplyDropTier.Military ? MilitaryCrateModel : MedicalCrateModel;
+            Prop crate = _world.SpawnCrateAt(ground, new[] { crateModel, MilitaryCrateModel, MedicalCrateModel, DefaultCrateModelFallback2 });
             if (crate == null || !_world.ExistsProp(crate))
             {
                 _context.Logger.Warning("Event: supply drop crate failed at {0}; aborting with retry.", ground);
                 var tmp = new AirdropDropState { SpotName = name, Target = ground };
-                return AbortDropForRetry(tmp, "no crate at spawn");
+                return AbortDropForRetry(tmp, AbortReasonNoCrate);
             }
             // Area blip only (region circle, long-range). The exact crate
             // blip attaches once the player is within CrateBlipRadius.
@@ -210,7 +227,7 @@ namespace Extinction.World.Events
             _abortStreak = 0;
             _context.Logger.Info("Event: supply drop ({0}) placed at {1} (SP parity).", tierTable, ground);
             _world.Notify(EventText.SafeFormat(_config.NotifyPlaced, "Suprimentos {0} pousaram! Ver fumaça amarela!", SupplyDropPolicy.TierLabel(tier)));
-            _world.ShowToast("~y~Merryweather~s~ " + tierTable + " drop nearby.");
+            _world.ShowToast(MerryweatherToastPrefix + tierTable + " drop nearby.");
             return true;
         }
 
@@ -240,7 +257,7 @@ namespace Extinction.World.Events
             if (!SpawnFlyby(drop, ground, aircraftHeading))
             {
                 _context.Logger.Warning("Event: supply drop flyby failed at {0}; aborting with retry.", ground);
-                return AbortDropForRetry(drop, "no plane at spawn");
+                return AbortDropForRetry(drop, AbortReasonNoPlane);
             }
             // Region-level circle only; the exact crate blip attaches at release.
             drop.Blip = _world.CreateAreaBlip(ground);
@@ -329,7 +346,7 @@ namespace Extinction.World.Events
             {
                 // Som de motor de avião vinculado à entidade (posicional).
                 // PLAY_SOUND_FROM_ENTITY faz o som vir da direção do avião.
-                Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, "PLANE", plane, "PLANES", true, 0);
+                Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, PlaneSoundName, plane, PlaneSoundSet, true, 0);
             }
             catch { }
         }
@@ -416,7 +433,7 @@ namespace Extinction.World.Events
                 if (crate == null || !_world.ExistsProp(crate))
                 {
                     _context.Logger.Warning("Event: supply drop crate failed; retrying with defaults.");
-                    crate = _world.SpawnCrateAt(cratePos, new[] { "prop_crate_01a", "prop_box_wood05a" });
+                    crate = _world.SpawnCrateAt(cratePos, new[] { DefaultCrateModelFallback1, DefaultCrateModelFallback2 });
                 }
                 if (crate == null || !_world.ExistsProp(crate))
                 {
@@ -498,7 +515,7 @@ namespace Extinction.World.Events
                 if (!_flight.Fall(drop, player, nowMs)) return false;
                 if (!LandPackage(drop, player, nowMs))
                 {
-                    return AbortDropForRetry(drop, "landing failed");
+                    return AbortDropForRetry(drop, AbortReasonLandingFailed);
                 }
                 return false;
             }
@@ -642,7 +659,7 @@ namespace Extinction.World.Events
                 _context.Logger.Warning("Event: crate release failed (attempt {0}); retrying.", drop.ReleaseAttempts);
                 return false;
             }
-            return AbortDropForRetry(drop, "no crate at release after retries");
+            return AbortDropForRetry(drop, AbortReasonNoCrateAfterRetries);
         }
 
         private bool UpdateFlyby(AirdropDropState drop, Ped player, long nowMs)
@@ -661,7 +678,7 @@ namespace Extinction.World.Events
                 _context.Logger.Debug("Event: supply drop plane never streamed; releasing crate at target.");
                 if (ReleaseCrate(drop, nowMs, quietRetry: false)) return false;
                 // Se nao conseguiu spawnar a caixa mesmo assim, aborta com retry.
-                return AbortDropForRetry(drop, "no plane at spawn");
+                return AbortDropForRetry(drop, AbortReasonNoPlane);
             }
             _flight.Advance(drop, nowMs);
             PlayFlybyEngineSound(plane, nowMs);
@@ -677,8 +694,8 @@ namespace Extinction.World.Events
             if (CheckFlybyReleaseTrigger(dist2D, crossed, timedOut))
             {
                 if (drop.ReleaseTriggerMs <= 0) drop.ReleaseTriggerMs = nowMs;
-                string reason = timedOut ? "timeout"
-                    : crossed ? "crossed" : "radius";
+                string reason = timedOut ? ReleaseReasonTimeout
+                    : crossed ? ReleaseReasonCrossed : ReleaseReasonRadius;
                 LogFlybyRelease(plane, drop, reason, dist2D);
                 return TryReleaseWithRetry(drop, nowMs, reason);
             }
@@ -695,7 +712,7 @@ namespace Extinction.World.Events
             _lastEngineSoundMs = nowMs;
             try
             {
-                Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, "PLANE", plane, "PLANES", true, 0);
+                Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, PlaneSoundName, plane, PlaneSoundSet, true, 0);
             }
             catch { }
         }
@@ -844,7 +861,7 @@ namespace Extinction.World.Events
             _abortStreak = 0;
             _context.Logger.Info("Event: supply drop ({0}) landed.", drop.TierTable);
             _world.Notify(_config.NotifyLanded);
-            _world.Cue("SELECT", GameAudio.FrontendSet);
+            _world.Cue(LandedSoundName, GameAudio.FrontendSet);
             return true;
         }
 
