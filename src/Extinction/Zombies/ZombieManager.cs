@@ -348,7 +348,8 @@ namespace Extinction.Zombies
                 CorpseLootGraceMs = config.GetInt("Despawn", "CorpseLootGraceMs", 30000),
                 CorpseLootCapMs = config.GetInt("Despawn", "CorpseLootCapMs", 300000),
                 CorpseCullDistance = ReadFloat(config, "Despawn", "CorpseCullDistance", 100f),
-                SeenGraceMs = config.GetInt("Despawn", "SeenGraceMs", 10000)
+                SeenGraceMs = config.GetInt("Despawn", "SeenGraceMs", 10000),
+                ImportantDespawnTimeoutMs = config.GetInt("Despawn", "ImportantDespawnTimeoutMs", 300000)
                 // Note: ExHordeGraceMs is owned by HordeManager (HordeConfig),
                 // not the despawn config.
             };

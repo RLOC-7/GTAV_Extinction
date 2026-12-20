@@ -56,10 +56,17 @@ namespace Extinction.Zombies
                 return true;
             }
 
-            // Important actors (horde members) stay alive no matter the distance.
+            // Important actors (horde members) skip distance culling while
+            // relevant, but after ImportantDespawnTimeoutMs without being
+            // seen they may be culled too, so an abandoned off-map horde
+            // does not hold population slots forever.
             if (isImportant)
             {
-                return false;
+                long lastSeen = zombie.LastSeenMs > 0 ? zombie.LastSeenMs : zombie.SpawnTimeMs;
+                if (Core.GameClock.ElapsedMs(nowMs, lastSeen) < config.ImportantDespawnTimeoutMs)
+                {
+                    return false;
+                }
             }
 
             if (Core.GameClock.ElapsedMs(nowMs, zombie.ExemptUntilMs) < 0)

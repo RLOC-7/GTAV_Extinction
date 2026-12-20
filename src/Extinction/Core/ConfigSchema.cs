@@ -166,7 +166,7 @@ namespace Extinction.Core
 
             Add("Despawn");
             Ms("DeadDespawnDelayMs"); Dist("CullDistance"); Ms("CorpseLootGraceMs");
-            Ms("CorpseLootCapMs"); Dist("CorpseCullDistance"); Ms("SeenGraceMs"); Ms("ExHordeGraceMs");
+            Ms("CorpseLootCapMs"); Dist("CorpseCullDistance"); Ms("SeenGraceMs"); Ms("ExHordeGraceMs"); Ms("ImportantDespawnTimeoutMs");
 
             Add("Revive");
             Flag("Enabled"); Chance("GetUpChance"); Ms("GetUpDelayMs");
