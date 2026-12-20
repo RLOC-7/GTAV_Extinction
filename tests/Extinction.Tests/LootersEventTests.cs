@@ -12,7 +12,8 @@ namespace Extinction.Tests
         private sealed class FakeWorld : ILootersWorld
         {
             public WorldPosition? Spot;
-            public WorldPosition? RingResult = new WorldPosition(10f, 20f, 30f);
+            public WorldPosition? RingResult = new WorldPosition(60f, 0f, 30f);
+        public WorldPosition LastSpawnPosition = new WorldPosition(0f, 0f, 30f);
             public bool SpawnFails;
             public System.Func<Ped, bool> Alive = (p) => true;
             public System.Func<Ped, WorldPosition> PosOf = (p) => new WorldPosition(0f, 0f, 0f);
@@ -31,6 +32,7 @@ namespace Extinction.Tests
             public WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
             {
                 RingCenters.Add(center);
+                LastSpawnPosition = RingResult.Value;
                 return RingResult;
             }
 
@@ -47,7 +49,7 @@ namespace Extinction.Tests
 
             public bool IsAlive(Ped ped) => Alive(ped);
 
-            public WorldPosition PedPos(Ped ped) => PosOf(ped);
+            public WorldPosition PedPos(Ped ped) => LastSpawnPosition;
 
             public void OrderCombat(Ped ped, Ped player) => Combats++;
 
@@ -64,6 +66,9 @@ namespace Extinction.Tests
             }
 
             public void Notify(string text) => Notified.Add(text);
+
+            public bool HasLineOfSight(WorldPosition from, WorldPosition to) => false;
+            public bool IsSafePosition(WorldPosition pos) => false;
         }
 
         private static GameContext CreateContext()
@@ -132,7 +137,7 @@ namespace Extinction.Tests
         public void UpdateAttacksWhenCloseAndThrottles()
         {
             var world = new FakeWorld();
-            var config = new LootersConfig { Count = 1, AggroM = 25f };
+            var config = new LootersConfig { Count = 1, AggroM = 100f };
             var ev = Create(world, config);
             Assert.True(ev.Fire(null, PlayerPos, 0));
 
@@ -162,7 +167,7 @@ namespace Extinction.Tests
         {
             // Aggro off (never attacks), ped standing on the anchor.
             var world = new FakeWorld();
-            var config = new LootersConfig { Count = 1, AggroM = 0f };
+            var config = new LootersConfig { Count = 1, AggroM = 0f, ArriveM = 100f };
             var ev = Create(world, config);
             Assert.True(ev.Fire(null, PlayerPos, 0));
 

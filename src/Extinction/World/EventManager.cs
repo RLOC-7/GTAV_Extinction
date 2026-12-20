@@ -523,6 +523,8 @@ namespace Extinction.World
             catch { return false; }
         }
 
+        internal bool IsPositionSafe(WorldPosition pos) => IsSafePosition(pos);
+
         internal WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
         {
             for (int i = 0; i < 12; i++)

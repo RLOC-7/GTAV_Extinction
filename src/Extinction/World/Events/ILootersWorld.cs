@@ -45,5 +45,11 @@ namespace Extinction.World.Events
 
         /// <summary>Director-gated event notification.</summary>
         void Notify(string text);
+
+        /// <summary>True when the player has direct line of sight to the point.</summary>
+        bool HasLineOfSight(WorldPosition from, WorldPosition to);
+
+        /// <summary>True when the point falls inside a player safe zone.</summary>
+        bool IsSafePosition(WorldPosition pos);
     }
 }

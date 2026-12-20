@@ -11,8 +11,8 @@ namespace Extinction.World
         public string[] Models = new[] { "A_M_M_HILLBILLY_01", "A_M_Y_HIPSTER_01", "A_M_M_TRAMP_01" };
         public int Count = 3;
         public float SpotSearchRadius = 80f;
-        public float RingMin = 5f;
-        public float RingMax = 15f;
+        public float RingMin = 60f;
+        public float RingMax = 200f;
         public float AggroM = 25f;
         public float ArriveM = 4f;
         public float StripRadiusM = 20f;
