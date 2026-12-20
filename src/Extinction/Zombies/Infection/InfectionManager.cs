@@ -39,7 +39,7 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <inheritdoc />
-        public TickFrequency TickFrequency => TickFrequency.EveryFrame;
+        public TickFrequency TickFrequency => TickFrequency.Slow;
 
         /// <summary>Whether infection is currently active.</summary>
         public bool IsEnabled => _config.Enabled;
