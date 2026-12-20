@@ -238,6 +238,8 @@ namespace Extinction.Tests
             void ISupplyDropWorld.Notify(string text) => Notified.Add(text);
             void ISupplyDropWorld.Cue(string sound, string soundSet) => Cues.Add(sound + "@" + soundSet);
             void ISupplyDropWorld.ShowToast(string text) => Toasts++;
+            void ISupplyDropWorld.PlayPlaneEngineSound(Vehicle plane) => EngineSounds++;
+            public int EngineSounds;
         }
 
         private static GameContext CreateContext()

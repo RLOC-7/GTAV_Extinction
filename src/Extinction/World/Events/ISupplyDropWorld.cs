@@ -199,5 +199,8 @@ namespace Extinction.World.Events
 
         /// <summary>One-shot Merryweather toast.</summary>
         void ShowToast(string text);
+
+        /// <summary>Plays the Titan engine sound positioned on the vehicle entity.</summary>
+        void PlayPlaneEngineSound(Vehicle plane);
     }
 }

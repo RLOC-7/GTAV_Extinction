@@ -3,7 +3,6 @@ using Extinction.Core;
 using Extinction.Noise;
 using GTA;
 using GTA.Math;
-using GTA.Native;
 
 namespace Extinction.World.Events
 {
@@ -25,8 +24,6 @@ namespace Extinction.World.Events
         private const string ReleaseReasonTimeout = "timeout";
         private const string ReleaseReasonCrossed = "crossed";
         private const string ReleaseReasonRadius = "radius";
-        private const string PlaneSoundName = "PLANE";
-        private const string PlaneSoundSet = "PLANES";
         private const string LandedSoundName = "SELECT";
         private const string MilitaryCrateModel = "prop_mil_crate_01";
         private const string MedicalCrateModel = "ex_prop_crate_closed_bc";
@@ -386,13 +383,7 @@ namespace Extinction.World.Events
         private void CuePlaneApproachAudio(Vehicle plane)
         {
             if (!_context.Configuration.GetBool("Events", "EventAudioEnabled", true)) return;
-            try
-            {
-                // Som de motor de avião vinculado à entidade (posicional).
-                // PLAY_SOUND_FROM_ENTITY faz o som vir da direção do avião.
-                Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, PlaneSoundName, plane, PlaneSoundSet, true, 0);
-            }
-            catch { }
+            try { _world.PlayPlaneEngineSound(plane); } catch { }
         }
 
         /// <summary>
@@ -754,11 +745,7 @@ namespace Extinction.World.Events
         {
             if (GameClock.ElapsedMs(nowMs, _lastEngineSoundMs) <= 2000) return;
             _lastEngineSoundMs = nowMs;
-            try
-            {
-                Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, PlaneSoundName, plane, PlaneSoundSet, true, 0);
-            }
-            catch { }
+            try { _world.PlayPlaneEngineSound(plane); } catch { }
         }
 
         /// <summary>

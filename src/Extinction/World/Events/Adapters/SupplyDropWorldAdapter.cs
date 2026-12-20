@@ -590,5 +590,14 @@ namespace Extinction.World.Events.Adapters
         {
             GTA.UI.Notification.Show(text);
         }
+
+        public void PlayPlaneEngineSound(Vehicle plane)
+        {
+            try
+            {
+                Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, "PLANE", plane, "PLANES", true, 0);
+            }
+            catch { }
+        }
     }
 }
