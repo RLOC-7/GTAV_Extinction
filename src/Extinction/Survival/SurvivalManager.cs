@@ -243,7 +243,7 @@ namespace Extinction.Survival
                 if (_stats.Blood >= _ivTargetBlood) _ivTargetBlood = -1;
                 else _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 3.0 * deltaSec);
             }
-            if (!isMoving && !isSprinting && _stats.Blood < 100)
+            if (!isMoving && !isSprinting && _stats.Blood < 100 && IsPlayerInSafeZone(player))
             {
                 _stats.Blood = SurvivalStats.Clamp01(_stats.Blood + 1.0 * deltaSec);
             }
