@@ -12,7 +12,9 @@ namespace Extinction.World.Events
     /// military squad with an escape Jeep, and evacuated in stages on
     /// expiry. Phases: Flyby, Falling, Landed, Looted, Evac.
     /// One drop at a time. Logic moved verbatim from the scheduler; game
-    /// access flows through <see cref="ISupplyDropWorld"/>.
+    /// access flows through <see cref="ISupplyDropWorld"/>. Drop state is
+    /// encapsulated in <see cref="AirdropDropState"/>: mutation goes through
+    /// domain methods so callers cannot leave the drop in an invalid state.
     /// </summary>
     public sealed class SupplyDropEvent : ITickableWorldEvent
     {
@@ -220,7 +222,9 @@ namespace Extinction.World.Events
             if (crate == null || !_world.ExistsProp(crate))
             {
                 _context.Logger.Warning("Event: supply drop crate failed at {0}; aborting with retry.", ground);
-                var tmp = new AirdropDropState { SpotName = name, Target = ground };
+                var tmp = new AirdropDropState();
+                tmp.SetSpotName(name);
+                tmp.SetTarget(ground);
                 return AbortDropForRetry(tmp, AbortReasonNoCrate);
             }
             // Area blip only (region circle, long-range). The exact crate
@@ -232,23 +236,21 @@ namespace Extinction.World.Events
                 : 0;
             // Legacy path (DropFlybyEnabled=false): crate directly on ground,
             // no flyby - fixes invisible crate & falling physics.
-            var drop = new AirdropDropState
-            {
-                ExpireMs = nowMs + _config.SpotLifeMs,
-                Blip = blip,
-                SpotName = name,
-                Target = ground,
-                Phase = AirdropPhase.Landed, // already landed like SP
-                TierTable = tierTable,
-                DropRolls = _config.DropRolls,
-                BonusWeapons = bonusWeapons,
-                ModdedChance = _config.ModdedChance,
-                Crate = crate
-            };
+            var drop = new AirdropDropState();
+            drop.SetExpireMs(nowMs + _config.SpotLifeMs);
+            drop.SetBlip(blip);
+            drop.SetSpotName(name);
+            drop.SetTarget(ground);
+            drop.SetPhase(AirdropPhase.Landed); // already landed like SP
+            drop.SetTierTable(tierTable);
+            drop.SetDropRolls(_config.DropRolls);
+            drop.SetBonusWeapons(bonusWeapons);
+            drop.SetModdedChance(_config.ModdedChance);
+            drop.SetCrate(crate);
             _world.SetCrateFrozen(crate, true);
             _world.SetLodDist(crate, 1000);
             // SP parity: flare 5f around crate with exp_grd_flare - single particle + flare prop
-            try { drop.FlareProp = _world.SpawnFlare(crate, ToWorld(CratePos(drop))); }
+            try { drop.SetFlareProp(_world.SpawnFlare(crate, ToWorld(CratePos(drop)))); }
             catch (Exception ex) { _context.Logger.Debug("Spawn flare on ground failed: {0}", ex.Message); }
             // Register loot immediately (SP has no spot, direct loot - we keep loot spot at crate)
             try
@@ -283,25 +285,23 @@ namespace Extinction.World.Events
             int bonusWeapons = tier == SupplyDropTier.Military
                 ? _config.DropWeaponMin + _rng.Next(_config.DropWeaponMax - _config.DropWeaponMin + 1)
                 : 0;
-            var drop = new AirdropDropState
-            {
-                ExpireMs = nowMs + _config.FlybyTimeoutMs + _config.SpotLifeMs,
-                SpotName = name,
-                Target = ground,
-                Phase = AirdropPhase.Flyby,
-                TierTable = tierTable,
-                DropRolls = _config.DropRolls,
-                BonusWeapons = bonusWeapons,
-                ModdedChance = _config.ModdedChance,
-                FlyStartMs = nowMs
-            };
+            var drop = new AirdropDropState();
+            drop.SetExpireMs(nowMs + _config.FlybyTimeoutMs + _config.SpotLifeMs);
+            drop.SetSpotName(name);
+            drop.SetTarget(ground);
+            drop.SetPhase(AirdropPhase.Flyby);
+            drop.SetTierTable(tierTable);
+            drop.SetDropRolls(_config.DropRolls);
+            drop.SetBonusWeapons(bonusWeapons);
+            drop.SetModdedChance(_config.ModdedChance);
+            drop.SetFlyStartMs(nowMs);
             if (!SpawnFlyby(drop, ground, aircraftHeading))
             {
                 _context.Logger.Warning("Event: supply drop flyby failed at {0}; aborting with retry.", ground);
                 return AbortDropForRetry(drop, AbortReasonNoPlane);
             }
             // Region-level circle only; the exact crate blip attaches at release.
-            drop.Blip = _world.CreateAreaBlip(ground);
+            drop.SetBlip(_world.CreateAreaBlip(ground));
             _drop = drop;
             try { _world.EmitNoise(NoiseType.Vehicle, ground, 200f); } catch { }
             _abortStreak = 0;
@@ -353,17 +353,13 @@ namespace Extinction.World.Events
                 // Math.Atan2(dy, dx): 0 = Leste, PI/2 = Norte.
                 float heading = (float)((90.0 - Math.Atan2(dy, dx) * 180.0 / Math.PI + 360.0) % 360.0);
                 _world.SetPlaneHeading(plane, heading);
-                drop.Vehicles.Add(plane);
-                drop.Pilot = pilot;
-                drop.FlyVelocity = new Vector3(dx * _config.FlybySpeed, dy * _config.FlybySpeed, 0f);
-                drop.FlyDirX = dx;
-                drop.FlyDirY = dy;
-                drop.RouteStartX = start.X;
-                drop.RouteStartY = start.Y;
-                drop.RouteStartZ = start.Z;
-                drop.PrevAlong = -_config.FlybyDistance;
-                drop.PrevAlongValid = true;
-                drop.Prepared = false;
+                drop.AddVehicle(plane);
+                drop.SetPilot(pilot);
+                drop.SetFlyVelocity(new Vector3(dx * _config.FlybySpeed, dy * _config.FlybySpeed, 0f));
+                drop.SetFlyDir(dx, dy);
+                drop.SetRouteStart(start.X, start.Y, start.Z);
+                drop.SetPrevAlong(-_config.FlybyDistance, true);
+                drop.SetPrepared(false);
                 // Audio de aproximação posicional: o player ouve o motor do
                 // avião vindo da direção correta, não como som de UI.
                 try
@@ -461,7 +457,7 @@ namespace Extinction.World.Events
                         if (drop.Pilot != null && _world.ExistsPed(drop.Pilot)) _world.DeletePed(drop.Pilot);
                     }
                     catch { }
-                    drop.Pilot = null;
+                    drop.SetPilot(null);
                 }
                 var cratePos = new WorldPosition(origin.X, origin.Y, origin.Z);
                 Prop crate = _world.SpawnCrateAt(cratePos, SupplyDropPolicy.CrateModels(SupplyDropPolicy.TierForTable(drop.TierTable)));
@@ -478,13 +474,13 @@ namespace Extinction.World.Events
                     return false;
                 }
                 Prop chute = _world.SpawnChute(new WorldPosition(origin.X, origin.Y, origin.Z + 3f));
-                drop.Crate = crate;
-                drop.Chute = chute;
-                drop.CrateVelocity = velocity;
-                drop.Phase = AirdropPhase.Falling;
-                drop.FallStartMs = nowMs;
-                drop.LastPhysMs = nowMs;
-                drop.SmokeHandle = _world.StartSmoke(crate);
+                drop.SetCrate(crate);
+                drop.SetChute(chute);
+                drop.SetCrateVelocity(velocity);
+                drop.SetPhase(AirdropPhase.Falling);
+                drop.SetFallStartMs(nowMs);
+                drop.SetLastPhysMs(nowMs);
+                drop.SetSmokeHandle(_world.StartSmoke(crate));
                 _context.Logger.Info("Event: supply drop ({0}) released.", drop.TierTable);
                 _world.Notify(_config.NotifyLaunched);
                 return true;
@@ -557,11 +553,11 @@ namespace Extinction.World.Events
             if (SupplyDropPolicy.FlareDue(nowMs, drop.LastFlareMs, _config.FlareIntervalMs))
             {
                 _world.ThrowFlare(player, drop.Target);
-                drop.LastFlareMs = nowMs;
+                drop.SetLastFlareMs(nowMs);
             }
             if (SupplyDropPolicy.WarnDue(nowMs, drop.ExpireMs, _config.WarnBeforeMs, drop.Warned60))
             {
-                drop.Warned60 = true;
+                drop.SetWarned60(true);
                 _world.Notify(_config.NotifyExpiring);
             }
             if (drop.Phase == AirdropPhase.Landed)
@@ -579,12 +575,12 @@ namespace Extinction.World.Events
             {
                 if (drop.Phase == AirdropPhase.Landed)
                 {
-                    drop.Phase = AirdropPhase.Looted;
-                    drop.ExpireMs = Math.Min(drop.ExpireMs, nowMs + 30000);
+                    drop.SetPhase(AirdropPhase.Looted);
+                    drop.SetExpireMs(Math.Min(drop.ExpireMs, nowMs + 30000));
                     if (drop.Blip != null)
                     {
                         _world.DeleteBlip(drop.Blip);
-                        drop.Blip = null;
+                        drop.SetBlip(null);
                     }
                     _world.Notify(_config.NotifyEmptied);
                     _context.Logger.Info("Event: supply drop ({0}) looted.", drop.TierTable);
@@ -621,7 +617,7 @@ namespace Extinction.World.Events
                             _world.SetCrateFrozen(drop.Crate, false);
                             _world.SetPropPos(drop.Crate, new Vector3(cp.X, cp.Y, wantZ));
                             _world.SetCrateFrozen(drop.Crate, true);
-                            drop.Target = new WorldPosition(reprobe.X, reprobe.Y, reprobe.Z);
+                            drop.SetTarget(new WorldPosition(reprobe.X, reprobe.Y, reprobe.Z));
                             try
                             {
                                 if (!string.IsNullOrEmpty(drop.SpotName)
@@ -635,7 +631,7 @@ namespace Extinction.World.Events
                             catch { }
                             _context.Logger.Info("Event: crate settled to ground ({0:F1}m correction).", diff);
                         }
-                        if (sane) drop.CrateSettled = true;
+                        if (sane) drop.SetCrateSettled(true);
                     }
                 }
                 catch (Exception ex) { _context.Logger.Debug("Drop settle failed: {0}", ex.Message); }
@@ -667,7 +663,7 @@ namespace Extinction.World.Events
                     var pp = _world.PlayerPos(player);
                     if (AirdropPolicy.Within2D(pp.X, pp.Y, drop.Target.X, drop.Target.Y, zoneR))
                     {
-                        drop.WarnedZone = true;
+                        drop.SetWarnedZone(true);
                         _world.Notify(_config.NotifyHostileZone);
                     }
                 }
@@ -684,8 +680,8 @@ namespace Extinction.World.Events
         {
             if (!AirdropPolicy.RetryDue(nowMs, drop.LastReleaseMs, _config.ReleaseRetryEveryMs))
                 return false;
-            drop.LastReleaseMs = nowMs;
-            drop.ReleaseAttempts++;
+            drop.SetLastReleaseMs(nowMs);
+            drop.IncrementReleaseAttempts();
             _context.Logger.Info("Event: releasing crate ({0}, attempt {1}).", reason, drop.ReleaseAttempts);
             if (ReleaseCrate(drop, nowMs, quietRetry: true)) return false;
             if (AirdropPolicy.ShouldRetryRelease(drop.ReleaseAttempts, _config.ReleaseRetryMax,
@@ -709,7 +705,7 @@ namespace Extinction.World.Events
                 // Aviao nao streamou (player longe): solta a caixa diretamente
                 // no chão do ponto alvo, sem depender do aviao. Garante que o
                 // drop nao fique travado no ar.
-                if (drop.ReleaseTriggerMs <= 0) drop.ReleaseTriggerMs = nowMs;
+                if (drop.ReleaseTriggerMs <= 0) drop.SetReleaseTriggerMs(nowMs);
                 _context.Logger.Debug("Event: supply drop plane never streamed; releasing crate at target.");
                 if (ReleaseCrate(drop, nowMs, quietRetry: false)) return false;
                 // Se nao conseguiu spawnar a caixa mesmo assim, aborta com retry.
@@ -724,11 +720,11 @@ namespace Extinction.World.Events
             PrepareFlybyRelease(drop, dist2D);
             bool crossed = alongValid && drop.PrevAlongValid
                 && AirdropPolicy.HasPassedTarget(drop.PrevAlong, currAlong);
-            if (alongValid) { drop.PrevAlong = currAlong; drop.PrevAlongValid = true; }
+            if (alongValid) { drop.SetPrevAlong(currAlong, true); }
             bool timedOut = SupplyDropPolicy.FlybyTimedOut(nowMs, drop.FlyStartMs, _config.FlybyTimeoutMs);
             if (CheckFlybyReleaseTrigger(dist2D, crossed, timedOut))
             {
-                if (drop.ReleaseTriggerMs <= 0) drop.ReleaseTriggerMs = nowMs;
+                if (drop.ReleaseTriggerMs <= 0) drop.SetReleaseTriggerMs(nowMs);
                 string reason = timedOut ? ReleaseReasonTimeout
                     : crossed ? ReleaseReasonCrossed : ReleaseReasonRadius;
                 LogFlybyRelease(plane, drop, reason, dist2D);
@@ -772,7 +768,7 @@ namespace Extinction.World.Events
         {
             if (!drop.Prepared && AirdropPolicy.ShouldPrepare(dist2D, _config.AircraftTriggerDistance))
             {
-                drop.Prepared = true;
+                drop.SetPrepared(true);
                 _context.Logger.Info("Event: Titan {0:F0}m out, preparing drop.", dist2D);
                 // Re-warm crate models while the area streams in; the
                 // announce-time preload may have expired from the cache.
@@ -836,12 +832,12 @@ namespace Extinction.World.Events
                     _context.Logger.Warning("Event: supply drop landing invalid (buried/steep) at {0}; aborting.", ground);
                     return false;
                 }
-                drop.Target = ground;
+                drop.SetTarget(ground);
                 _world.SetPropPos(drop.Crate, new Vector3(ground.X, ground.Y, ground.Z + 0.05f));
                 _world.SetCrateFrozen(drop.Crate, true);
                 _world.SetLodDist(drop.Crate, 1000);
                 _world.ReleaseCrateModel(drop.Crate);
-                drop.Phase = AirdropPhase.Landed;
+                drop.SetPhase(AirdropPhase.Landed);
             }
             catch (Exception ex)
             {
@@ -851,13 +847,13 @@ namespace Extinction.World.Events
             if (drop.Chute != null)
             {
                 if (_world.ExistsProp(drop.Chute)) _world.DeleteProp(drop.Chute);
-                drop.Chute = null;
+                drop.SetChute(null);
             }
-            drop.FlareProp = null;
-            try { drop.FlareProp = _world.SpawnFlare(drop.Crate, ToWorld(CratePos(drop))); }
+            drop.SetFlareProp(null);
+            try { drop.SetFlareProp(_world.SpawnFlare(drop.Crate, ToWorld(CratePos(drop)))); }
             catch (Exception ex) { _context.Logger.Debug("Spawn flare on ground failed: {0}", ex.Message); }
             _world.ThrowFlare(player, drop.Target);
-            drop.LastFlareMs = nowMs;
+            drop.SetLastFlareMs(nowMs);
             _guards.Spawn(drop);
             _blips.AttachGuards(drop);
             _guards.MaybeSpawnHostiles(drop);
@@ -887,8 +883,8 @@ namespace Extinction.World.Events
                 _context.Logger.Warning("Event: supply drop spot failed: {0}.", ex.Message);
                 return false;
             }
-            drop.ExpireMs = nowMs + _config.SpotLifeMs;
-            drop.Warned60 = false;
+            drop.SetExpireMs(nowMs + _config.SpotLifeMs);
+            drop.SetWarned60(false);
             _abortStreak = 0;
             _context.Logger.Info("Event: supply drop ({0}) landed.", drop.TierTable);
             _world.Notify(_config.NotifyLanded);
@@ -904,36 +900,36 @@ namespace Extinction.World.Events
         {
             // Mirrors the shared cleanup for drop-owned entities.
             _world.StopSmoke(drop.Crate, drop.SmokeHandle);
-            drop.SmokeHandle = -1;
+            drop.SetSmokeHandle(-1);
             if (drop.Blip != null)
             {
                 _world.DeleteBlip(drop.Blip);
-                drop.Blip = null;
+                drop.SetBlip(null);
             }
             foreach (var blip in drop.ExtraBlips)
             {
                 _world.DeleteBlip(blip);
             }
-            drop.ExtraBlips.Clear();
+            drop.ClearExtraBlips();
             foreach (var blip in drop.GuardBlips)
             {
                 _world.DeleteBlip(blip);
             }
-            drop.GuardBlips.Clear();
+            drop.ClearGuardBlips();
             if (drop.Crate != null)
             {
                 if (_world.ExistsProp(drop.Crate)) _world.DeleteProp(drop.Crate);
-                drop.Crate = null;
+                drop.SetCrate(null);
             }
             if (drop.Chute != null)
             {
                 if (_world.ExistsProp(drop.Chute)) _world.DeleteProp(drop.Chute);
-                drop.Chute = null;
+                drop.SetChute(null);
             }
             if (drop.FlareProp != null)
             {
                 if (_world.ExistsProp(drop.FlareProp)) _world.DeleteProp(drop.FlareProp);
-                drop.FlareProp = null;
+                drop.SetFlareProp(null);
             }
             if (!string.IsNullOrEmpty(drop.SpotName))
             {
@@ -943,15 +939,17 @@ namespace Extinction.World.Events
             {
                 _world.ReleasePed(ped);
             }
+            drop.ClearPeds();
             if (drop.Pilot != null)
             {
                 _world.DeletePed(drop.Pilot);
-                drop.Pilot = null;
+                drop.SetPilot(null);
             }
             foreach (var veh in drop.Vehicles)
             {
                 _world.DeleteVehicle(veh);
             }
+            drop.ClearVehicles();
         }
     }
 }

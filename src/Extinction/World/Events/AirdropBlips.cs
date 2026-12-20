@@ -9,7 +9,8 @@ namespace Extinction.World.Events
     /// becomes the crate entity blip, its countdown name and the pruning of
     /// dead guard blips. Lives outside <see cref="SupplyDropEvent"/> so the
     /// lifecycle code stays readable; every game call goes through
-    /// <see cref="ISupplyDropWorld"/>.
+    /// <see cref="ISupplyDropWorld"/>. Drop state is read through the
+    /// encapsulated <see cref="AirdropDropState"/> properties.
     /// </summary>
     internal sealed class AirdropBlips
     {
@@ -32,7 +33,7 @@ namespace Extinction.World.Events
                 {
                     if (!_world.ExistsPed(ped)) continue;
                     var blip = _world.AttachGuardBlip(ped);
-                    if (blip != null) drop.GuardBlips.Add(blip);
+                    if (blip != null) drop.AddGuardBlip(blip);
                 }
                 catch (Exception ex) { _context.Logger.Debug("Drop guard blip failed: {0}", ex.Message); }
             }
@@ -52,13 +53,13 @@ namespace Extinction.World.Events
                 if (drop.Crate == null || !_world.ExistsProp(drop.Crate)) return;
                 Blip blip = _world.AttachCrateBlip(drop.Crate);
                 if (blip == null) return;
-                drop.ExtraBlips.Add(blip);
+                drop.AddExtraBlip(blip);
                 if (drop.Blip != null)
                 {
                     _world.DeleteBlip(drop.Blip);
-                    drop.Blip = null;
+                    drop.SetBlip(null);
                 }
-                drop.CrateBlipped = true;
+                drop.SetCrateBlipped(true);
                 _context.Logger.Info("Event: supply drop crate blipped.");
             }
             catch (Exception ex) { _context.Logger.Debug("Drop blip swap failed: {0}", ex.Message); }
@@ -72,7 +73,7 @@ namespace Extinction.World.Events
                 if (drop.Crate == null || !_world.ExistsProp(drop.Crate) || !_world.IsAlivePed(player)) return;
                 if (GameClock.ElapsedMs(nowMs, drop.LastBlipNameMs) > RenameEveryMs)
                 {
-                    drop.LastBlipNameMs = nowMs;
+                    drop.SetLastBlipNameMs(nowMs);
                     string name = "Supply Drop " + SupplyDropPolicy.FormatTimer(drop.ExpireMs - nowMs);
                     foreach (var blip in drop.ExtraBlips)
                     {
@@ -104,7 +105,7 @@ namespace Extinction.World.Events
                         if (blip != null) _world.DeleteBlip(blip);
                     }
                     catch { }
-                    drop.GuardBlips.RemoveAt(i);
+                    drop.RemoveGuardBlipAt(i);
                 }
             }
             catch { }

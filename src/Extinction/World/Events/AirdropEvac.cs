@@ -60,42 +60,40 @@ namespace Extinction.World.Events
                     return false;
                 }
                 _world.StopSmoke(drop.Crate, drop.SmokeHandle);
-                drop.SmokeHandle = -1;
+                drop.SetSmokeHandle(-1);
                 if (drop.Crate != null)
                 {
                     if (_world.ExistsProp(drop.Crate)) _world.DeleteProp(drop.Crate);
-                    drop.Crate = null;
+                    drop.SetCrate(null);
                 }
                 if (drop.Chute != null)
                 {
                     if (_world.ExistsProp(drop.Chute)) _world.DeleteProp(drop.Chute);
-                    drop.Chute = null;
+                    drop.SetChute(null);
                 }
                 if (drop.FlareProp != null)
                 {
                     if (_world.ExistsProp(drop.FlareProp)) _world.DeleteProp(drop.FlareProp);
-                    drop.FlareProp = null;
+                    drop.SetFlareProp(null);
                 }
                 if (drop.Blip != null)
                 {
                     _world.DeleteBlip(drop.Blip);
-                    drop.Blip = null;
+                    drop.SetBlip(null);
                 }
                 foreach (var blip in drop.ExtraBlips)
                 {
                     _world.DeleteBlip(blip);
                 }
-                drop.ExtraBlips.Clear();
+                drop.ClearExtraBlips();
                 try { if (!string.IsNullOrEmpty(drop.SpotName)) _world.RemoveSpot(drop.SpotName); } catch { }
                 AirdropPolicy.EvacDestination(drop.Target.X, drop.Target.Y,
                     playerPos.X, playerPos.Y, _config.EvacDriveM,
                     out float dx, out float dy);
-                drop.EvacDestX = dx;
-                drop.EvacDestY = dy;
-                drop.EvacUntilMs = nowMs + _config.EvacTimeoutMs;
-                drop.ExpireMs = drop.EvacUntilMs;
-                drop.LastRetaskMs = 0;
-                drop.Phase = AirdropPhase.Evac;
+                drop.SetEvacDestination(nowMs + _config.EvacTimeoutMs, dx, dy);
+                drop.SetExpireMs(nowMs + _config.EvacTimeoutMs);
+                drop.SetLastRetaskMs(0);
+                drop.SetPhase(AirdropPhase.Evac);
                 Board(drop, jeep);
                 _context.Logger.Info("Event: supply drop expired; escort evacuating to ({0:F0},{1:F0}).", dx, dy);
                 return true;
@@ -130,7 +128,7 @@ namespace Extinction.World.Events
                 }
                 if (GameClock.HasElapsed(nowMs, drop.LastRetaskMs, RetaskEveryMs))
                 {
-                    drop.LastRetaskMs = nowMs;
+                    drop.SetLastRetaskMs(nowMs);
                     float destZ = drop.Target.Z;
                     try { destZ = _world.GroundClamp(drop.EvacDestX, drop.EvacDestY, drop.Target.Z).Z; } catch { }
                     var dest = new WorldPosition(drop.EvacDestX, drop.EvacDestY, destZ);

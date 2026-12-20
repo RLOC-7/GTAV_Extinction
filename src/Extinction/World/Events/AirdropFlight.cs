@@ -13,6 +13,8 @@ namespace Extinction.World.Events
     /// the crate falls on its own integration. Game access goes through
     /// <see cref="ISupplyDropWorld"/>; the rules live in
     /// <see cref="AirdropPolicy"/> and <see cref="SupplyDropPolicy"/>.
+    /// Drop state is read through the encapsulated
+    /// <see cref="AirdropDropState"/> properties.
     /// </summary>
     internal sealed class AirdropFlight
     {
@@ -90,8 +92,8 @@ namespace Extinction.World.Events
                 }
                 if (plane != null && _world.ExistsVehicle(plane)) _world.DeleteVehicle(plane);
                 if (drop.Pilot != null && _world.ExistsPed(drop.Pilot)) _world.DeletePed(drop.Pilot);
-                drop.Pilot = null;
-                try { if (plane != null) drop.Vehicles.Remove(plane); } catch { }
+                drop.SetPilot(null);
+                try { if (plane != null) drop.RemoveVehicle(plane); } catch { }
                 _context.Logger.Debug("Event: supply drop flyby exited.");
             }
             catch (Exception ex) { _context.Logger.Debug("Drop flyby exit failed: {0}", ex.Message); }
@@ -122,7 +124,7 @@ namespace Extinction.World.Events
             }
             catch { }
             float dt = Math.Max(0.05f, Math.Min(2f, GameClock.ElapsedMs(nowMs, drop.LastPhysMs) / 1000f));
-            drop.LastPhysMs = nowMs;
+            drop.SetLastPhysMs(nowMs);
             if (_config.Smoke && drop.SmokeHandle == -2)
             {
                 _world.RestartFire(drop.Crate);
@@ -169,7 +171,7 @@ namespace Extinction.World.Events
                     landed = false;
                 }
             }
-            drop.CrateVelocity = vel;
+            drop.SetCrateVelocity(vel);
             _world.SetPropPos(drop.Crate, pos);
             if (drop.Chute != null && _world.ExistsProp(drop.Chute))
             {
