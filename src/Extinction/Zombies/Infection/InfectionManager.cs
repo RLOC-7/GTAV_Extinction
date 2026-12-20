@@ -154,6 +154,10 @@ namespace Extinction.Zombies.Infection
             {
                 ApplyDensityMultiplier();
             }
+            else
+            {
+                ApplyZeroDensity();
+            }
 
             if (_zombieManager == null)
             {
@@ -344,6 +348,27 @@ namespace Extinction.Zombies.Infection
             catch (Exception ex)
             {
                 Logger.Debug("Failed to apply ped density multiplier: {0}", ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Zeroes all native density multipliers for this frame so the game
+        /// does not spawn new traffic or civilians while TotalInfection owns
+        /// the world. Runs every frame while TotalInfection is active.
+        /// </summary>
+        private void ApplyZeroDensity()
+        {
+            try
+            {
+                Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+                Function.Call(Hash.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+                Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+                Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+                Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Failed to apply zero density multiplier: {0}", ex.Message);
             }
         }
 
