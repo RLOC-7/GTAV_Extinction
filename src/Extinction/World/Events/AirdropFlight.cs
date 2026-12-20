@@ -131,16 +131,17 @@ namespace Extinction.World.Events
             try { pos = _world.PropPos(drop.Crate); } catch { return false; }
             Vector3 vel = drop.CrateVelocity;
             long elapsed = GameClock.ElapsedMs(nowMs, drop.FallStartMs);
-            // Swept ground: probe at step start AND end. Hillsides rise
-            // between probes, and a blind probe (fallback) must stop the
+            // Swept ground: probe at step start AND end, using the crate's
+            // current height as the probe reference (not the target Z).
+            // Hillsides rise between probes, and a blind probe must stop the
             // descent for validation instead of tunneling through rock.
-            float startGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, drop.Target.Z, out _);
+            float startGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, pos.Z, out _);
             float stepDt = SupplyDropPolicy.ClampFallDt(dt, -vel.Z, pos.Z - startGround, _config.MaxFallStepM);
             bool landed;
             SupplyDropPolicy.FallStep(ref pos, ref vel, stepDt, elapsed,
                 _config.Gravity, _config.TerminalVelocity, _config.ChuteDelayMs,
                 _config.WindX, _config.WindY, startGround, out landed);
-            float endGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, drop.Target.Z, out bool endValid);
+            float endGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, pos.Z, out bool endValid);
             if (!endValid && collisionLoaded)
             {
                 // Unprobable terrain under loaded collision: stop here and
@@ -154,6 +155,18 @@ namespace Extinction.World.Events
                 {
                     pos.Z = swept;
                     landed = true;
+                }
+            }
+            // Safety: never trust a blind "landed" when the ground under the
+            // crate couldn't be probed and collision isn't loaded — the crate
+            // would end up in limbo (floating or buried). Fall back to let
+            // LandPackage validate on the next pass when the player is near.
+            if (landed && !endValid && !collisionLoaded)
+            {
+                float probeGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, pos.Z, out bool probeValid);
+                if (!probeValid || Math.Abs(pos.Z - probeGround) > 2f)
+                {
+                    landed = false;
                 }
             }
             drop.CrateVelocity = vel;
