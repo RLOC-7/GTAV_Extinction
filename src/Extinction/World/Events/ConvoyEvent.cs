@@ -172,7 +172,7 @@ namespace Extinction.World.Events
             }
             var anchor = cargo != null ? _world.VehiclePos(cargo) : convoy.Target;
             float playerDist = (float)anchor.DistanceTo(playerPos);
-            if (!convoy.BlipRevealed && playerDist <= tuning.RevealM)
+            if (!convoy.BlipRevealed && ConvoyEventPolicy.ShouldRevealBlip(playerDist, tuning.RevealM))
             {
                 convoy.BlipRevealed = true;
                 var revealed = _world.CreateCargoBlip(cargo);
@@ -180,7 +180,7 @@ namespace Extinction.World.Events
             }
             if (convoy.Phase == 0)
             {
-                if (playerDist <= tuning.DetectM)
+                if (ConvoyEventPolicy.ShouldAlert(playerDist, tuning.DetectM))
                 {
                     convoy.Phase = 1;
                     if (!convoy.BlipRevealed)
@@ -224,7 +224,7 @@ namespace Extinction.World.Events
                             wp = route[next];
                         }
                         convoy.Target = wp;
-                        if (HuntersPolicy.RetaskDue(nowMs, convoy.LastRetaskMs, tuning.RetaskMs))
+                        if (ConvoyEventPolicy.IsRetaskDue(nowMs, convoy.LastRetaskMs, tuning.RetaskMs))
                         {
                             convoy.LastRetaskMs = nowMs;
                             RetaskDrivers(convoy, wp);
