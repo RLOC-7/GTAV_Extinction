@@ -58,12 +58,39 @@ namespace Extinction.World.Events
                 return false;
             }
             if (!_world.HasLoot()) return false;
+
+            WorldPosition ground;
+            string fixedName;
+            float? fixedHeading;
+            if (!SelectDropTarget(playerPos, out ground, out fixedName, out fixedHeading)) return false;
+
+            var tier = SupplyDropPolicy.TierForRoll(_rng.NextDouble(), _config.MedicalWeight, _config.BaseWeight);
+            string tierTable = SupplyDropPolicy.TierTable(tier);
+            string name = _world.NextSpotName("SupplyDrop", nowMs);
+            AnnounceDrop(ground, fixedName, tier, tierTable);
+
+            if (_config.FlybyEnabled)
+            {
+                return FireFlyby(ground, tier, tierTable, name, fixedHeading, nowMs);
+            }
+            return SpawnDirectDrop(ground, tier, tierTable, name, nowMs);
+        }
+
+        /// <summary>
+        /// Seleciona o ponto de pouso do suprimento: tenta pontos fixos
+        /// [Airdrop.*] dentro da faixa do jogador primeiro, depois fallback
+        /// para ponto aleatório global ou anel ao redor do jogador.
+        /// Retorna false quando não há local válido (não queima cooldown).
+        /// </summary>
+        private bool SelectDropTarget(WorldPosition playerPos, out WorldPosition ground, out string fixedName, out float? fixedHeading)
+        {
+            ground = default;
+            fixedName = null;
+            fixedHeading = null;
             // Fase 2+band: fixed [Airdrop.*] inside the requester band first
             // (open-landing validated), legacy global/ring fallback when the
             // band is empty or the landing is invalid.
             WorldPosition? pos = null;
-            string fixedName = null;
-            float? fixedHeading = null;
             var band = AirdropPolicy.FilterLocationsByBand(
                 _world.FixedLocations(), playerPos, _config.LocateMinM, _config.LocateMaxM);
             if (band.Count > 0)
@@ -89,7 +116,7 @@ namespace Extinction.World.Events
                 _world.Notify(_config.NotifyNoSite);
                 return false;
             }
-            var ground = _world.OpenLanding(pos.Value.X, pos.Value.Y, pos.Value.Z);
+            ground = _world.OpenLanding(pos.Value.X, pos.Value.Y, pos.Value.Z);
             // Hillside guard: a steep/unprobed target buries the crate in
             // limbo. Re-roll the ring a few times, else abort free of charge
             // (returning false burns no cooldown).
@@ -108,18 +135,27 @@ namespace Extinction.World.Events
                 _world.Notify(_config.NotifyNoSite);
                 return false;
             }
-            var tier = SupplyDropPolicy.TierForRoll(_rng.NextDouble(), _config.MedicalWeight, _config.BaseWeight);
-            string tierTable = SupplyDropPolicy.TierTable(tier);
-            string name = _world.NextSpotName("SupplyDrop", nowMs);
-            // Announce 1/2: region first, exact point only after release.
+            return true;
+        }
+
+        /// <summary>
+        /// Anuncia o drop na região (1/2 do anúncio: avisa a região primeiro,
+        /// o ponto exato só é revelado após o release).
+        /// </summary>
+        private void AnnounceDrop(WorldPosition ground, string fixedName, SupplyDropTier tier, string tierTable)
+        {
             string region = fixedName ?? _world.RegionName(ground);
             _context.Logger.Info("Event: military airdrop announced for {0} (tier {1}).", region, tierTable);
             _world.Notify(EventText.SafeFormat(_config.NotifyAnnounced, "Aviao militar rumo a {0}! Prepare-se!", region));
             _world.PreloadModels(tierTable);
-            if (_config.FlybyEnabled)
-            {
-                return FireFlyby(ground, tier, tierTable, name, fixedHeading, nowMs);
-            }
+        }
+
+        /// <summary>
+        /// Caminho legado (DropFlybyEnabled=false): coloca a caixa diretamente
+        /// no chão, sem flyby. Corrige caixa invisível e física de queda.
+        /// </summary>
+        private bool SpawnDirectDrop(WorldPosition ground, SupplyDropTier tier, string tierTable, string name, long nowMs)
+        {
             // SP uses prop_mil_crate_01 for weapons, ex_prop_crate_closed_bc for loot - keep our tier mapping but force valid fallback
             string crateModel = tier == SupplyDropTier.Military ? "prop_mil_crate_01" : "ex_prop_crate_closed_bc";
             Prop crate = _world.SpawnCrateAt(ground, new[] { crateModel, "prop_mil_crate_01", "ex_prop_crate_closed_bc", "prop_box_wood05a" });
@@ -628,20 +664,48 @@ namespace Extinction.World.Events
                 return AbortDropForRetry(drop, "no plane at spawn");
             }
             _flight.Advance(drop, nowMs);
-            // Som do motor do avião vinculado à entidade, tocado periodicamente
-            // enquanto voa. O player ouve o avião se aproximando e passando.
-            if (GameClock.ElapsedMs(nowMs, _lastEngineSoundMs) > 2000)
-            {
-                _lastEngineSoundMs = nowMs;
-                try
-                {
-                    Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, "PLANE", plane, "PLANES", true, 0);
-                }
-                catch { }
-            }
+            PlayFlybyEngineSound(plane, nowMs);
             float dist2D = 0f;
             float currAlong = 0f;
             bool alongValid = false;
+            ReadFlybyPlanePosition(plane, drop, ref dist2D, ref currAlong, ref alongValid);
+            PrepareFlybyRelease(drop, dist2D);
+            bool crossed = alongValid && drop.PrevAlongValid
+                && AirdropPolicy.HasPassedTarget(drop.PrevAlong, currAlong);
+            if (alongValid) { drop.PrevAlong = currAlong; drop.PrevAlongValid = true; }
+            bool timedOut = SupplyDropPolicy.FlybyTimedOut(nowMs, drop.FlyStartMs, _config.FlybyTimeoutMs);
+            if (CheckFlybyReleaseTrigger(dist2D, crossed, timedOut))
+            {
+                if (drop.ReleaseTriggerMs <= 0) drop.ReleaseTriggerMs = nowMs;
+                string reason = timedOut ? "timeout"
+                    : crossed ? "crossed" : "radius";
+                LogFlybyRelease(plane, drop, reason, dist2D);
+                return TryReleaseWithRetry(drop, nowMs, reason);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Toca o som do motor do avião vinculado à entidade, periodicamente,
+        /// enquanto voa. O player ouve o avião se aproximando e passando.
+        /// </summary>
+        private void PlayFlybyEngineSound(Vehicle plane, long nowMs)
+        {
+            if (GameClock.ElapsedMs(nowMs, _lastEngineSoundMs) <= 2000) return;
+            _lastEngineSoundMs = nowMs;
+            try
+            {
+                Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, "PLANE", plane, "PLANES", true, 0);
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Lê a distância 2D e a projeção ao longo da pista do avião em relação
+        /// ao alvo, usada para decidir quando soltar a caixa.
+        /// </summary>
+        private void ReadFlybyPlanePosition(Vehicle plane, AirdropDropState drop, ref float dist2D, ref float currAlong, ref bool alongValid)
+        {
             try
             {
                 var pp = _world.PlanePos(plane);
@@ -650,6 +714,14 @@ namespace Extinction.World.Events
                 alongValid = true;
             }
             catch { }
+        }
+
+        /// <summary>
+        /// Marca o drop como preparado quando o avião chega na distância de
+        /// preparação, reaquecendo os modelos da caixa.
+        /// </summary>
+        private void PrepareFlybyRelease(AirdropDropState drop, float dist2D)
+        {
             if (!drop.Prepared && AirdropPolicy.ShouldPrepare(dist2D, _config.AircraftTriggerDistance))
             {
                 drop.Prepared = true;
@@ -658,27 +730,31 @@ namespace Extinction.World.Events
                 // announce-time preload may have expired from the cache.
                 _world.PreloadModels(drop.TierTable);
             }
-            bool crossed = alongValid && drop.PrevAlongValid
-                && AirdropPolicy.HasPassedTarget(drop.PrevAlong, currAlong);
-            if (alongValid) { drop.PrevAlong = currAlong; drop.PrevAlongValid = true; }
-            bool timedOut = SupplyDropPolicy.FlybyTimedOut(nowMs, drop.FlyStartMs, _config.FlybyTimeoutMs);
-            if (AirdropPolicy.ShouldRelease(dist2D, _config.ReleaseRadius)
+        }
+
+        /// <summary>
+        /// Decide se o avião deve soltar a caixa: raio de release alcançado,
+        /// cruzou o ponto alvo, ou timeout do flyby.
+        /// </summary>
+        private bool CheckFlybyReleaseTrigger(float dist2D, bool crossed, bool timedOut)
+        {
+            return AirdropPolicy.ShouldRelease(dist2D, _config.ReleaseRadius)
                 || crossed
-                || timedOut)
+                || timedOut;
+        }
+
+        /// <summary>
+        /// Loga o motivo do release do crate para rastreamento de debug.
+        /// </summary>
+        private void LogFlybyRelease(Vehicle plane, AirdropDropState drop, string reason, float dist2D)
+        {
+            try
             {
-                if (drop.ReleaseTriggerMs <= 0) drop.ReleaseTriggerMs = nowMs;
-                string reason = timedOut ? "timeout"
-                    : crossed ? "crossed" : "radius";
-                try
-                {
-                    var pp = _world.PlanePos(plane);
-                    _context.Logger.Info("Event: release trigger ({0}) dist={1:F0}m plane=({2:F0},{3:F0}) target=({4:F0},{5:F0}).",
-                        reason, dist2D, pp.X, pp.Y, drop.Target.X, drop.Target.Y);
-                }
-                catch { }
-                return TryReleaseWithRetry(drop, nowMs, reason);
+                var pp = _world.PlanePos(plane);
+                _context.Logger.Info("Event: release trigger ({0}) dist={1:F0}m plane=({2:F0},{3:F0},{4:F0}) target=({5:F0},{6:F0},{7:F0}).",
+                    reason, dist2D, pp.X, pp.Y, pp.Z, drop.Target.X, drop.Target.Y, drop.Target.Z);
             }
-            return false;
+            catch { }
         }
 
         /// <summary>
