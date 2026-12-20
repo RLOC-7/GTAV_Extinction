@@ -196,13 +196,15 @@ namespace Extinction.Survival
             if (_config.FatigueMode == FatigueMode.Native && !double.IsNaN(nativeStamina))
             {
                 double normStamina = SurvivalPolicy.NormalizeNativeStamina(nativeStamina);
-                bool rawIs01 = nativeStamina >= 0 && nativeStamina <= 1.0;
-                double scale = rawIs01 ? 0.01 : 1.0;
+                // A stamina nativa do GTA vem em 0..1 ou 0..100; nunca reduzir a
+                // regen por 100x só porque está no range 0..1. Usar scale 1.0
+                // para ambos os formatos.
+                double scale = 1.0;
                 bool stuck = normStamina < 5.0;
                 if ((!isSprinting && normStamina < 100) || stuck)
                 {
                     bool wellFed = _stats.Hunger > 20 && _stats.Thirst > 20;
-                    double rate = (wellFed && _config.StaminaRegenBoost > 0) ? _config.StaminaRegenBoost : 3.0;
+                    double rate = (wellFed && _config.StaminaRegenBoost > 0) ? _config.StaminaRegenBoost : 5.0;
                     if (stuck && isSprinting) rate = Math.Min(rate, 3.0);
                     TryRestoreStamina(rate * deltaSec * scale);
                 }
