@@ -253,7 +253,10 @@ namespace Extinction.World.Events
                 _world.MakeMission(pilot);
                 _world.SeatPilot(pilot, plane);
                 _world.SetPlaneVelocity(plane, dx * _config.FlybySpeed, dy * _config.FlybySpeed);
-                _world.SetPlaneHeading(plane, (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI));
+                // GTA heading: 0 = Norte, 90 = Leste, sentido horario.
+                // Math.Atan2(dy, dx): 0 = Leste, PI/2 = Norte.
+                float heading = (float)((90.0 - Math.Atan2(dy, dx) * 180.0 / Math.PI + 360.0) % 360.0);
+                _world.SetPlaneHeading(plane, heading);
                 drop.Vehicles.Add(plane);
                 drop.Pilot = pilot;
                 drop.FlyVelocity = new Vector3(dx * _config.FlybySpeed, dy * _config.FlybySpeed, 0f);
@@ -327,7 +330,10 @@ namespace Extinction.World.Events
                     var pp = _world.PlanePos(plane);
                     origin = new Vector3(pp.X, pp.Y, pp.Z - 2f);
                     try { velocity = _world.PlaneVel(plane); } catch { velocity = drop.FlyVelocity; }
-                    velocity = SupplyDropPolicy.DampReleaseVelocity(velocity, _config.ReleaseDamp);
+                    // Crate cai verticalmente no ponto de release; nao herda
+                    // velocidade horizontal do aviao (evita o efeito de voar
+                    // para frente enquanto cai).
+                    velocity = new Vector3(0f, 0f, velocity.Z);
                 }
                 else
                 {
