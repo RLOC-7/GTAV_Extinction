@@ -813,6 +813,7 @@ namespace Extinction.Survival
             _vitUntilMs = 0;
             _ivTargetBlood = -1;
             TeleportToRandomLand(player, nowMs);
+            _spawnRestored = true; // já teleportou acima: pula o spawn salvo no próximo tick
             SaveNow(nowMs);
             Logger.Info("Respawned: vitals, bleeding and infection reset.");
             try { Notify.Show("Voce morreu - status resetados"); } catch { }

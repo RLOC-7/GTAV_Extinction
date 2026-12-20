@@ -158,7 +158,6 @@ namespace Extinction.World.Events
                     squad.Phase = 1;
                     foreach (var ped in squad.Peds) _world.LeaveVehicle(ped);
                     _world.Notify(_config.NotifyArrived);
-                    _world.Cue("ERROR", GameAudio.FrontendSet);
                     _context.Logger.Info("Event: hunters arrived, assaulting on foot.");
                 }
                 else if (HuntersPolicy.RetaskDue(nowMs, squad.LastRetaskMs, tuning.RetaskMs))

@@ -161,23 +161,23 @@ namespace Extinction.Zombies
             ai.AttackCooldownMs = config.GetInt(section, "AttackCooldownMs", (int)ai.AttackCooldownMs);
             ai.WalkSpeed = ReadFloat(config, section, "WalkSpeed", ai.WalkSpeed);
             ai.ChaseSpeed = ReadFloat(config, section, "ChaseSpeed", ai.ChaseSpeed);
-                ai.ChaseRetaskDistance = ReadFloat(config, section, "ChaseRetaskDistance", ai.ChaseRetaskDistance);
-                ai.ChaseRetaskIntervalMs = config.GetInt(section, "ChaseRetaskIntervalMs", (int)ai.ChaseRetaskIntervalMs);
-                if (section.Equals("Zombie", System.StringComparison.OrdinalIgnoreCase))
-                {
-                    ai.StuckDistance = ReadFloat(config, section, "StuckDistance", ai.StuckDistance);
-                    ai.StuckTimeMs = config.GetInt(section, "StuckTimeMs", (int)ai.StuckTimeMs);
-                    ai.OrbitRadius = ReadFloat(config, section, "OrbitRadius", ai.OrbitRadius);
-                    ai.OrbitSwitchMs = config.GetInt(section, "OrbitSwitchMs", (int)ai.OrbitSwitchMs);
-                    ai.OrbitTimeoutMs = config.GetInt(section, "OrbitTimeoutMs", (int)ai.OrbitTimeoutMs);
-                    ai.HeightGiveUpZ = ReadFloat(config, section, "HeightGiveUpZ", ai.HeightGiveUpZ);
-                    ai.HeightGiveUpMs = config.GetInt(section, "HeightGiveUpMs", (int)ai.HeightGiveUpMs);
-                }
-                ai.SensingRange = ReadFloat(config, section, "SensingRange", ai.SensingRange);
-                ai.SneakArcDeg = ReadFloat(config, section, "SneakArcDeg", ai.SneakArcDeg);
-                ai.SneakRevealDistance = ReadFloat(config, section, "SneakRevealDistance", ai.SneakRevealDistance);
-                ai.TargetScanIntervalMs = config.GetInt(section, "TargetScanIntervalMs", (int)ai.TargetScanIntervalMs);
-                return ai;
+            ai.ChaseRetaskDistance = ReadFloat(config, section, "ChaseRetaskDistance", ai.ChaseRetaskDistance);
+            ai.ChaseRetaskIntervalMs = config.GetInt(section, "ChaseRetaskIntervalMs", (int)ai.ChaseRetaskIntervalMs);
+            if (section.Equals("Zombie", System.StringComparison.OrdinalIgnoreCase))
+            {
+                ai.StuckDistance = ReadFloat(config, section, "StuckDistance", ai.StuckDistance);
+                ai.StuckTimeMs = config.GetInt(section, "StuckTimeMs", (int)ai.StuckTimeMs);
+                ai.OrbitRadius = ReadFloat(config, section, "OrbitRadius", ai.OrbitRadius);
+                ai.OrbitSwitchMs = config.GetInt(section, "OrbitSwitchMs", (int)ai.OrbitSwitchMs);
+                ai.OrbitTimeoutMs = config.GetInt(section, "OrbitTimeoutMs", (int)ai.OrbitTimeoutMs);
+                ai.HeightGiveUpZ = ReadFloat(config, section, "HeightGiveUpZ", ai.HeightGiveUpZ);
+                ai.HeightGiveUpMs = config.GetInt(section, "HeightGiveUpMs", (int)ai.HeightGiveUpMs);
+            }
+            ai.SensingRange = ReadFloat(config, section, "SensingRange", ai.SensingRange);
+            ai.SneakArcDeg = ReadFloat(config, section, "SneakArcDeg", ai.SneakArcDeg);
+            ai.SneakRevealDistance = ReadFloat(config, section, "SneakRevealDistance", ai.SneakRevealDistance);
+            ai.TargetScanIntervalMs = config.GetInt(section, "TargetScanIntervalMs", (int)ai.TargetScanIntervalMs);
+            return ai;
         }
 
         private static ZombieTypeConfig TypeDefaults(ZombieType type)
