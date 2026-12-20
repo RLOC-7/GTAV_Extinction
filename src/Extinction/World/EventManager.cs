@@ -307,7 +307,10 @@ namespace Extinction.World
         /// <summary>Unique loot-spot name for an event (shared sequence).</summary>
         internal string NextSpotName(string prefix, long nowMs)
         {
-            return prefix + "-" + (nowMs % 100000) + "-" + (_spotSeq++ % 1000);
+            // nowMs (Environment.TickCount) e _spotSeq crescem monotonicamente,
+            // evitando colisoes de nome entre spots ativos. Wrap do TickCount
+            // so apos ~24.9 dias de sessao ininterrupta.
+            return prefix + "-" + nowMs + "-" + _spotSeq++;
         }
 
         private bool FireOutbreak(WorldPosition playerPos, long nowMs)
