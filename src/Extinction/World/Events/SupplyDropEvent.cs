@@ -52,10 +52,54 @@ namespace Extinction.World.Events
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _rng = rng ?? throw new ArgumentNullException(nameof(rng));
             _world = world ?? throw new ArgumentNullException(nameof(world));
+            ValidateConfig(_config);
             _blips = new AirdropBlips(context, world);
             _evac = new AirdropEvac(context, config, world);
             _guards = new AirdropGuards(context, config, rng, world);
             _flight = new AirdropFlight(context, config, world);
+        }
+
+        /// <summary>
+        /// Valida valores críticos da configuração no construtor para falhar
+        /// cedo com mensagem clara, em vez de falhar silenciosamente durante
+        /// o voo ou o pouso.
+        /// </summary>
+        private static void ValidateConfig(SupplyDropConfig config)
+        {
+            if (config.RingMin <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(config.RingMin), config.RingMin, "RingMin deve ser > 0.");
+            if (config.RingMax <= config.RingMin)
+                throw new ArgumentOutOfRangeException(nameof(config.RingMax), config.RingMax, "RingMax deve ser > RingMin.");
+            if (config.FlybyDistance <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(config.FlybyDistance), config.FlybyDistance, "FlybyDistance deve ser > 0.");
+            if (config.ReleaseRadius <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(config.ReleaseRadius), config.ReleaseRadius, "ReleaseRadius deve ser > 0.");
+            if (config.FlybySpeed <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(config.FlybySpeed), config.FlybySpeed, "FlybySpeed deve ser > 0.");
+            if (config.FlybyAltitude <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(config.FlybyAltitude), config.FlybyAltitude, "FlybyAltitude deve ser > 0.");
+            if (config.GuardCount < 0)
+                throw new ArgumentOutOfRangeException(nameof(config.GuardCount), config.GuardCount, "GuardCount deve ser >= 0.");
+            if (config.HostileMin < 0)
+                throw new ArgumentOutOfRangeException(nameof(config.HostileMin), config.HostileMin, "HostileMin deve ser >= 0.");
+            if (config.HostileMax < config.HostileMin)
+                throw new ArgumentOutOfRangeException(nameof(config.HostileMax), config.HostileMax, "HostileMax deve ser >= HostileMin.");
+            if (config.DropWeaponMin < 0)
+                throw new ArgumentOutOfRangeException(nameof(config.DropWeaponMin), config.DropWeaponMin, "DropWeaponMin deve ser >= 0.");
+            if (config.DropWeaponMax < config.DropWeaponMin)
+                throw new ArgumentOutOfRangeException(nameof(config.DropWeaponMax), config.DropWeaponMax, "DropWeaponMax deve ser >= DropWeaponMin.");
+            if (config.MedicalWeight < 0.0 || config.MedicalWeight > 1.0)
+                throw new ArgumentOutOfRangeException(nameof(config.MedicalWeight), config.MedicalWeight, "MedicalWeight deve estar entre 0 e 1.");
+            if (config.BaseWeight < 0.0 || config.BaseWeight > 1.0)
+                throw new ArgumentOutOfRangeException(nameof(config.BaseWeight), config.BaseWeight, "BaseWeight deve estar entre 0 e 1.");
+            if (config.MedicalWeight + config.BaseWeight > 1.0)
+                throw new ArgumentOutOfRangeException(nameof(config.BaseWeight), config.BaseWeight, "MedicalWeight + BaseWeight não pode exceder 1.");
+            if (config.ReleaseRetryMax < 1)
+                throw new ArgumentOutOfRangeException(nameof(config.ReleaseRetryMax), config.ReleaseRetryMax, "ReleaseRetryMax deve ser >= 1.");
+            if (config.ReleaseRetryEveryMs <= 0)
+                throw new ArgumentOutOfRangeException(nameof(config.ReleaseRetryEveryMs), config.ReleaseRetryEveryMs, "ReleaseRetryEveryMs deve ser > 0.");
+            if (config.ReleaseRetryWindowMs <= 0)
+                throw new ArgumentOutOfRangeException(nameof(config.ReleaseRetryWindowMs), config.ReleaseRetryWindowMs, "ReleaseRetryWindowMs deve ser > 0.");
         }
 
         public WorldEventType Type => WorldEventType.SupplyDrop;
