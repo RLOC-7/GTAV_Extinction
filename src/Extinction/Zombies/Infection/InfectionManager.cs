@@ -92,7 +92,7 @@ namespace Extinction.Zombies.Infection
                 Radius = ReadFloat(config, "Infection", "Radius", 60f),
                 IntervalMs = Math.Max(100, config.GetInt("Infection", "IntervalMs", 2500)),
                 ChancePerCandidate = config.GetDouble("Infection", "ChancePerCandidate", 0.35),
-                NightConvertMult = Math.Max(1.0, config.GetDouble("Infection", "NightConvertMult", 1.5)),
+                NightConvertMult = Math.Max(0.0, config.GetDouble("Infection", "NightConvertMult", 1.5)),
                 MaxConvertsPerTick = Math.Max(1, config.GetInt("Infection", "MaxConvertsPerTick", 3)),
                 MinSpawnDistance = ReadFloat(config, "Infection", "MinSpawnDistance", 12f),
                 MaxConvertFraction = Math.Max(0f, ReadFloat(config, "Infection", "MaxConvertFraction", 0.5f)),

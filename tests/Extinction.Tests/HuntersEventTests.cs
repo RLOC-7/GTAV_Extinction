@@ -274,12 +274,12 @@ namespace Extinction.Tests
             ev.Update(null, PlayerPos, 6000);
             Assert.Equal(2, world.Leaves);
             Assert.Equal("arrived!", world.Notified[1]);
-            Assert.Contains("ERROR@", world.Cues[0]);
+            Assert.Empty(world.Cues);
             Assert.Equal(1, ev.ActiveCount);
 
             ev.Update(null, PlayerPos, 12000);
             Assert.Equal(2, world.Leaves);
-            Assert.Single(world.Cues);
+            Assert.Empty(world.Cues);
         }
 
         [Fact]

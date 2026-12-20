@@ -69,7 +69,7 @@ namespace Extinction.Zombies.Infection
             double chance = config.ChancePerCandidate;
             if (isNight)
             {
-                double mult = config.NightConvertMult < 1.0 ? 1.0 : config.NightConvertMult;
+                double mult = config.NightConvertMult < 0.0 ? 0.0 : config.NightConvertMult;
                 chance = Math.Min(1.0, chance * mult);
             }
             return chance > 0 && roll < chance;

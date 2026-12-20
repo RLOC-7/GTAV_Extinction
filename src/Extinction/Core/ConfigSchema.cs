@@ -441,6 +441,7 @@ namespace Extinction.Core
             Dist("DropMaxFallStepM"); Num("DropWindX", -1000.0, 1000.0); Num("DropWindY", -1000.0, 1000.0);
             Flag("DropSmoke"); Text("DropSmokeAsset"); Text("DropSmokeEffect");
             Dist("DropHostileRadius"); Dist("DropCrateBlipRadius");
+            Ms("SupplyDropSpotMs");
             Flag("DropSniperFirst"); Flag("DropEscapeVehicle"); Flag("DropFlybyEnabled");
             Dist("DropAircraftTriggerDistance"); Dist("DropZoneRadius"); Text("DropJeepModel");
             Num("DropReleaseRetryMax", 0.0, 1000.0); Ms("DropReleaseRetryEveryMs"); Ms("DropReleaseRetryWindowMs");
