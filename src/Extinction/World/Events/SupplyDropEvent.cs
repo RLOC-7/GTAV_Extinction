@@ -3,6 +3,7 @@ using Extinction.Core;
 using Extinction.Noise;
 using GTA;
 using GTA.Math;
+using GTA.Native;
 
 namespace Extinction.World.Events
 {
@@ -26,6 +27,7 @@ namespace Extinction.World.Events
         private readonly AirdropFlight _flight;
         private AirdropDropState _drop;
         private int _abortStreak;
+        private long _lastEngineSoundMs;
 
         public SupplyDropEvent(GameContext context, SupplyDropConfig config, Random rng, ISupplyDropWorld world)
         {
@@ -268,10 +270,11 @@ namespace Extinction.World.Events
                 drop.PrevAlong = -_config.FlybyDistance;
                 drop.PrevAlongValid = true;
                 drop.Prepared = false;
-                // Audio de aproximação: o player ouve o avião antes de ver.
+                // Audio de aproximação posicional: o player ouve o motor do
+                // avião vindo da direção correta, não como som de UI.
                 try
                 {
-                    CueApproachAudio();
+                    CuePlaneApproachAudio(plane);
                 }
                 catch { }
                 return true;
@@ -280,14 +283,19 @@ namespace Extinction.World.Events
         }
 
         /// <summary>
-        /// Toca o som de aproximação do avião militar quando ele aparece.
-        /// O player ouve o motor antes de ver o Titan, criando antecipação.
+        /// Toca o som de aproximação do avião militar vinculado à entidade do
+        /// Titan. O som vem da direção do avião, não como som de UI.
         /// </summary>
-        private void CueApproachAudio()
+        private void CuePlaneApproachAudio(Vehicle plane)
         {
             if (!_context.Configuration.GetBool("Events", "EventAudioEnabled", true)) return;
-            // Som de aproximação militar / veículo. Desconhecido cai em silêncio.
-            GameAudio.Play(_context.Configuration, "NAV_UP_DOWN", GameAudio.FrontendSet);
+            try
+            {
+                // Som de motor de avião vinculado à entidade (posicional).
+                // PLAY_SOUND_FROM_ENTITY faz o som vir da direção do avião.
+                Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, "PLANE", plane, "PLANES", true, 0);
+            }
+            catch { }
         }
 
         /// <summary>
@@ -610,11 +618,27 @@ namespace Extinction.World.Events
                 {
                     return false;
                 }
+                // Aviao nao streamou (player longe): solta a caixa diretamente
+                // no chão do ponto alvo, sem depender do aviao. Garante que o
+                // drop nao fique travado no ar.
                 if (drop.ReleaseTriggerMs <= 0) drop.ReleaseTriggerMs = nowMs;
-                _context.Logger.Debug("Event: supply drop flyby never streamed; releasing at target.");
-                return TryReleaseWithRetry(drop, nowMs, "fallback-no-plane");
+                _context.Logger.Debug("Event: supply drop plane never streamed; releasing crate at target.");
+                if (ReleaseCrate(drop, nowMs, quietRetry: false)) return false;
+                // Se nao conseguiu spawnar a caixa mesmo assim, aborta com retry.
+                return AbortDropForRetry(drop, "no plane at spawn");
             }
             _flight.Advance(drop, nowMs);
+            // Som do motor do avião vinculado à entidade, tocado periodicamente
+            // enquanto voa. O player ouve o avião se aproximando e passando.
+            if (GameClock.ElapsedMs(nowMs, _lastEngineSoundMs) > 2000)
+            {
+                _lastEngineSoundMs = nowMs;
+                try
+                {
+                    Function.Call(Hash.PLAY_SOUND_FROM_ENTITY, -1, "PLANE", plane, "PLANES", true, 0);
+                }
+                catch { }
+            }
             float dist2D = 0f;
             float currAlong = 0f;
             bool alongValid = false;
