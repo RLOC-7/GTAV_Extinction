@@ -1,5 +1,3 @@
-Claro. Abaixo está um **documento-base de projeto** pensado para você entregar diretamente ao seu agent CLI. A ideia é criar **GTA V: Extinction** do zero, usando _Simple Zombies_ apenas como referência de experiência/mecânicas, sem copiar código ou assets proprietários.
-
  # GTA V: Extinction
 
  > **Projeto:** GTA V: Extinction\
