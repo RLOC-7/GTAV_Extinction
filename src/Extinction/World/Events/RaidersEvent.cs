@@ -26,13 +26,27 @@ namespace Extinction.World.Events
 
         private sealed class Raid
         {
-            public WorldPosition Target;
-            public readonly List<Vehicle> Vehicles = new List<Vehicle>();
-            public readonly List<Ped> Peds = new List<Ped>();
-            public readonly List<Blip> Blips = new List<Blip>();
-            public int Phase;
-            public long ExpireMs;
-            public long LastCombatMs;
+            private readonly List<Vehicle> _vehicles = new List<Vehicle>();
+            private readonly List<Ped> _peds = new List<Ped>();
+            private readonly List<Blip> _blips = new List<Blip>();
+
+            public WorldPosition Target { get; private set; }
+            public IReadOnlyList<Vehicle> Vehicles => _vehicles;
+            public IReadOnlyList<Ped> Peds => _peds;
+            public IReadOnlyList<Blip> Blips => _blips;
+            public int Phase { get; private set; }
+            public long ExpireMs { get; private set; }
+            public long LastCombatMs { get; private set; }
+
+            public void SetTarget(WorldPosition target) => Target = target;
+
+            public void AddVehicle(Vehicle veh) => _vehicles.Add(veh);
+            public void AddPed(Ped ped) => _peds.Add(ped);
+            public void AddBlip(Blip blip) => _blips.Add(blip);
+
+            public void SetPhase(int phase) => Phase = phase;
+            public void SetExpireMs(long ms) => ExpireMs = ms;
+            public void SetLastCombatMs(long ms) => LastCombatMs = ms;
         }
 
         private readonly GameContext _context;
@@ -178,13 +192,16 @@ namespace Extinction.World.Events
                 }
             }
             catch { }
-            var raid = new Raid { ExpireMs = nowMs + _config.RaidLifeMs, Target = dest, Phase = 0 };
+            var raid = new Raid();
+            raid.SetExpireMs(nowMs + _config.RaidLifeMs);
+            raid.SetTarget(dest);
+            raid.SetPhase(0);
             var veh = _world.SpawnVehicle(_config.Vehicle, home);
             if (veh == null) return false;
             _world.MakeMission(veh);
-            raid.Vehicles.Add(veh);
+            raid.AddVehicle(veh);
             var vblip = _world.CreateRaidBlip(veh);
-            if (vblip != null) raid.Blips.Add(vblip);
+            if (vblip != null) raid.AddBlip(vblip);
             Ped driver = null;
             int boarded = 0;
             int want = RaidersPolicy.SquadSize(_rng.NextDouble(), _config.SquadMin, _config.SquadMax);
@@ -194,7 +211,7 @@ namespace Extinction.World.Events
                 if (!_world.IsSeatFree(veh, seat)) continue;
                 var soldier = _world.SpawnRaider(home, 0f, boarded);
                 if (soldier == null) continue;
-                raid.Peds.Add(soldier);
+                raid.AddPed(soldier);
                 if (_world.BoardPed(soldier, veh, seat))
                 {
                     if (seat == VehicleSeat.Driver) driver = soldier;
@@ -275,14 +292,14 @@ namespace Extinction.World.Events
                         _context.Logger.Info("Event: raiders ride lost; assaulting on foot.");
                     }
                     if (!arrived) return false;
-                    raid.Phase = 1;
+                    raid.SetPhase(1);
                     foreach (var ped in raid.Peds) _world.LeaveVehicle(ped);
                     _world.Notify(_config.NotifyArrived);
                     _world.Cue("ERROR", GameAudio.FrontendSet);
                     _context.Logger.Info("Event: raiders arrived, assaulting.");
                 }
                 if (GameClock.ElapsedMs(nowMs, raid.LastCombatMs) < _config.RetaskMs) return false;
-                raid.LastCombatMs = nowMs;
+                raid.SetLastCombatMs(nowMs);
                 var target = _world.GetPlayerPed();
                 if (target == null) return false;
                 foreach (var ped in raid.Peds)
