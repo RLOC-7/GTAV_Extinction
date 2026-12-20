@@ -25,17 +25,35 @@ namespace Extinction.World.Events
 
         private sealed class Convoy
         {
-            public WorldPosition Target;
-            public readonly List<Vehicle> Vehicles = new List<Vehicle>();
-            public readonly List<Ped> Peds = new List<Ped>();
-            public readonly List<Blip> Blips = new List<Blip>();
-            public int Phase;
-            public long ExpireMs;
-            public long LastRetaskMs;
-            public long LastCombatMs;
-            public int WaypointIndex;
-            public int RouteIndex;
-            public bool BlipRevealed;
+            private readonly List<Vehicle> _vehicles = new List<Vehicle>();
+            private readonly List<Ped> _peds = new List<Ped>();
+            private readonly List<Blip> _blips = new List<Blip>();
+
+            public WorldPosition Target { get; private set; }
+            public IReadOnlyList<Vehicle> Vehicles => _vehicles;
+            public IReadOnlyList<Ped> Peds => _peds;
+            public IReadOnlyList<Blip> Blips => _blips;
+            public int Phase { get; private set; }
+            public long ExpireMs { get; private set; }
+            public long LastRetaskMs { get; private set; }
+            public long LastCombatMs { get; private set; }
+            public int WaypointIndex { get; private set; }
+            public int RouteIndex { get; private set; }
+            public bool BlipRevealed { get; private set; }
+
+            public void SetTarget(WorldPosition target) => Target = target;
+
+            public void AddVehicle(Vehicle veh) => _vehicles.Add(veh);
+            public void AddPed(Ped ped) => _peds.Add(ped);
+            public void AddBlip(Blip blip) => _blips.Add(blip);
+
+            public void SetPhase(int phase) => Phase = phase;
+            public void SetExpireMs(long ms) => ExpireMs = ms;
+            public void SetLastRetaskMs(long ms) => LastRetaskMs = ms;
+            public void SetLastCombatMs(long ms) => LastCombatMs = ms;
+            public void SetWaypointIndex(int idx) => WaypointIndex = idx;
+            public void SetRouteIndex(int idx) => RouteIndex = idx;
+            public void SetBlipRevealed(bool revealed) => BlipRevealed = revealed;
         }
 
         private readonly GameContext _context;
@@ -73,15 +91,13 @@ namespace Extinction.World.Events
             var first = route.Length > 1 ? route[1] : start;
             float dirX = first.X - start.X;
             float dirY = first.Y - start.Y;
-            var convoy = new Convoy
-            {
-                ExpireMs = nowMs + lifeMs,
-                Target = first,
-                Phase = 0,
-                WaypointIndex = 1,
-                RouteIndex = routeIdx,
-                LastRetaskMs = nowMs
-            };
+            var convoy = new Convoy();
+            convoy.SetExpireMs(nowMs + lifeMs);
+            convoy.SetTarget(first);
+            convoy.SetPhase(0);
+            convoy.SetWaypointIndex(1);
+            convoy.SetRouteIndex(routeIdx);
+            convoy.SetLastRetaskMs(nowMs);
             string[] models = _config.Models.Length > 0 ? _config.Models : new[] { "CRUSADER" };
             int crewIndex = 0;
             for (int i = 0; i < models.Length; i++)
@@ -91,7 +107,7 @@ namespace Extinction.World.Events
                 var veh = _world.SpawnVehicle(models[i], ground, _world.PickHeading());
                 if (veh == null) continue;
                 _world.MakeMission(veh);
-                convoy.Vehicles.Add(veh);
+                convoy.AddVehicle(veh);
                 Ped driver = null;
                 for (int s = 0; s < _config.CrewPerVehicle && s < CrewSeats.Length; s++)
                 {
@@ -100,7 +116,7 @@ namespace Extinction.World.Events
                     var trooper = _world.SpawnTrooper(ground);
                     if (trooper == null) continue;
                     _world.MakeMission(trooper);
-                    convoy.Peds.Add(trooper);
+                    convoy.AddPed(trooper);
                     try
                     {
                         if (_world.ArmTrooper(trooper, _world.PickGun(crewIndex))) crewIndex++;
@@ -174,20 +190,20 @@ namespace Extinction.World.Events
             float playerDist = (float)anchor.DistanceTo(playerPos);
             if (!convoy.BlipRevealed && ConvoyEventPolicy.ShouldRevealBlip(playerDist, tuning.RevealM))
             {
-                convoy.BlipRevealed = true;
+                convoy.SetBlipRevealed(true);
                 var revealed = _world.CreateCargoBlip(cargo);
-                if (revealed != null) convoy.Blips.Add(revealed);
+                if (revealed != null) convoy.AddBlip(revealed);
             }
             if (convoy.Phase == 0)
             {
                 if (ConvoyEventPolicy.ShouldAlert(playerDist, tuning.DetectM))
                 {
-                    convoy.Phase = 1;
+                    convoy.SetPhase(1);
                     if (!convoy.BlipRevealed)
                     {
-                        convoy.BlipRevealed = true;
+                        convoy.SetBlipRevealed(true);
                         var alerted = _world.CreateCargoBlip(cargo);
-                        if (alerted != null) convoy.Blips.Add(alerted);
+                        if (alerted != null) convoy.AddBlip(alerted);
                     }
                     foreach (var ped in convoy.Peds) _world.DismountPed(ped);
                     _world.Notify(_config.NotifyAlert);
@@ -220,13 +236,13 @@ namespace Extinction.World.Events
                                 _world.Notify(_config.NotifyEscaped);
                                 return true;
                             }
-                            convoy.WaypointIndex = next;
+                            convoy.SetWaypointIndex(next);
                             wp = route[next];
                         }
-                        convoy.Target = wp;
+                        convoy.SetTarget(wp);
                         if (ConvoyEventPolicy.IsRetaskDue(nowMs, convoy.LastRetaskMs, tuning.RetaskMs))
                         {
-                            convoy.LastRetaskMs = nowMs;
+                            convoy.SetLastRetaskMs(nowMs);
                             RetaskDrivers(convoy, wp);
                         }
                     }
@@ -237,14 +253,14 @@ namespace Extinction.World.Events
             {
                 if (convoy.Phase == 1)
                 {
-                    convoy.Phase = 2;
+                    convoy.SetPhase(2);
                     if (_config.CargoBlastNoiseRadius > 0) _world.BlastNoise(anchor, _config.CargoBlastNoiseRadius);
                     _world.Notify(_config.NotifyCargo);
                     _context.Logger.Info("Event: convoy cargo destroyed, zombies may converge.");
                 }
             }
             if (GameClock.ElapsedMs(nowMs, convoy.LastCombatMs) < _config.CombatRetaskMs) return false;
-            convoy.LastCombatMs = nowMs;
+            convoy.SetLastCombatMs(nowMs);
             var target = _world.GetPlayerPed();
             if (target == null) return false;
             foreach (var ped in convoy.Peds)
