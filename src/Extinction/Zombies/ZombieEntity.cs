@@ -35,6 +35,22 @@ namespace Extinction.Zombies
         private WorldPosition _lastChaseOrderTarget;
         private WorldPosition _lastNavTarget;
         private long _lastNavMs;
+        private long _lastIdleMoanMs;
+
+        /// <summary>Chance (0..1) per tick of an idle moan while not chasing/attacking.</summary>
+        public double IdleMoanChance { get; set; }
+
+        /// <summary>Minimum milliseconds between two idle moans.</summary>
+        public long IdleMoanIntervalMs { get; set; } = 10000;
+
+        /// <summary>Vanilla sound played when this zombie's attack connects.</summary>
+        public string AttackImpactSound { get; set; }
+
+        /// <summary>Vanilla sound played when this zombie dies.</summary>
+        public string DeathMoanSound { get; set; }
+
+        /// <summary>Pitch variation applied to hunt audio (0 = none, 1 = full random).</summary>
+        public double HuntAudioPitchVariation { get; set; } = 0.15;
 
         /// <summary>The wrapped game ped, when valid.</summary>
         public Ped Ped { get; private set; }
@@ -299,6 +315,7 @@ namespace Extinction.Zombies
             {
                 ClearTasks();
                 Ped.Ragdoll(4000, RagdollType.Relax);
+                TryPlayDeathMoan();
             }
             catch (Exception ex)
             {
@@ -347,6 +364,7 @@ namespace Extinction.Zombies
                     Function.Call(Hash.APPLY_DAMAGE_TO_PED, target, damage, true, true);
                     LastAttackTarget = target;
                     AttackPerformed = true;
+                    TryPlayAttackImpact();
                     try
                     {
                         var player = GamePlayer.TryGetPed();
@@ -364,6 +382,78 @@ namespace Extinction.Zombies
             {
                 _logger.Warning("Attack failed for zombie {0}: {1}", Status.Id, ex.Message);
                 ai.CompleteAttack(Status, nowMs);
+            }
+        }
+
+        private void TryPlayAttackImpact()
+        {
+            if (string.IsNullOrWhiteSpace(AttackImpactSound)) return;
+            try
+            {
+                Function.Call(
+                    Hash.PLAY_SOUND_FROM_ENTITY,
+                    -1,
+                    AttackImpactSound,
+                    Ped,
+                    0,
+                    0,
+                    0);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Attack impact sound failed for zombie {0}: {1}", Status.Id, ex.Message);
+            }
+        }
+
+        private void TryPlayDeathMoan()
+        {
+            if (string.IsNullOrWhiteSpace(DeathMoanSound)) return;
+            try
+            {
+                Function.Call(
+                    Hash.PLAY_SOUND_FROM_ENTITY,
+                    -1,
+                    DeathMoanSound,
+                    Ped,
+                    0,
+                    0,
+                    0);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Death moan sound failed for zombie {0}: {1}", Status.Id, ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Plays an occasional idle moan when the zombie is not chasing or
+        /// attacking. Helps break the silence of a horde.
+        /// </summary>
+        public bool TryPlayIdleMoan(long nowMs)
+        {
+            if (IdleMoanChance <= 0) return false;
+            if (Status.State == ZombieState.Chasing || Status.State == ZombieState.Attacking) return false;
+            if (Status.State == ZombieState.Dead) return false;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastIdleMoanMs) < IdleMoanIntervalMs) return false;
+            if (_random.NextDouble() > IdleMoanChance) return false;
+
+            _lastIdleMoanMs = nowMs;
+            try
+            {
+                // Use a pain/groan sound as idle moan; varies by type via ScreamSpeech if available.
+                var sound = !string.IsNullOrWhiteSpace(ScreamSpeech) ? ScreamSpeech : "PAIN_LOW";
+                Function.Call(
+                    Hash.PLAY_PED_AMBIENT_SPEECH_NATIVE,
+                    Ped,
+                    sound,
+                    "SPEECH_PARAMS_FORCE_NORMAL",
+                    0);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Idle moan failed for zombie {0}: {1}", Status.Id, ex.Message);
+                return false;
             }
         }
 

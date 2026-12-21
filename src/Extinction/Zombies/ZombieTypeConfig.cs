@@ -36,7 +36,7 @@ namespace Extinction.Zombies
         /// <summary>Chance (0..1) that an attack swing becomes a grab (half damage, no sprint, fatigue).</summary>
         public double GrabChance = 0.0;
 
-        /// <summary>Whether this type groans (pain audio + facial anim) while hunting.</summary>
+        /// <summary>Whether this type plays hunt groans and its configured scream voice.</summary>
         public bool PlayAudio = false;
 
         /// <summary>
@@ -56,6 +56,41 @@ namespace Extinction.Zombies
 
         /// <summary>Minimum milliseconds between two screams.</summary>
         public long ScreamCooldownMs = 4000;
+
+        /// <summary>Vanilla ped speech line used for this type's scream.</summary>
+        public string ScreamSpeech;
+
+        /// <summary>Vanilla speech parameters used when playing the scream.</summary>
+        public string ScreamSpeechParam = "SPEECH_PARAMS_FORCE_SHOUTED";
+
+        /// <summary>
+        /// Chance (0..1) that this zombie emits an idle moan while not
+        /// chasing or attacking. Breaks the silence of a horde.
+        /// </summary>
+        public double IdleMoanChance = 0.02;
+
+        /// <summary>
+        /// Minimum milliseconds between two idle moans for this zombie.
+        /// </summary>
+        public long IdleMoanIntervalMs = 10000;
+
+        /// <summary>
+        /// Vanilla sound played when this zombie's attack connects.
+        /// Empty disables the impact sound.
+        /// </summary>
+        public string AttackImpactSound;
+
+        /// <summary>
+        /// Vanilla sound played when this zombie dies.
+        /// Empty disables the death moan.
+        /// </summary>
+        public string DeathMoanSound;
+
+        /// <summary>
+        /// Pitch variation applied to hunt audio (0 = none, 1 = full random).
+        /// Makes each zombie's groan slightly different.
+        /// </summary>
+        public double HuntAudioPitchVariation = 0.15;
 
         /// <summary>AI tuning for this type (walk/chase speeds, perception...).</summary>
         public ZombieAIConfig AI = new ZombieAIConfig();

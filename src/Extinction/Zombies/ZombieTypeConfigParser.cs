@@ -54,6 +54,8 @@ namespace Extinction.Zombies
                     result.CombatRange);
                 result.ScreamRadius = ReadFloat(config, section, "ScreamRadius", result.ScreamRadius);
                 result.ScreamCooldownMs = config.GetInt(section, "ScreamCooldownMs", (int)result.ScreamCooldownMs);
+                result.ScreamSpeech = config.GetString(section, "ScreamSpeech", result.ScreamSpeech);
+                result.ScreamSpeechParam = config.GetString(section, "ScreamSpeechParam", result.ScreamSpeechParam);
 
                 var modelList = config.GetString(section, "PedModels", null);
                 if (!string.IsNullOrWhiteSpace(modelList))
@@ -195,6 +197,10 @@ namespace Extinction.Zombies
                     runner.JumpAttackChance = 0.3;
                     runner.PlayAudio = true;
                     runner.CombatMovement = 2;
+                    runner.IdleMoanChance = 0.03;
+                    runner.AttackImpactSound = "MELEE_PUNCH";
+                    runner.DeathMoanSound = "PAIN_HIGH";
+                    runner.HuntAudioPitchVariation = 0.2;
                     return runner;
 
                 case ZombieType.Brute:
@@ -207,10 +213,14 @@ namespace Extinction.Zombies
                         ai: new ZombieAIConfig { WalkSpeed = 0.5f, ChaseSpeed = 1.3f, AttackCooldownMs = 2000 });
                     brute.GrabChance = 0.3;
                     brute.CombatMovement = 3;
+                    brute.IdleMoanChance = 0.02;
+                    brute.AttackImpactSound = "MELEE_PUNCH_HEAVY";
+                    brute.DeathMoanSound = "PAIN_LOW_HEAVY";
+                    brute.HuntAudioPitchVariation = 0.05;
                     return brute;
 
                 case ZombieType.Screamer:
-                    return NewConfig(
+                    var screamer = NewConfig(
                         type,
                         maxHealth: 50,
                         attackDamage: 8,
@@ -219,6 +229,13 @@ namespace Extinction.Zombies
                         ai: new ZombieAIConfig { WalkSpeed = 0.8f, ChaseSpeed = 1.7f },
                         screamRadius: 60f,
                         screamCooldownMs: 4000);
+                    screamer.PlayAudio = true;
+                    screamer.ScreamSpeech = "GENERIC_FRIGHTENED_HIGH";
+                    screamer.IdleMoanChance = 0.05;
+                    screamer.AttackImpactSound = "MELEE_PUNCH";
+                    screamer.DeathMoanSound = "SCREAM";
+                    screamer.HuntAudioPitchVariation = 0.25;
+                    return screamer;
 
                 case ZombieType.Soldier:
                     var soldier = NewConfig(
@@ -231,16 +248,25 @@ namespace Extinction.Zombies
                     soldier.Chance = 0.12;
                     soldier.CombatMovement = 2;
                     soldier.CombatRange = 1;
+                    soldier.IdleMoanChance = 0.01;
+                    soldier.AttackImpactSound = "MELEE_PUNCH_HEAVY";
+                    soldier.DeathMoanSound = "PAIN_LOW";
+                    soldier.HuntAudioPitchVariation = 0.1;
                     return soldier;
 
                 default:
-                    return NewConfig(
+                    var walker = NewConfig(
                         type,
                         maxHealth: 100,
                         attackDamage: 15,
                         clipSet: "move_m@drunk@verydrunk",
                         models: "a_m_m_hillbilly_01, a_m_m_trampbe_01, a_m_m_trampez_01, a_m_m_migrant_01, a_m_y_stwhi_01, a_m_y_skater_01, a_m_y_beach_01, a_m_y_beach_02, a_m_m_business_01, a_m_y_business_01, a_m_y_tourist_01, a_m_y_runner_01, a_m_y_hipster_01, a_m_m_tourist_01, a_m_y_skater_02, a_m_y_stbla_02, a_m_y_mexthug_01, a_m_y_dhill_01",
                         ai: new ZombieAIConfig { WalkSpeed = 0.9f, ChaseSpeed = 1.8f });
+                    walker.IdleMoanChance = 0.01;
+                    walker.AttackImpactSound = "MELEE_PUNCH";
+                    walker.DeathMoanSound = "PAIN_LOW";
+                    walker.HuntAudioPitchVariation = 0.15;
+                    return walker;
             }
         }
 

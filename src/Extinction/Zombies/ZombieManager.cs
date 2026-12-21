@@ -747,7 +747,12 @@ namespace Extinction.Zombies
                 ScreamSpeech = typeConfig.ScreamSpeech,
                 ScreamSpeechParam = typeConfig.ScreamSpeechParam,
                 MuteSpeech = typeConfig.MuteSpeech,
-                SpeechMuteMs = typeConfig.SpeechMuteMs
+                SpeechMuteMs = typeConfig.SpeechMuteMs,
+                IdleMoanChance = typeConfig.IdleMoanChance,
+                IdleMoanIntervalMs = typeConfig.IdleMoanIntervalMs,
+                AttackImpactSound = typeConfig.AttackImpactSound,
+                DeathMoanSound = typeConfig.DeathMoanSound,
+                HuntAudioPitchVariation = typeConfig.HuntAudioPitchVariation
             };
 
             var instance = new ZombieInstance(entity, new ZombieAI(typeConfig.AI), typeConfig);
@@ -1126,6 +1131,11 @@ namespace Extinction.Zombies
                 if (!ZombieAudioPolicy.IsVocalState(status.State))
                 {
                     status.PendingScreamAudio = false;
+                }
+
+                if (!ZombieAudioPolicy.IsVocalState(status.State))
+                {
+                    entity.TryPlayIdleMoan(nowMs);
                 }
 
                 float audioDistance = status.Position.DistanceTo(playerPos);
@@ -1724,7 +1734,12 @@ namespace Extinction.Zombies
                 ScreamSpeech = typeConfig.ScreamSpeech,
                 ScreamSpeechParam = typeConfig.ScreamSpeechParam,
                 MuteSpeech = typeConfig.MuteSpeech,
-                SpeechMuteMs = typeConfig.SpeechMuteMs
+                SpeechMuteMs = typeConfig.SpeechMuteMs,
+                IdleMoanChance = typeConfig.IdleMoanChance,
+                IdleMoanIntervalMs = typeConfig.IdleMoanIntervalMs,
+                AttackImpactSound = typeConfig.AttackImpactSound,
+                DeathMoanSound = typeConfig.DeathMoanSound,
+                HuntAudioPitchVariation = typeConfig.HuntAudioPitchVariation
             };
 
             var instance = new ZombieInstance(entity, new ZombieAI(typeConfig.AI), typeConfig);
