@@ -1421,7 +1421,7 @@ namespace Extinction.Zombies
 
             try
             {
-                if (!victim.Exists() || victim.IsDead)
+                if (!victim.Exists() || victim.IsDead || victim.IsRagdoll)
                 {
                     return;
                 }
