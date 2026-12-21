@@ -17,16 +17,30 @@ namespace Extinction.World.Events
     {
         private sealed class Flight
         {
-            public WorldPosition Target;
-            public Vehicle Heli;
-            public readonly List<Ped> Peds = new List<Ped>();
-            public readonly List<Blip> Blips = new List<Blip>();
-            public Prop WreckCrate;
-            public string SpotName;
-            public int Phase;
-            public long ExpireMs;
-            public long FallStartMs;
-            public long LastNoiseMs;
+            public WorldPosition Target { get; private set; }
+            public Vehicle Heli { get; private set; }
+            private readonly List<Ped> _peds = new List<Ped>();
+            private readonly List<Blip> _blips = new List<Blip>();
+            public Prop WreckCrate { get; private set; }
+            public string SpotName { get; private set; }
+            public int Phase { get; private set; }
+            public long ExpireMs { get; private set; }
+            public long FallStartMs { get; private set; }
+            public long LastNoiseMs { get; private set; }
+
+            public IReadOnlyList<Ped> Peds => _peds;
+            public IReadOnlyList<Blip> Blips => _blips;
+
+            public void SetTarget(WorldPosition target) => Target = target;
+            public void SetHeli(Vehicle heli) => Heli = heli;
+            public void SetPhase(int phase) => Phase = phase;
+            public void SetExpireMs(long ms) => ExpireMs = ms;
+            public void SetFallStartMs(long ms) => FallStartMs = ms;
+            public void SetLastNoiseMs(long ms) => LastNoiseMs = ms;
+            public void SetWreckCrate(Prop crate) => WreckCrate = crate;
+            public void SetSpotName(string name) => SpotName = name;
+            public void AddPed(Ped ped) => _peds.Add(ped);
+            public void AddBlip(Blip blip) => _blips.Add(blip);
         }
 
         private readonly GameContext _context;
@@ -63,13 +77,11 @@ namespace Extinction.World.Events
             _world.MakeMission(pilot);
             _world.SeatPilot(pilot, heli);
             _world.FlyToward(heli, skyPos, playerPos, _config.Speed);
-            var flight = new Flight
-            {
-                Target = playerPos,
-                Heli = heli,
-                ExpireMs = nowMs + _config.LifeMs
-            };
-            flight.Peds.Add(pilot);
+            var flight = new Flight();
+            flight.SetTarget(playerPos);
+            flight.SetHeli(heli);
+            flight.SetExpireMs(nowMs + _config.LifeMs);
+            flight.AddPed(pilot);
             _flights.Add(flight);
             _context.Logger.Info("Event: recon helicopter overhead.");
             _world.Notify(_config.NotifyRecon);
@@ -112,7 +124,7 @@ namespace Extinction.World.Events
                 if (!_world.ExistsVehicle(heli)) return true;
                 if (GameClock.ElapsedMs(nowMs, flight.LastNoiseMs) > _config.NoiseIntervalMs)
                 {
-                    flight.LastNoiseMs = nowMs;
+                    flight.SetLastNoiseMs(nowMs);
                     _world.EmitNoise(NoiseType.Vehicle, _world.VehiclePos(heli), _config.NoiseRadius);
                 }
                 var state = _world.GetCrashState(heli);
@@ -129,31 +141,31 @@ namespace Extinction.World.Events
 
         private bool RegisterCrashSite(Flight flight, Vehicle heli, long nowMs)
         {
-            flight.Phase = 1;
+            flight.SetPhase(1);
             var ground = _world.CrashGround(heli, flight.Target);
-            flight.Target = ground;
-            flight.FallStartMs = nowMs;
-            flight.ExpireMs = nowMs + _config.WreckLifeMs;
+            flight.SetTarget(ground);
+            flight.SetFallStartMs(nowMs);
+            flight.SetExpireMs(nowMs + _config.WreckLifeMs);
             var crate = _world.SpawnCrate(ground);
             if (crate == null)
             {
                 _context.Logger.Warning("Heli wreck aborted: no crate model available.");
                 return false;
             }
-            flight.WreckCrate = crate;
-            flight.SpotName = _world.RegisterWreckSpot(ground, nowMs);
+            flight.SetWreckCrate(crate);
+            flight.SetSpotName(_world.RegisterWreckSpot(ground, nowMs));
             int want = HelicopterPolicy.ClampGuards(_config.GuardCount);
             if (want > 0)
             {
                 var guards = _world.SpawnGuards(ground);
                 if (guards != null)
                 {
-                    foreach (var guard in guards) flight.Peds.Add(guard);
+                    foreach (var guard in guards) flight.AddPed(guard);
                     _context.Logger.Info("Event: {0} guards at heli wreck.", want);
                 }
             }
             var blip = _world.AttachCrashBlip(ground);
-            if (blip != null) flight.Blips.Add(blip);
+            if (blip != null) flight.AddBlip(blip);
             if (_config.CrashNoiseRadius > 0) _world.EmitNoise(NoiseType.Gunshot, ground, _config.CrashNoiseRadius);
             _context.Logger.Info(
                 "Event: helicopter crashed at {0} ({1} loot, {2} guards).",

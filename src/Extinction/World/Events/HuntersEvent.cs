@@ -24,13 +24,25 @@ namespace Extinction.World.Events
 
         private sealed class Squad
         {
-            public WorldPosition Target;
-            public readonly List<Vehicle> Vehicles = new List<Vehicle>();
-            public readonly List<Ped> Peds = new List<Ped>();
-            public readonly List<Blip> Blips = new List<Blip>();
-            public int Phase;
-            public long ExpireMs;
-            public long LastRetaskMs;
+            public WorldPosition Target { get; private set; }
+            private readonly List<Vehicle> _vehicles = new List<Vehicle>();
+            private readonly List<Ped> _peds = new List<Ped>();
+            private readonly List<Blip> _blips = new List<Blip>();
+            public int Phase { get; private set; }
+            public long ExpireMs { get; private set; }
+            public long LastRetaskMs { get; private set; }
+
+            public IReadOnlyList<Vehicle> Vehicles => _vehicles;
+            public IReadOnlyList<Ped> Peds => _peds;
+            public IReadOnlyList<Blip> Blips => _blips;
+
+            public void SetTarget(WorldPosition target) => Target = target;
+            public void SetPhase(int phase) => Phase = phase;
+            public void SetExpireMs(long ms) => ExpireMs = ms;
+            public void SetLastRetaskMs(long ms) => LastRetaskMs = ms;
+            public void AddVehicle(Vehicle veh) => _vehicles.Add(veh);
+            public void AddPed(Ped ped) => _peds.Add(ped);
+            public void AddBlip(Blip blip) => _blips.Add(blip);
         }
 
         private readonly GameContext _context;
@@ -68,10 +80,13 @@ namespace Extinction.World.Events
             var veh = _world.SpawnVehicle(_world.PickCarModel(carModels), ground, _world.PickHeading());
             if (veh == null) return false;
             _world.MakeMission(veh);
-            var squad = new Squad { Target = playerPos, ExpireMs = nowMs + tuning.LifeMs, LastRetaskMs = nowMs };
-            squad.Vehicles.Add(veh);
+            var squad = new Squad();
+            squad.SetTarget(playerPos);
+            squad.SetExpireMs(nowMs + tuning.LifeMs);
+            squad.SetLastRetaskMs(nowMs);
+            squad.AddVehicle(veh);
             var blip = _world.CreateVehicleBlip(veh);
-            if (blip != null) squad.Blips.Add(blip);
+            if (blip != null) squad.AddBlip(blip);
             int want = HuntersPolicy.SquadSize(_rng.NextDouble(), tuning.SquadMin, tuning.SquadMax);
             int boarded = 0;
             foreach (var seat in CrewSeats)
@@ -82,7 +97,7 @@ namespace Extinction.World.Events
                 var hunter = _world.SpawnHunter(p);
                 if (hunter == null) continue;
                 _world.MakeMission(hunter);
-                squad.Peds.Add(hunter);
+                squad.AddPed(hunter);
                 if (_world.BoardPed(hunter, veh, seat)) boarded++;
             }
             var driver = _world.GetDriver(veh);
@@ -155,18 +170,18 @@ namespace Extinction.World.Events
                     || HuntersPolicy.HasArrived(vp.X - playerPos.X, vp.Y - playerPos.Y, tuning.ArriveRadius);
                 if (arrived)
                 {
-                    squad.Phase = 1;
+                    squad.SetPhase(1);
                     foreach (var ped in squad.Peds) _world.LeaveVehicle(ped);
                     _world.Notify(_config.NotifyArrived);
                     _context.Logger.Info("Event: hunters arrived, assaulting on foot.");
                 }
                 else if (HuntersPolicy.RetaskDue(nowMs, squad.LastRetaskMs, tuning.RetaskMs))
                 {
-                    squad.LastRetaskMs = nowMs;
+                    squad.SetLastRetaskMs(nowMs);
                     var driver = veh != null ? _world.GetDriver(veh) : null;
                     if (!_world.IsAlivePed(driver))
                     {
-                        squad.Phase = 1;
+                        squad.SetPhase(1);
                     }
                     else
                     {

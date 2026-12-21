@@ -15,17 +15,26 @@ namespace Extinction.World.Events
     public sealed class LootersEvent : ITickableWorldEvent
     {
         private const long RetaskMs = 5000;
+        private const float PartySpawnSpreadM = 8f;
 
         /// <summary>Maximum attempts to find a valid spawn point before aborting.</summary>
         private const int MaxSpawnAttempts = 12;
 
         private sealed class Party
         {
-            public WorldPosition Target;
-            public readonly List<Ped> Peds = new List<Ped>();
-            public int Phase;
-            public long ExpireMs;
-            public long LastRetaskMs;
+            public WorldPosition Target { get; private set; }
+            private readonly List<Ped> _peds = new List<Ped>();
+            public int Phase { get; private set; }
+            public long ExpireMs { get; private set; }
+            public long LastRetaskMs { get; private set; }
+
+            public IReadOnlyList<Ped> Peds => _peds;
+
+            public void SetTarget(WorldPosition target) => Target = target;
+            public void SetPhase(int phase) => Phase = phase;
+            public void SetExpireMs(long ms) => ExpireMs = ms;
+            public void SetLastRetaskMs(long ms) => LastRetaskMs = ms;
+            public void AddPed(Ped ped) => _peds.Add(ped);
         }
 
         private readonly GameContext _context;
@@ -51,14 +60,14 @@ namespace Extinction.World.Events
             if (_config.Count <= 0) return false;
 
             var anchor = SelectAnchor(playerPos);
-            var spawnPoint = SelectSpawnPoint(anchor, playerPos);
+            var spawnPoint = SelectSpawnPoint(anchor, playerPos, _config.RingMin, _config.RingMax);
             if (spawnPoint == null)
             {
                 _context.Logger.Debug("Event: looters aborted - no valid spawn point after {0} attempts.", MaxSpawnAttempts);
                 return false;
             }
 
-            var party = SpawnLooterParty(spawnPoint.Value, nowMs);
+            var party = SpawnLooterParty(spawnPoint.Value, anchor, playerPos, nowMs);
             if (party.Peds.Count == 0) return false;
 
             _parties.Add(party);
@@ -107,11 +116,12 @@ namespace Extinction.World.Events
         /// outside the player's line of sight and outside the ring minimum.
         /// Retries up to MaxSpawnAttempts times.
         /// </summary>
-        private WorldPosition? SelectSpawnPoint(WorldPosition anchor, WorldPosition playerPos)
+        private WorldPosition? SelectSpawnPoint(
+            WorldPosition anchor, WorldPosition playerPos, float minDistance, float maxDistance)
         {
             for (int i = 0; i < MaxSpawnAttempts; i++)
             {
-                var p = _world.RingPoint(anchor, _config.RingMin, _config.RingMax) ?? anchor;
+                var p = _world.RingPoint(anchor, minDistance, maxDistance) ?? anchor;
 
                 // Must be outside the minimum ring from the player.
                 float distToPlayer = p.DistanceTo(playerPos);
@@ -132,17 +142,21 @@ namespace Extinction.World.Events
         /// <summary>
         /// Spawns the looter party at the given point.
         /// </summary>
-        private Party SpawnLooterParty(WorldPosition anchor, long nowMs)
+        private Party SpawnLooterParty(
+            WorldPosition spawnAnchor, WorldPosition target, WorldPosition playerPos, long nowMs)
         {
-            var party = new Party { Target = anchor, ExpireMs = nowMs + _config.LifeMs };
+            var party = new Party();
+            party.SetTarget(target);
+            party.SetExpireMs(nowMs + _config.LifeMs);
             for (int i = 0; i < _config.Count; i++)
             {
                 string modelName = LootersPolicy.ModelForSlot(_config.Models, i, "A_M_M_HILLBILLY_01");
-                var p = _world.RingPoint(anchor, _config.RingMin, _config.RingMax) ?? anchor;
-                var ped = _world.SpawnPed(modelName, p);
+                var spawnPoint = SelectSpawnPoint(spawnAnchor, playerPos, 0f, PartySpawnSpreadM);
+                if (spawnPoint == null) continue;
+                var ped = _world.SpawnPed(modelName, spawnPoint.Value);
                 if (ped == null) continue;
                 _world.MakeMission(ped);
-                party.Peds.Add(ped);
+                party.AddPed(ped);
             }
             return party;
         }
@@ -194,7 +208,7 @@ namespace Extinction.World.Events
                     if (LootersPolicy.HasArrived(
                         pp.X - party.Target.X, pp.Y - party.Target.Y, pp.Z - party.Target.Z, _config.ArriveM))
                     {
-                        party.Phase = 1;
+                        party.SetPhase(1);
                         if (_config.StripRadiusM > 0
                             && _world.StripSpot(party.Target, nowMs, _config.StripRadiusM))
                         {
@@ -205,7 +219,7 @@ namespace Extinction.World.Events
                     }
                 }
             }
-            if (retaskDue) party.LastRetaskMs = nowMs;
+            if (retaskDue) party.SetLastRetaskMs(nowMs);
         }
 
         private void ReleaseParty(Party party)
