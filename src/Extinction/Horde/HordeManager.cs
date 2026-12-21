@@ -578,7 +578,7 @@ namespace Extinction.Horde
             catch (Exception ex)
             {
                 Logger.Debug("Failed to read time of day: {0}", ex.Message);
-                return -1f;
+                return 12f; // dia por padrão quando não dá para ler o relógio
             }
         }
 

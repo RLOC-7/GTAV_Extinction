@@ -83,18 +83,16 @@ namespace Extinction.Zombies
                 return null;
             }
 
-            status.NextTargetScanMs = nowMs + _scanIntervalMs() + (status.Id % 8) * 125;
-            status.HasTargetScanSchedule = true;
-
             // Orçamento de escaneamento por tick: evita spikes de CPU quando
-            // muitos zumbis estão sem alvo ao mesmo tempo.
+            // muitos zumbis estão sem alvo ao mesmo tempo. Verifica antes de
+            // consumir o agendamento do próximo scan.
             if (_scanAllowed != null && !_scanAllowed())
             {
-                status.TargetPedHandle = -1;
-                status.TargetIsPlayer = false;
-                status.TargetIsDead = false;
                 return null;
             }
+
+            status.NextTargetScanMs = nowMs + _scanIntervalMs() + (status.Id % 8) * 125;
+            status.HasTargetScanSchedule = true;
 
             var found = ScanForTarget(instance, player);
             instance.Target = found;
