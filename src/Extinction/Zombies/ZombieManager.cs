@@ -57,6 +57,10 @@ namespace Extinction.Zombies
         private long _zombieAudioGlobalCooldownMs = 1000;
         private long _lastZombieAudioMs;
         private bool _hasPlayedZombieAudio;
+        private int _zombieSoundsThisTick;
+        private const int MaxZombieSoundsPerTick = 3;
+        private readonly List<ZombieInstance> _screamAudioCandidates = new List<ZombieInstance>();
+        private readonly List<ZombieInstance> _huntAudioCandidates = new List<ZombieInstance>();
 
         private RelationshipGroup _zombieRelationshipGroup;
         private bool _relationshipEstablished;
@@ -1009,10 +1013,7 @@ namespace Extinction.Zombies
             var playerPos = ToWorld(player.Position);
             float hour = 12f;
             try { hour = (float)GTA.World.CurrentTimeOfDay.TotalHours; } catch { }
-            ZombieInstance screamAudioCandidate = null;
-            ZombieInstance huntAudioCandidate = null;
-            float nearestScreamDistance = float.MaxValue;
-            float nearestHuntDistance = float.MaxValue;
+            _zombieSoundsThisTick = 0;
 
             for (var i = _instances.Count - 1; i >= 0; i--)
             {
@@ -1128,17 +1129,13 @@ namespace Extinction.Zombies
                 }
 
                 float audioDistance = status.Position.DistanceTo(playerPos);
-                if (status.PendingScreamAudio && audioDistance <= _sensingRange
-                    && audioDistance < nearestScreamDistance)
+                if (status.PendingScreamAudio && audioDistance <= _sensingRange)
                 {
-                    nearestScreamDistance = audioDistance;
-                    screamAudioCandidate = instance;
+                    _screamAudioCandidates.Add(instance);
                 }
-                if (audioDistance <= _sensingRange && entity.CanPlayHuntAudio(nowMs)
-                    && audioDistance < nearestHuntDistance)
+                if (audioDistance <= _sensingRange && entity.CanPlayHuntAudio(nowMs))
                 {
-                    nearestHuntDistance = audioDistance;
-                    huntAudioCandidate = instance;
+                    _huntAudioCandidates.Add(instance);
                 }
 
                 var engaged = status.State == ZombieState.Investigating
@@ -1194,7 +1191,7 @@ namespace Extinction.Zombies
                     RemoveAt(i);
                 }
             }
-            PlayScheduledZombieAudio(nowMs, screamAudioCandidate, huntAudioCandidate);
+            PlayScheduledZombieAudio(nowMs);
             RefreshPopulation();
         }
 
@@ -1210,37 +1207,46 @@ namespace Extinction.Zombies
             }
         }
 
-        private void PlayScheduledZombieAudio(long nowMs, ZombieInstance screamCandidate, ZombieInstance huntCandidate)
+        private void PlayScheduledZombieAudio(long nowMs)
         {
-            if (!_zombieAudioEnabled
-                || !ZombieAudioPolicy.CanPlay(
-                    nowMs,
-                    _lastZombieAudioMs,
-                    _hasPlayedZombieAudio,
-                    _zombieAudioGlobalCooldownMs))
+            if (!_zombieAudioEnabled) return;
+
+            // Gritos têm prioridade máxima: um por tick, respeitando o cooldown global.
+            if (_screamAudioCandidates.Count > 0
+                && ZombieAudioPolicy.CanPlay(
+                    nowMs, _lastZombieAudioMs, _hasPlayedZombieAudio, _zombieAudioGlobalCooldownMs))
             {
-                return;
+                var scream = _screamAudioCandidates[0];
+                _screamAudioCandidates.Clear();
+                if (scream.Entity.IsValid && scream.Entity.TryPlayScreamAudio(nowMs))
+                {
+                    scream.Entity.Status.PendingScreamAudio = false;
+                    _lastZombieAudioMs = nowMs;
+                    _hasPlayedZombieAudio = true;
+                    _zombieSoundsThisTick++;
+                }
+            }
+            else
+            {
+                _screamAudioCandidates.Clear();
             }
 
-            var candidate = screamCandidate ?? huntCandidate;
-            if (candidate == null || !candidate.Entity.IsValid) return;
-
-            bool isScream = screamCandidate != null;
-            bool played = isScream
-                ? candidate.Entity.TryPlayScreamAudio(nowMs)
-                : candidate.Entity.TryPlayHuntAudio(nowMs);
-            if (isScream && !played)
+            // Sons de caça: até MaxZombieSoundsPerTick por tick, respeitando
+            // o cooldown individual de cada zumbi (CanPlayHuntAudio já filtra
+            // pelo intervalo de 5s por zumbi).
+            for (var i = 0; i < _huntAudioCandidates.Count && _zombieSoundsThisTick < MaxZombieSoundsPerTick; i++)
             {
-                candidate.Entity.Status.PendingScreamAudio = false;
+                var hunt = _huntAudioCandidates[i];
+                if (!hunt.Entity.IsValid) continue;
+                if (hunt.Entity.TryPlayHuntAudio(nowMs))
+                {
+                    _zombieSoundsThisTick++;
+                    // Atualiza o cooldown global apenas para evitar spam absoluto.
+                    _lastZombieAudioMs = nowMs;
+                    _hasPlayedZombieAudio = true;
+                }
             }
-            if (!played) return;
-
-            if (isScream)
-            {
-                candidate.Entity.Status.PendingScreamAudio = false;
-            }
-            _lastZombieAudioMs = nowMs;
-            _hasPlayedZombieAudio = true;
+            _huntAudioCandidates.Clear();
         }
 
         /// <summary>
