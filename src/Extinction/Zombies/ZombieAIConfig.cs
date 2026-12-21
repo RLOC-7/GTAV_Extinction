@@ -13,6 +13,13 @@ namespace Extinction.Zombies
         /// <summary>Distance (meters) at which a player starts a chase even without line of sight.</summary>
         public float AcquisitionDistance = 70f;
 
+        /// <summary>
+        /// Maximum vertical gap (meters) for acquisition: inside
+        /// AcquisitionDistance the zombie senses the victim even behind cover,
+        /// but not if the victim is unreachably high (e.g. on a roof).
+        /// </summary>
+        public float AcquisitionMaxHeightZ = 6f;
+
         /// <summary>Distance (meters) at which a chase escalates to an attack.</summary>
         public float AttackRange = 2.2f;
 

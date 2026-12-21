@@ -1519,6 +1519,7 @@ namespace Extinction.Zombies
                         bool hasLos = CheckLineOfSight(status, instance.Entity.Ped, target, perception.TargetDistance, aiConfig, nowMs);
                         perception.CanSeeTarget = ZombieSight.CanAcquire(
                             perception.TargetDistance,
+                            Math.Abs(targetPos.Z - zombiePos.Z),
                             hasLos,
                             aiConfig);
                         if (perception.CanSeeTarget)
