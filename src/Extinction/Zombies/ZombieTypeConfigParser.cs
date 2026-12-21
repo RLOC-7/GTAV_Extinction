@@ -191,7 +191,7 @@ namespace Extinction.Zombies
                         type,
                         maxHealth: 60,
                         attackDamage: 12,
-                        clipSet: "move_m@drunk@verydrunk",
+                        clipSet: "move_m@injured",
                         models: "a_m_y_hipster_01, a_m_y_hippy_01, a_m_y_roadcyc_01, a_m_y_stbla_01, a_m_y_skater_01, a_m_y_juggalo_01, a_m_y_runner_01, a_m_y_runner_02, a_m_y_musclbeac_01, a_m_y_beach_01",
                         ai: new ZombieAIConfig { WalkSpeed = 1.5f, ChaseSpeed = 5.0f, AttackCooldownMs = 800 });
                     runner.JumpAttackChance = 0.3;
