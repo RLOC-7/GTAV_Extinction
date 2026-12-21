@@ -19,6 +19,7 @@ namespace Extinction.Zombies
         private readonly Func<int, bool> _isSurvivor;
         private readonly Func<float> _sensingRange;
         private readonly Func<long> _scanIntervalMs;
+        private readonly Func<bool> _scanAllowed;
         private readonly Logger _logger;
 
         public ZombieTargetSelector(
@@ -26,12 +27,14 @@ namespace Extinction.Zombies
             Func<int, bool> isSurvivor,
             Func<float> sensingRange,
             Func<long> scanIntervalMs,
+            Func<bool> scanAllowed,
             Logger logger)
         {
             _isConverted = isConverted;
             _isSurvivor = isSurvivor;
             _sensingRange = sensingRange;
             _scanIntervalMs = scanIntervalMs;
+            _scanAllowed = scanAllowed;
             _logger = logger;
         }
 
@@ -71,7 +74,8 @@ namespace Extinction.Zombies
                 instance.Target = null;
             }
 
-            if (Core.GameClock.ElapsedMs(nowMs, status.NextTargetScanMs) < 0)
+            if (status.HasTargetScanSchedule
+                && Core.GameClock.ElapsedMs(nowMs, status.NextTargetScanMs) < 0)
             {
                 status.TargetPedHandle = -1;
                 status.TargetIsPlayer = false;
@@ -80,6 +84,17 @@ namespace Extinction.Zombies
             }
 
             status.NextTargetScanMs = nowMs + _scanIntervalMs() + (status.Id % 8) * 125;
+            status.HasTargetScanSchedule = true;
+
+            // Orçamento de escaneamento por tick: evita spikes de CPU quando
+            // muitos zumbis estão sem alvo ao mesmo tempo.
+            if (_scanAllowed != null && !_scanAllowed())
+            {
+                status.TargetPedHandle = -1;
+                status.TargetIsPlayer = false;
+                status.TargetIsDead = false;
+                return null;
+            }
 
             var found = ScanForTarget(instance, player);
             instance.Target = found;
@@ -108,6 +123,7 @@ namespace Extinction.Zombies
             status.TargetIsPlayer = false;
             status.TargetIsDead = false;
             status.FeedingSinceMs = 0;
+            status.HasFeedingSince = false;
         }
 
         public bool IsStaleTarget(Ped cached, Ped player)

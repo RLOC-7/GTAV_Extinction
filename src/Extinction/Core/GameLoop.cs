@@ -84,6 +84,14 @@ namespace Extinction.Core
             new Dictionary<IGameSystem, long>();
         private readonly Dictionary<IGameSystem, int> _errorDropped =
             new Dictionary<IGameSystem, int>();
+        private readonly Dictionary<Type, double> _budgetMs =
+            new Dictionary<Type, double>();
+        private readonly Dictionary<IGameSystem, long> _lastBudgetWarnMs =
+            new Dictionary<IGameSystem, long>();
+        private long _lastTelemetryMs;
+        private const double DefaultBudgetMs = 5.0;
+        private const long BudgetWarnIntervalMs = 60000;
+        private const long TelemetryIntervalMs = 30000;
         private readonly Stopwatch _stopwatch = new Stopwatch();
 
         // Systems that run every frame, tracked separately for minimal overhead.
@@ -168,6 +176,36 @@ namespace Extinction.Core
         public void ResetTimings()
         {
             _timings.Clear();
+        }
+
+        /// <summary>Sets the per-tick budget (ms) for a system type.</summary>
+        public void SetBudget(Type systemType, double maxMs)
+        {
+            if (systemType == null) throw new ArgumentNullException(nameof(systemType));
+            if (maxMs < 0) throw new ArgumentOutOfRangeException(nameof(maxMs), maxMs, "Budget deve ser >= 0.");
+            _budgetMs[systemType] = maxMs;
+        }
+
+        /// <summary>Gets the per-tick budget (ms) for a system type (default 5ms).</summary>
+        public double GetBudget(Type systemType)
+        {
+            if (systemType == null) return DefaultBudgetMs;
+            if (_budgetMs.TryGetValue(systemType, out var ms)) return ms;
+            return DefaultBudgetMs;
+        }
+
+        /// <summary>Logs the current per-system tick costs (telemetry snapshot).</summary>
+        public void LogTelemetry()
+        {
+            var timings = GetTimings(0);
+            if (timings.Count == 0) return;
+            _logger.Info("System telemetry: {0} system(s) sampled.", timings.Count);
+            foreach (var timing in timings)
+            {
+                var budget = GetBudget(timing.GetType() == null ? null : timing.GetType());
+                var over = timing.AvgMs > budget ? " [OVER BUDGET]" : "";
+                _logger.Info("  {0}{1}", timing, over);
+            }
         }
 
         /// <summary>
@@ -278,11 +316,20 @@ namespace Extinction.Core
                     _lastTickMs[system] = nowMs;
                 }
             }
+
+            // Telemetria espaçada (não spam por frame): loga custo de cada
+            // sistema a cada TelemetryIntervalMs.
+            if (nowMs - _lastTelemetryMs >= TelemetryIntervalMs)
+            {
+                _lastTelemetryMs = nowMs;
+                LogTelemetry();
+            }
         }
 
         private void SafeTick(IGameSystem system)
         {
             long start = Stopwatch.GetTimestamp();
+            long nowMs = _clock != null ? _clock() : _stopwatch.ElapsedMilliseconds;
             try
             {
                 system.Tick();
@@ -293,7 +340,6 @@ namespace Extinction.Core
                 // error at most once per minute per system (count suppressed).
                 try
                 {
-                    long nowMs = _clock != null ? _clock() : _stopwatch.ElapsedMilliseconds;
                     if (!_lastErrorMs.TryGetValue(system, out var last) || nowMs - last >= 60000)
                     {
                         _lastErrorMs[system] = nowMs;
@@ -326,6 +372,20 @@ namespace Extinction.Core
                     sample.Calls++;
                     sample.TotalMs += ms;
                     if (ms > sample.MaxMs) sample.MaxMs = ms;
+                    // Performance budget: aviso throttled quando um sistema
+                    // excede o orçamento por tick (1 aviso/min por sistema).
+                    var budget = GetBudget(system.GetType());
+                    if (ms > budget)
+                    {
+                        if (!_lastBudgetWarnMs.TryGetValue(system, out var lastWarn)
+                            || nowMs - lastWarn >= BudgetWarnIntervalMs)
+                        {
+                            _lastBudgetWarnMs[system] = nowMs;
+                            _logger?.Warning(
+                                "Performance budget exceeded: {0} took {1:F2}ms (budget {2:F1}ms).",
+                                system.GetType().Name, ms, budget);
+                        }
+                    }
                 }
                 catch { }
             }

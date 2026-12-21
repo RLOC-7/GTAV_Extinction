@@ -209,5 +209,92 @@ namespace Extinction.Tests
         {
             return new Logger(null, null, logToFile: false);
         }
+
+        [Fact]
+        public void DefaultBudgetIsFiveMilliseconds()
+        {
+            var system = new CountingSystem();
+            var loop = new GameLoop(LogStub());
+            Assert.Equal(5.0, loop.GetBudget(system.GetType()));
+        }
+
+        [Fact]
+        public void SetAndGetBudget()
+        {
+            var system = new CountingSystem();
+            var loop = new GameLoop(LogStub());
+            loop.SetBudget(system.GetType(), 12.5);
+            Assert.Equal(12.5, loop.GetBudget(system.GetType()));
+        }
+
+        [Fact]
+        public void SetBudgetRejectsNegative()
+        {
+            var loop = new GameLoop(LogStub());
+            Assert.Throws<ArgumentOutOfRangeException>(() => loop.SetBudget(typeof(CountingSystem), -1));
+        }
+
+        [Fact]
+        public void BudgetWarnsWhenExceeded()
+        {
+            var warns = new List<string>();
+            var logger = new Logger(null, w => warns.Add(w), logToFile: false);
+            var system = new CountingSystem();
+            var loop = new GameLoop(logger);
+            loop.Start();
+            loop.SetBudget(system.GetType(), 0.0); // qualquer tick excede
+            loop.Tick(new List<IGameSystem> { system });
+            loop.Stop();
+            Assert.Contains(warns, w => w.Contains("Performance budget exceeded"));
+        }
+
+        [Fact]
+        public void BudgetThrottlesRepeatedWarnings()
+        {
+            var warns = new List<string>();
+            var logger = new Logger(null, w => warns.Add(w), logToFile: false);
+            var system = new CountingSystem();
+            var now = 0L;
+            var loop = new GameLoop(logger, null, () => now);
+            loop.Start();
+            loop.SetBudget(system.GetType(), 0.0);
+            var systems = new List<IGameSystem> { system };
+
+            now = 0;
+            loop.Tick(systems);
+            now = 1000;
+            loop.Tick(systems);
+            now = 2000;
+            loop.Tick(systems);
+            // Apenas o primeiro aviso dentro do intervalo de 60s
+            Assert.Equal(1, warns.Count(w => w.Contains("Performance budget exceeded")));
+
+            now = 61001;
+            loop.Tick(systems);
+            Assert.Equal(2, warns.Count(w => w.Contains("Performance budget exceeded")));
+            loop.Stop();
+        }
+
+        [Fact]
+        public void LogTelemetryWithoutSamplesDoesNotThrow()
+        {
+            var loop = new GameLoop(LogStub());
+            loop.LogTelemetry(); // sem amostras, não deve lançar
+        }
+
+        [Fact]
+        public void LogTelemetryWithSamplesLogsSystems()
+        {
+            var lines = new List<string>();
+            var logger = new Logger(null, lines.Add, logToFile: false);
+            var system = new CountingSystem();
+            var loop = new GameLoop(logger);
+            loop.Start();
+            loop.Tick(new List<IGameSystem> { system });
+            loop.LogTelemetry();
+            loop.Stop();
+            Assert.Contains(lines, l => l.Contains("System telemetry:"));
+            Assert.Contains(lines, l => l.Contains("CountingSystem"));
+        }
     }
 }
