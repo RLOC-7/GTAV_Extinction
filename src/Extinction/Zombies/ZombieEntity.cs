@@ -381,7 +381,7 @@ namespace Extinction.Zombies
             try
             {
                 if (target == null || !target.Exists() || Ped == null || !Ped.Exists()) return false;
-                if (Ped.Position.DistanceTo(target.Position) > AttackRange * 1.5f) return false;
+                if (Ped.Position.DistanceTo(target.Position) > AttackRange) return false;
                 return ZombieLos.HasClearSight(Ped, target);
             }
             catch { return false; }
