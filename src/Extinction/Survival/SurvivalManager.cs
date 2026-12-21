@@ -171,13 +171,21 @@ namespace Extinction.Survival
             }
             catch { }
 
-            double nativeStamina = double.NaN;
-            if (_config.FatigueMode == FatigueMode.Native)
+            double drainScale = SurvivalSkillScale();
+
+            // Sobrecarga por peso: desacelera e cansa mais quando acima da capacidade.
+            double weightKg = InventoryWeight.TotalKg(_inventory.Counts);
+            double capacityKg = InventoryWeight.CapacityKg(_backpackBonus);
+            bool overencumbered = capacityKg > 0 && weightKg > capacityKg;
+            if (overencumbered)
             {
-                nativeStamina = TryGetNativeStamina();
+                try { Function.Call(Hash.SET_PLAYER_SPRINT, Function.Call<int>(Hash.PLAYER_ID), false); } catch { }
+                // Dreno extra de fadiga proporcional ao excesso de peso.
+                double overload = weightKg / capacityKg - 1.0;
+                drainScale *= 1.0 + overload;
             }
 
-            double drainScale = SurvivalSkillScale();
+            double nativeStamina = double.NaN;
             if (_config.FatigueMode == FatigueMode.Custom)
             {
                 SurvivalPolicy.ApplyDrains(_stats, _config, deltaSec, isMoving, isSprinting, isWalking, isRunning, _stats.InfectionStage, drainScale);
