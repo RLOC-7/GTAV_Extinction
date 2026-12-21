@@ -26,8 +26,7 @@ namespace Extinction.Survival
                 stats.Fatigue -= config.FatigueRecoveryPerSecWalking * deltaSec;
             else if (isRunning)
                 stats.Fatigue -= config.FatigueRecoveryPerSecRunning * deltaSec;
-            else
-                stats.Fatigue -= config.FatigueRecoveryPerSecRunning * deltaSec;
+            // else: movendo sem walk/run detectado (ex.: animação) — não recupera fadiga
 
             stats.Clamp();
         }
