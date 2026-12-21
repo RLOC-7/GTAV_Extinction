@@ -25,6 +25,7 @@ namespace Extinction.Loot
 
         private SurvivalManager _survivalManager;
         private ZoneManager _zoneManager;
+        private MenuTheme _theme = MenuTheme.Default();
 
         private float _promptRadius = 3f;
         private long _corpseLootCapMs = 300000;
@@ -45,6 +46,7 @@ namespace Extinction.Loot
         public void Initialize()
         {
             var cfg = _context.Configuration;
+            _theme = MenuTheme.FromConfig(cfg);
             _promptRadius = Math.Max(1f, (float)cfg.GetDouble("Loot", "PromptRadius", 3.0));
             _corpseLootCapMs = Math.Max(60000, cfg.GetInt("Despawn", "CorpseLootCapMs", 300000));
             _scanIntervalMs = Math.Max(100, cfg.GetInt("Loot", "ScanMs", 250));
@@ -617,6 +619,16 @@ namespace Extinction.Loot
                                     Core.GameAudio.Error(_context.Configuration);
                                     return null;
                                 }
+                                // Bloqueio por peso total para munição estocada.
+                                var ammoNewTotalKg = InventoryWeight.TotalKg(survival.Inventory.Counts)
+                                    + InventoryWeight.UnitKg(ammoId) * ammo;
+                                if (ammoNewTotalKg > InventoryWeight.CapacityKg(survival.BackpackBonus))
+                                {
+                                    full = true;
+                                    Notify.Show("Mochila cheia (peso)!");
+                                    Core.GameAudio.Error(_context.Configuration);
+                                    return null;
+                                }
                                 survival.Inventory.Add(ammoId, ammo);
                                 return "+" + ammo + " " + InventoryLabels.DisplayName(item.Id) + " (sem arma)";
                             }
@@ -635,6 +647,16 @@ namespace Extinction.Loot
                             Core.GameAudio.Error(_context.Configuration);
                             return null;
                         }
+                        // Bloqueio por peso total: não deixa carregar além da capacidade.
+                        var newTotalKg = InventoryWeight.TotalKg(survival.Inventory.Counts)
+                            + InventoryWeight.UnitKg(item.Id);
+                        if (newTotalKg > InventoryWeight.CapacityKg(survival.BackpackBonus))
+                        {
+                            full = true;
+                            Notify.Show("Mochila cheia (peso)!");
+                            Core.GameAudio.Error(_context.Configuration);
+                            return null;
+                        }
                         survival.Inventory.Add(item.Id, 1);
                         return "+1 " + InventoryLabels.DisplayName(item.Id);
                     }
@@ -646,6 +668,11 @@ namespace Extinction.Loot
         public long LastLootedMs(int pedHandle)
         {
             return _lootedPedMs.TryGetValue(pedHandle, out var ms) ? ms : 0;
+        }
+
+        public bool TryGetLastLootedMs(int pedHandle, out long lootedMs)
+        {
+            return _lootedPedMs.TryGetValue(pedHandle, out lootedMs);
         }
 
         /// <summary>
@@ -808,14 +835,9 @@ namespace Extinction.Loot
             catch { return null; }
         }
 
-        private static void DrawPrompt(string label)
+        private void DrawPrompt(string label)
         {
-            try
-            {
-                var txt = new TextElement(label, new PointF(640f, 600f), 0.35f, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                txt.Draw();
-            }
-            catch { }
+            MenuChrome.DrawPrompt(_theme, label, new PointF(640f, 600f), 0.35f);
         }
 
         private static WorldPosition ToWorld(Vector3 v)
