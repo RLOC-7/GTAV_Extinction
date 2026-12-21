@@ -38,10 +38,7 @@ namespace Extinction.Debug
         /// <summary>Whether the in-game overlay is visible.</summary>
         public bool OverlayVisible { get; set; }
 
-        /// <summary>Key toggling the admin menu (default: F9, configurable).</summary>
-        public Keys MenuKey { get; set; } = Keys.F9;
-
-        /// <summary>Key toggling the system menu (default: F10, configurable).</summary>
+        /// <summary>Key toggling the system menu and its nested admin menu (default: F10).</summary>
         public Keys SystemMenuKey { get; set; } = Keys.F10;
 
         /// <summary>Key looting a nearby corpse/vehicle/spot (default: E, configurable).</summary>
@@ -68,7 +65,11 @@ namespace Extinction.Debug
             IsDebugEnabled = _context.Configuration.GetBool("General", "Debug", false);
             OverlayVisible = _context.Configuration.GetBool("Debug", "DrawOverlay", false);
 
-            MenuKey = ReadKey("Debug", "MenuKey", ReadKey("Debug", "OverlayKey", MenuKey));
+            var legacyMenuKey = _context.Configuration.GetString("Debug", "MenuKey", null);
+            if (!string.IsNullOrWhiteSpace(legacyMenuKey))
+            {
+                _context.Logger.Warning("[Debug] MenuKey is deprecated and ignored; use SystemKey to open the F10 menu.");
+            }
             SystemMenuKey = ReadKey("Debug", "SystemKey", SystemMenuKey);
             LootKey = ReadKey("Loot", "LootKey", LootKey);
             FuelKey = ReadKey("Fuel", "FuelKey", FuelKey);
@@ -86,9 +87,9 @@ namespace Extinction.Debug
             if (_zoneManager != null) _zoneManager.ZoneChanged += OnZoneChanged;
 
             _context.Logger.Info(
-                "Debug system initialized (enabled={0}, menuKey={1}).",
+                "Debug system initialized (enabled={0}, systemMenuKey={1}).",
                 IsDebugEnabled,
-                MenuKey);
+                SystemMenuKey);
         }
 
         private Keys ReadKey(string section, string key, Keys fallback)
@@ -130,18 +131,11 @@ namespace Extinction.Debug
         }
 
         /// <summary>
-        /// Handles a key press: toggles the debug overlay / debug mode, or runs
-        /// the hotkey actions added in Phase 2 (Story Mode has no chat, so the
-        /// most useful commands are bound to keys).
+        /// Routes the F10 menu and gameplay hotkeys (Story Mode has no chat,
+        /// so the most useful commands are bound to keys).
         /// </summary>
         public void HandleKey(KeyEventArgs e)
         {
-            if (e.KeyCode == MenuKey)
-            {
-                ToggleAdminMenu();
-                return;
-            }
-
             if (e.KeyCode == SystemMenuKey)
             {
                 ToggleSystemMenu();
@@ -149,11 +143,6 @@ namespace Extinction.Debug
             }
 
             if (HandleSystemMenuKey(e.KeyCode, e.Shift))
-            {
-                return;
-            }
-
-            if (HandleAdminMenuKey(e.KeyCode))
             {
                 return;
             }
@@ -293,25 +282,10 @@ namespace Extinction.Debug
             return survivors.ApplyPendingOrder(option);
         }
 
-        public void ToggleAdminMenu()
-        {
-            try
-            {
-                try { var other = _context.Services.Resolve<SystemMenuHud>(); if (other != null && other.IsOpen) other.Close(); } catch { }
-                var menu = _context.Services.Resolve<DebugMenuHud>();
-                menu?.Toggle();
-            }
-            catch (Exception ex)
-            {
-                _context.Logger.Debug("Admin menu failed: {0}", ex.Message);
-            }
-        }
-
         public void ToggleSystemMenu()
         {
             try
             {
-                try { var other = _context.Services.Resolve<DebugMenuHud>(); if (other != null && other.IsOpen) other.Close(); } catch { }
                 var menu = _context.Services.Resolve<SystemMenuHud>();
                 menu?.Toggle();
             }
@@ -329,16 +303,6 @@ namespace Extinction.Debug
             if (key == SystemMenuKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
             if (key == InventoryCloseKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
             if (key == Keys.Enter && shift) { menu.ClearSelectedSlot(); Core.GameAudio.Select(_context.Configuration); return true; }
-            return false;
-        }
-
-        public bool HandleAdminMenuKey(Keys key)
-        {
-            DebugMenuHud menu = null;
-            try { menu = _context.Services.Resolve<DebugMenuHud>(); } catch { }
-            if (menu == null || !menu.IsOpen) return false;
-            if (key == MenuKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
-            if (key == InventoryCloseKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
             return false;
         }
 
@@ -603,7 +567,7 @@ namespace Extinction.Debug
                     return true;
 
                 case "perf":
-                    ShowPerf();
+                    ShowPerf(Slice(args, 1));
                     return true;
 
                 case "zombies":
@@ -1020,12 +984,55 @@ namespace Extinction.Debug
         }
 
         /// <summary>Logs per-system tick costs (top consumers first).</summary>
-        private void ShowPerf()
+        private void ShowPerf(IReadOnlyList<string> args)
         {
             try
             {
                 var loop = _context?.GameLoop;
                 if (loop == null) { Notify("Sem loop!"); return; }
+
+                // Subcomando: perf budget <tipo> [ms] — define ou consulta o
+                // orçamento de tempo por tick de um sistema.
+                if (args != null && args.Count > 0 && args[0].ToLowerInvariant() == "budget")
+                {
+                    if (args.Count < 2)
+                    {
+                        _context.Logger.Info("Uso: extinction perf budget <TipoSistema> [ms]");
+                        Notify("Uso no log");
+                        return;
+                    }
+                    var typeName = args[1];
+                    Type targetType = null;
+                    foreach (var sys in _context?.Systems ?? new List<IGameSystem>())
+                    {
+                        if (string.Equals(sys.GetType().Name, typeName, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(sys.GetType().FullName, typeName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            targetType = sys.GetType();
+                            break;
+                        }
+                    }
+                    if (targetType == null)
+                    {
+                        _context.Logger.Warning("Perf: tipo '{0}' não encontrado entre sistemas ativos.", typeName);
+                        Notify("Tipo não encontrado (log)");
+                        return;
+                    }
+                    if (args.Count >= 3 && double.TryParse(args[2], out var ms))
+                    {
+                        loop.SetBudget(targetType, ms);
+                        _context.Logger.Info("Perf: orçamento de {0} definido como {1}ms.", targetType.Name, ms);
+                        Notify($"Orçamento {targetType.Name}: {ms}ms");
+                    }
+                    else
+                    {
+                        var current = loop.GetBudget(targetType);
+                        _context.Logger.Info("Perf: orçamento de {0} = {1}ms.", targetType.Name, current);
+                        Notify($"Orçamento {targetType.Name}: {current}ms");
+                    }
+                    return;
+                }
+
                 var timings = loop.GetTimings(10);
                 if (timings.Count == 0) { Notify("Sem amostras (aguarde ticks)."); return; }
                 foreach (var timing in timings)
