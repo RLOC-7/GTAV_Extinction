@@ -239,10 +239,12 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | Armas (Party) | Dar/tomar arma do seguidor pelo submenu Party do `F10` (munição preservada). | — |
 | `Shift+E` (perto de veículo) | Repara 33% com 1 `RepairKit` (3 usos = 100%). | — |
 | `X` (a pé, perto de veículo) | Gasolina: com `Galão de gasolina` abastece +25; com `Garrafa vazia` sifona sucata parada (+1 galão); com `Gazua` destranca (60%). Tanque 0 = motor morto. Barra de gasolina sob o minimapa ao dirigir (`[Hud] FuelBar`). | `FuelKey` (`[Fuel]`) |
-| `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
+| `I` | Abre/fecha a mochila (grade 5×4 por padrão, paginada). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
-| `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. Segurar a seta repete. | — |
-| `C` (mochila aberta) | Alterna Mochila (inventário e seis slots equipáveis na mesma tela)->Fabricar->Skills->Conquistas (4 abas). Armas saqueadas aparecem no inventário: `Enter` equipa no slot correspondente e coloca a arma em mãos; munição fica na mochila e `Enter` sobre ela carrega a arma equipada. `Enter` no slot devolve arma e munição ao inventário. Use `←/→` nas bordas para alternar foco entre equipamento e inventário. Mochila e colete são usados pela Grade para aplicar seus efeitos. Armas fabricadas também vão para a mochila. | — |
+| `↑/↓/←/→`, `PgUp/PgDn` + `Enter` | Navega pelos itens/equipamentos e páginas; `Enter` usa ou equipa. Segurar a seta repete. | — |
+| `C` (mochila aberta) | Alterna entre Mochila, Skills, Craft e Conquistas. Os oito slots de equipamento ficam integrados à Mochila. Armas saqueadas aparecem no inventário: `Enter` equipa no slot correspondente e coloca a arma em mãos; munição fica na mochila e `Enter` sobre ela carrega a arma equipada. `Enter` no slot devolve arma e munição ao inventário. Use `←/→` nas bordas para alternar foco entre equipamento e inventário. Mochila e colete são usados pela Grade para aplicar seus efeitos. Armas fabricadas também vão para a mochila. | — |
+| Mouse (mochila aberta) | Clique para selecionar; duplo clique usa/equipa. Arraste itens para slots de equipamento compatíveis ou para o acesso rápido; arraste equipamento para a mochila para desequipar e acesso rápido para a mochila para remover a atribuição. A ordem da mochila é automática. | — |
+| `Shift+1`–`Shift+5` / `1`–`5` | Na aba Mochila, atribui/remove o item selecionado no acesso rápido; os números usam o item atribuído mesmo com a mochila fechada, desde que outro painel não esteja aberto. | — |
 | `recipes` | Lista as receitas carregadas (`[Basic]` = aba `C`). Diagnóstico se algo não aparece. | — |
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) ativam o fantasma **pelo uso** (nada pelo `E`). | — |
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) abrem o fantasma **3m à frente** (nada pelo `E`); o fantasma **vira** a peça final (posição exata). | — |

@@ -23,7 +23,6 @@
   <ItemGroup>
     <PackageReference Include="ScriptHookVDotNet3" Version="3.6.0" />
     <PackageReference Include="LemonUI.SHVDN3" Version="$(LemonUIVersion)" />
-    <PackageReference Include="System.Text.Json" Version="7.0.3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -52,6 +51,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>assets\hud\items\%(Filename)%(Extension)</TargetPath>
     </Content>
+    <Content Include="..\..\assets\weapons\*.png">
+      <Link>assets\weapons\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>assets\weapons\%(Filename)%(Extension)</TargetPath>
+    </Content>
     <Content Include="..\..\assets\ranks\*.png">
       <Link>assets\ranks\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -65,10 +69,12 @@
       <HudAssets Include="$(OutputPath)assets\hud\*.png" />
       <HudAttribution Include="$(OutputPath)assets\hud\ATTRIBUTION.txt" />
       <ItemAssets Include="$(OutputPath)assets\hud\items\*.png" />
+      <WeaponAssets Include="$(OutputPath)assets\weapons\*.png" />
       <RankAssets Include="$(OutputPath)assets\ranks\*.png" />
       <LemonUIDll Include="$(NuGetPackageRoot)lemonui.shvdn3\$(LemonUIVersion)\lib\net48\LemonUI.SHVDN3.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(LemonUIDll)" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
+    <Copy SourceFiles="@(SystemTextJsonDll)" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="$(OutputPath)Extinction.dll" DestinationFolder="$(GTAVScriptsDir)" Condition="Exists('$(GTAVScriptsDir)')" />
     <MakeDir Directories="$(GTAVScriptsDir)\config" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="$(OutputPath)config\extinction.ini" DestinationFolder="$(GTAVScriptsDir)\config" Condition="Exists('$(GTAVScriptsDir)') And Exists('$(OutputPath)config\extinction.ini')" />
@@ -77,6 +83,8 @@
     <Copy SourceFiles="@(HudAttribution)" DestinationFolder="$(GTAVScriptsDir)\assets\hud" Condition="Exists('$(GTAVScriptsDir)')" />
     <MakeDir Directories="$(GTAVScriptsDir)\assets\hud\items" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="@(ItemAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\hud\items" Condition="Exists('$(GTAVScriptsDir)')" />
+    <MakeDir Directories="$(GTAVScriptsDir)\assets\weapons" Condition="Exists('$(GTAVScriptsDir)')" />
+    <Copy SourceFiles="@(WeaponAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\weapons" Condition="Exists('$(GTAVScriptsDir)')" />
     <MakeDir Directories="$(GTAVScriptsDir)\assets\ranks" Condition="Exists('$(GTAVScriptsDir)')" />
     <Copy SourceFiles="@(RankAssets)" DestinationFolder="$(GTAVScriptsDir)\assets\ranks" Condition="Exists('$(GTAVScriptsDir)')" />
   </Target>

@@ -106,8 +106,8 @@ on top of ScriptHookVDotNet 3.
 4. Copy **`config\extinction.ini`** into `<GTA V>\scripts\config\` (optional — the
    mod runs on built-in defaults, the ini is for tuning).
 5. Optionally copy the `assets\` folders (`assets\hud`, `assets\hud\items`,
-   `assets\ranks`) into `<GTA V>\scripts\assets\` for the HUD icons and rank
-   badges; without them the HUD falls back to text labels.
+   `assets\weapons`, `assets\ranks`) into `<GTA V>\scripts\assets\` for HUD,
+   item, weapon and rank icons; without them the HUD falls back to text labels.
 
 Expected result:
 
@@ -118,6 +118,7 @@ Expected result:
 ├── Extinction.dll
 ├── assets\
 │   ├── hud\  (icons, items\, ATTRIBUTION.txt)
+│   ├── weapons\ (individual weapon icons)
 │   └── ranks\ (rank badges)
 └── config\
     └── extinction.ini

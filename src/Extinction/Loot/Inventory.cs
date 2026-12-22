@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Extinction.Loot
@@ -22,6 +23,17 @@ namespace Extinction.Loot
             int current = Get(id);
             int next = current + count;
             if (next > MaxPerItem) next = MaxPerItem;
+            _counts[id] = next;
+            Version++;
+            return next;
+        }
+
+        public int AddWithMaximum(string id, int count, int maximum)
+        {
+            if (string.IsNullOrEmpty(id) || count <= 0 || maximum < 1) return Get(id);
+            int current = Get(id);
+            int limit = Math.Max(current, maximum);
+            int next = (int)Math.Min((long)current + count, limit);
             _counts[id] = next;
             Version++;
             return next;

@@ -5,7 +5,7 @@ using Extinction.Core;
 namespace Extinction.UI
 {
     /// <summary>
-    /// Shared graphite-and-amber visual identity for menus and HUD overlays.
+    /// Shared graphite visual identity for menus and HUD overlays.
     /// Pure data with no GTA dependency; built from the <c>[Menu]</c> section.
     /// </summary>
     public sealed class MenuTheme
@@ -15,19 +15,19 @@ namespace Extinction.UI
         public static readonly Color DangerColor = Color.FromArgb(255, 220, 88, 83);
 
         /// <summary>Panel background color (alpha from BgOpacity).</summary>
-        public Color Background = Color.FromArgb(245, 19, 22, 28);
+        public Color Background = Color.FromArgb(238, 18, 20, 23);
 
-        /// <summary>Warm amber accent for focus, actions, and panel details.</summary>
-        public Color Accent = Color.FromArgb(255, 229, 169, 59);
+        /// <summary>Soft neutral accent for focus, actions, and panel details.</summary>
+        public Color Accent = Color.FromArgb(255, 200, 207, 216);
 
         /// <summary>Slot background color (alpha from SlotOpacity).</summary>
-        public Color Slot = Color.FromArgb(230, 23, 27, 34);
+        public Color Slot = Color.FromArgb(230, 23, 26, 31);
 
         /// <summary>Primary text color.</summary>
-        public Color Text = Color.FromArgb(255, 237, 240, 244);
+        public Color Text = Color.FromArgb(255, 240, 242, 245);
 
         /// <summary>Secondary/hint text color.</summary>
-        public Color Muted = Color.FromArgb(255, 143, 153, 168);
+        public Color Muted = Color.FromArgb(255, 143, 150, 162);
 
         /// <summary>Semantic color used for critical or unavailable states.</summary>
         public Color Danger = DangerColor;

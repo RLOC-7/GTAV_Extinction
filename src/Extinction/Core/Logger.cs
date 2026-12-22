@@ -39,7 +39,11 @@ namespace Extinction.Core
                 }
 
                 RotateIfOversized(logFilePath);
-                _writer = new StreamWriter(logFilePath, true, Encoding.UTF8) { AutoFlush = true };
+                // FileShare.ReadWrite permite múltiplos processos/escritores
+                // simultâneos no mesmo arquivo (evita travamento em reload).
+                _writer = new StreamWriter(
+                    new FileStream(logFilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite),
+                    Encoding.UTF8) { AutoFlush = true };
             }
         }
 

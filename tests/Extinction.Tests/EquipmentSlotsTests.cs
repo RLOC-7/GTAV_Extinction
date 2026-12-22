@@ -32,6 +32,30 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void KnifeSlotCountsAsAnEquippedWeapon()
+        {
+            var slots = new EquipmentSlots();
+
+            Assert.False(slots.HasWeapon);
+            Assert.True(slots.EquipInSlot(5, "WEAPON_KNIFE"));
+
+            Assert.Equal(1, slots.WeaponCount);
+            Assert.True(slots.HasWeapon);
+        }
+
+        [Fact]
+        public void WeaponCountIncludesAllWeaponWheelSlots()
+        {
+            var slots = new EquipmentSlots();
+            Assert.True(slots.EquipInSlot(2, "WEAPON_CARBINERIFLE"));
+            Assert.True(slots.EquipInSlot(3, "WEAPON_ASSAULTRIFLE"));
+            Assert.True(slots.EquipInSlot(4, "WEAPON_PISTOL"));
+            Assert.True(slots.EquipInSlot(5, "WEAPON_KNIFE"));
+
+            Assert.Equal(4, slots.WeaponCount);
+        }
+
+        [Fact]
         public void SnapshotRestoresOnlyCompatibleSlots()
         {
             var original = new EquipmentSlots();

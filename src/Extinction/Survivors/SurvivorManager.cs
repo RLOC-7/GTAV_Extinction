@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
 using Extinction.Core;
+using Extinction.Survival;
 using Extinction.UI;
 using Extinction.Zombies;
 using GTA;
@@ -857,18 +858,40 @@ namespace Extinction.Survivors
                 Notify.Show("Sem arma na mao!");
                 return true;
             }
+            var survival = ResolveSurvivalManager();
+            if (survival == null) return false;
             var follower = NearestFollower(player);
             if (follower == null || follower.Entity == null) return false;
             int ammo = 0;
             try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, current); } catch { }
+            int storedAmmo = survival.Inventory.Get("AMMO:" + name);
+            if (storedAmmo > int.MaxValue - ammo) return false;
             try
             {
                 var status = follower.Entity.Status;
                 if (status == null) return false;
                 // Give-before-take: the player's gun is only removed after the
                 // follower is confirmed armed, so an ArmPed failure destroys nothing.
-                if (!ArmPed(follower.Entity.Ped, name, Math.Max(1, ammo))) return false;
-                try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, current); } catch { }
+                if (!ArmPed(follower.Entity.Ped, name, Math.Max(1, ammo + storedAmmo))) return false;
+                if (survival.IsWeaponEquippedInSlot(name))
+                {
+                    if (!survival.TryDetachEquippedWeapon(name, out _))
+                    {
+                        try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, follower.Entity.Ped, current); }
+                        catch (Exception rollbackEx) { Logger.Warning("Could not roll back follower weapon handoff: {0}", rollbackEx.Message); }
+                        return false;
+                    }
+                }
+                else
+                {
+                    Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, current);
+                    if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, current, false))
+                    {
+                        try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, follower.Entity.Ped, current); }
+                        catch (Exception rollbackEx) { Logger.Warning("Could not roll back follower weapon handoff: {0}", rollbackEx.Message); }
+                        return false;
+                    }
+                }
                 status.WeaponName = name;
                 Notify.Show("Arma entregue!");
                 Logger.Info("Survivor {0} received {1}.", status.Id, name);
@@ -898,15 +921,30 @@ namespace Extinction.Survivors
             }
             int ammo = 0;
             try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, ped, current); } catch { }
+            var survival = ResolveSurvivalManager();
+            if (survival == null) return false;
+            bool owned;
+            int previousAmmo = 0;
             try
             {
                 // Give-before-take: grant the player first; the follower is
                 // only disarmed (and its status cleared) once that succeeded.
-                bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, current, false);
+                owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, current, false);
+                if (owned) previousAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, current));
                 if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, current, Math.Max(1, ammo), false, false);
                 else if (ammo > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, current, ammo);
             }
             catch (Exception ex) { Logger.Debug("Take weapon grant failed: {0}", ex.Message); return false; }
+            if (!survival.TryStoreWeaponLoot(name, 0, out _))
+            {
+                try
+                {
+                    if (owned) player.Weapons[(WeaponHash)current].Ammo = previousAmmo;
+                    else Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, current);
+                }
+                catch (Exception ex) { Logger.Warning("Could not roll back failed weapon transfer: {0}", ex.Message); }
+                return false;
+            }
             try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, ped, current); } catch { }
             try
             {
@@ -918,6 +956,16 @@ namespace Extinction.Survivors
                 return true;
             }
             catch (Exception ex) { Logger.Debug("Take weapon from follower failed: {0}", ex.Message); return false; }
+        }
+
+        private SurvivalManager ResolveSurvivalManager()
+        {
+            try { return _context.Services.Resolve<SurvivalManager>(); }
+            catch (Exception ex)
+            {
+                Logger.Warning("Could not resolve survival inventory for weapon transfer: {0}", ex.Message);
+                return null;
+            }
         }
 
         private SurvivorInstance NearestFollower(Ped player)

@@ -246,13 +246,13 @@ namespace Extinction
                     ctx => new Loot.LootManager(ctx),
                     new[] { typeof(Loot.LootManager) }),
                 new SystemDescriptor(
-                    "Inventory",
-                    ctx => new Loot.InventoryHud(ctx),
-                    new[] { typeof(Loot.InventoryHud) }),
-                new SystemDescriptor(
                     "InventoryMgr",
                     ctx => new Loot.InventoryManager(ctx),
                     new[] { typeof(Loot.InventoryManager) }),
+                new SystemDescriptor(
+                    "Inventory",
+                    ctx => new Loot.InventoryHud(ctx),
+                    new[] { typeof(Loot.InventoryHud) }),
                 new SystemDescriptor(
                     "SurvivalHud",
                     ctx => new SurvivalHud(ctx),
@@ -345,7 +345,10 @@ namespace Extinction
 
         private void OnKeyUp(object sender, KeyEventArgs e)
         {
-            try { _debugManager?.HandleKey(e); }
+            try
+            {
+                _debugManager?.HandleKey(e);
+            }
             catch (Exception ex)
             {
                 try

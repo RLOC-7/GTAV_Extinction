@@ -171,7 +171,7 @@ are present the new key wins.
 ### 9. Loot (`Extinction.Loot`)
 
 - `LootManager` (`EveryFrame`): tabelas `[Loot.*]`, spots `[LootSpot.*]`/`[ShelfSpot.*]` + dinâmicos (`AddDynamicSpot`), prompt `E` por proximidade, `TryRepair`, save de spots.
-- `Inventory`/`InventoryHud` (inventário e seis slots equipáveis na mesma tela, abas Grid/Craft/Skills/Achievements; armas/munição passam pela mochila e slots antes de uso); `WeaponLootPolicy` planeja armazenamento de armas sem exceder peso/limite; arsenal legado é migrado do ped para a mochila, mantendo equipadas; `Recipe`/`CraftingPolicy` puros (desconto, `Basic` vs bancada); `ItemIcons`/`ItemIconCache` (PNG com fallback texto); `InventoryWeight`/`InventoryLabels` puros.
+- `InventoryManager` é uma fachada sobre o inventário/equipamentos canônicos de `SurvivalManager`; `InventoryHud` integra os oito slots equipáveis à mochila e oferece Mochila/Skills/Craft/Conquistas. Os cinco acessos rápidos referenciam itens reais do inventário e são persistidos em `[QuickSlots]` no save de survival; armas/munição passam pela mochila e slots antes de uso. O progresso exibido nas conquistas é derivado dos contadores de progressão, seguidores e abrigo existentes (`AchievementProgressPolicy`), sem importar recompensas ou requisitos incompatíveis do preview. `WeaponLootPolicy` planeja armazenamento de armas sem exceder peso/limite; arsenal legado é migrado do ped para a mochila, mantendo equipadas; `Recipe`/`CraftingPolicy` puros (desconto, `Basic` vs bancada); `ItemIcons`/`ItemIconCache` (PNG com fallback texto); `InventoryWeight`/`InventoryLabels` puros.
 
 ### 10. Shelter (`Extinction.Shelter`)
 
@@ -197,4 +197,4 @@ are present the new key wins.
 ### 14. UI e menus debug (`Extinction.UI`, `Extinction.Debug`)
 
 - `Notify`/`NotifyHud` (fila com `NotifyQueue` pura), `MenuChrome`/`MenuGeometry`, `GameAudio` (`[Audio]`).
-- F10 `SystemMenuHud` (LemonUI: infecção/blackout, Veículos, Party, HUD e status) é a entrada única; `DebugMenuHud` fica dentro dele como submenu Administração (Zumbis/Eventos/Player/Itens/Mundo, `event <nome>`). Ambos usam `UI/MenuShell` (tema grafite e âmbar, ações, anti-overlap via `MenuShellState` puro).
+- F10 `SystemMenuHud` (LemonUI: infecção/blackout, Veículos, Party, HUD e status) é a entrada única; `DebugMenuHud` fica dentro dele como submenu Administração (Zumbis/Eventos/Player/Itens/Mundo, `event <nome>`). Ambos usam `UI/MenuShell` (tema grafite e cinza, ações, anti-overlap via `MenuShellState` puro).

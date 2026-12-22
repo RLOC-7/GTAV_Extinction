@@ -9,6 +9,15 @@ namespace Extinction.Loot
     /// </summary>
     public static class ItemIcons
     {
+        private static readonly Dictionary<string, string> WeaponFileOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "ASSAULTRIFLE_MK2", "weapon_assaultriflemk2.png" },
+            { "BULLPUPRIFLE_MK2", "weapon_bullpupriflemk2.png" },
+            { "COMBATMG_MK2", "weapon_combatmgmk2.png" },
+            { "HEAVYSNIPER_MK2", "weapon_heavysnipermk2.png" },
+            { "GADGET_PARACHUTE", "gadget_parachute.png" },
+        };
+
         private static readonly Dictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             { "BANDAGE", "bandage.png" },
@@ -85,10 +94,13 @@ namespace Extinction.Loot
             {
                 string slug = id.Substring(7).Trim().ToLowerInvariant();
                 if (string.IsNullOrEmpty(slug)) return "weapon.png";
-                return "..\\..\\weapons\\weapon_" + slug + ".png";
+                string weaponFile = WeaponFileOverrides.TryGetValue(slug, out var overrideFile)
+                    ? overrideFile
+                    : "weapon_" + slug + ".png";
+                return "..\\..\\weapons\\" + weaponFile;
             }
             if (id.StartsWith("BUILD_SANDBLOCK_", StringComparison.OrdinalIgnoreCase)) return "build_sandblock.png";
-            return Map.TryGetValue(id, out var file) ? file : null;
+            return Map.TryGetValue(id, out var mappedFile) ? mappedFile : null;
         }
     }
 }

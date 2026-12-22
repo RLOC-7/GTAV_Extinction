@@ -61,5 +61,15 @@ namespace Extinction.Tests
             Assert.True(inv.Consume("Bandage", 3));
             Assert.Equal(0, inv.Get("Bandage"));
         }
+
+        [Fact]
+        public void InventoryCanStoreWeaponAmmoAboveTheGeneralItemCap()
+        {
+            var inv = new Inventory { MaxPerItem = 5 };
+
+            Assert.Equal(12, inv.AddWithMaximum("AMMO:WEAPON_PISTOL", 12, 9999));
+            Assert.Equal(9999, inv.AddWithMaximum("AMMO:WEAPON_PISTOL", 10000, 9999));
+            Assert.Equal(5, inv.Add("Bandage", 10));
+        }
     }
 }

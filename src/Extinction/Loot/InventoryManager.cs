@@ -1,33 +1,33 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
+using System.Text;
 using Extinction.Core;
+using Extinction.Survival;
 
 namespace Extinction.Loot
 {
     public sealed class InventoryManager : IGameSystem, IFrequencyTickable
     {
-        private readonly Loot.Inventory _backpack = new Loot.Inventory();
-        private readonly EquipmentSlots _equipment = new EquipmentSlots();
-        private readonly Hotbar _hotbar = new Hotbar();
+        private readonly GameContext _context;
         private readonly INuiBridge _nui;
         private readonly Dictionary<string, InventoryItem> _itemRegistry = new(StringComparer.OrdinalIgnoreCase);
+        private SurvivalManager _survivalManager;
 
         public IReadOnlyList<InventorySlot> BackpackSlots => GetBackpackSlots();
-        public IReadOnlyList<EquipmentSlot> EquipmentSlots => _equipment.Slots;
-        public IReadOnlyList<InventorySlot> HotbarSlots => _hotbar.Slots;
+        public IReadOnlyList<EquipmentSlot> EquipmentSlots => Survival()?.EquipmentSlots ?? Array.Empty<EquipmentSlot>();
+        public IReadOnlyList<InventorySlot> HotbarSlots => GetHotbarSlots();
         public double CurrentWeightKg => CalculateWeight();
-        public double CapacityKg => InventoryWeight.CapacityKg(_backpackBonus);
+        public double CapacityKg => InventoryWeight.CapacityKg(BackpackBonus);
         public double WeightFraction => CapacityKg > 0 ? CurrentWeightKg / CapacityKg : 0;
         public bool IsOverEncumbered => CapacityKg > 0 && CurrentWeightKg > CapacityKg;
 
-        private int _backpackBonus;
         private int _backpackCapacitySlots = 45;
         private bool _isOpen;
 
         public InventoryManager(GameContext context)
         {
+            _context = context ?? throw new ArgumentNullException(nameof(context));
             _nui = new NuiBridge();
             RegisterDefaultItems();
         }
@@ -55,41 +55,73 @@ namespace Extinction.Loot
 
         public bool TryGetItem(string id, out InventoryItem item)
         {
-            return _itemRegistry.TryGetValue(id.ToUpperInvariant(), out item);
+            item = null;
+            if (string.IsNullOrEmpty(id)) return false;
+            string key = id.ToUpperInvariant();
+            if (_itemRegistry.TryGetValue(key, out item)) return true;
+
+            var survival = Survival();
+            if (survival == null) return false;
+
+            InventoryItemType type = id.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
+                ? InventoryItemType.Weapon
+                : id.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase)
+                    ? InventoryItemType.Ammo
+                    : survival.IsEquipmentItem(id)
+                        ? InventoryItemType.Equipment
+                        : InventoryLabels.IsUsable(id)
+                            ? InventoryItemType.Consumable
+                            : InventoryItemType.Material;
+            int maxStack = type == InventoryItemType.Weapon || type == InventoryItemType.Equipment
+                ? 1
+                : survival.Inventory.MaxPerItem;
+            item = new InventoryItem(
+                id,
+                InventoryLabels.DisplayName(id),
+                type,
+                InventoryWeight.UnitKg(id),
+                maxStack);
+            _itemRegistry[key] = item;
+            return true;
         }
 
         public IEnumerable<InventoryItem> AllItems => _itemRegistry.Values;
 
-        private double CalculateWeight()
+        private SurvivalManager Survival()
         {
-            double total = 0;
-            foreach (var kv in _backpack.Counts)
+            try
             {
-                if (_itemRegistry.TryGetValue(kv.Key.ToUpperInvariant(), out var item))
-                    total += item.UnitKg * kv.Value;
+                if (_survivalManager == null)
+                    _survivalManager = _context.Services.Resolve<SurvivalManager>();
+                return _survivalManager;
             }
-            foreach (var slot in _equipment.Slots)
+            catch
             {
-                if (!slot.IsEmpty && _itemRegistry.TryGetValue(slot.ItemId.ToUpperInvariant(), out var item))
-                    total += item.UnitKg;
+                return null;
             }
-            return total;
         }
 
-        public int BackpackBonus => _backpackBonus;
-        public void SetBackpackBonus(int bonus)
+        private double CalculateWeight()
         {
-            _backpackBonus = Math.Max(0, Math.Min(200, bonus));
-            _backpack.MaxPerItem = 99 + _backpackBonus;
+            var survival = Survival();
+            return survival == null
+                ? 0
+                : InventoryWeight.TotalKg(survival.Inventory.Counts, survival.EquipmentSlots);
         }
+
+        public int BackpackBonus => Survival()?.BackpackBonus ?? 0;
 
         public int AddItem(string itemId, int count)
         {
             if (string.IsNullOrEmpty(itemId) || count <= 0) return 0;
-            if (!_itemRegistry.TryGetValue(itemId.ToUpperInvariant(), out var item)) return 0;
+            var survival = Survival();
+            if (survival == null || !TryGetItem(itemId, out var item)) return 0;
 
-            int current = _backpack.Get(itemId);
-            int space = item.MaxStack - current;
+            int current = survival.Inventory.Get(itemId);
+            int maxStack = item.IsWeapon || survival.IsEquipmentItem(itemId)
+                ? 1
+                : Math.Max(item.MaxStack, survival.Inventory.MaxPerItem);
+            int space = maxStack - current;
             if (space <= 0) return 0;
 
             int add = Math.Min(space, count);
@@ -97,12 +129,14 @@ namespace Extinction.Loot
             if (newWeight > CapacityKg)
             {
                 double remainingWeight = CapacityKg - CurrentWeightKg;
-                int maxByWeight = (int)(remainingWeight / item.UnitKg);
+                int maxByWeight = item.UnitKg > 0
+                    ? (int)(remainingWeight / item.UnitKg)
+                    : add;
                 if (maxByWeight <= 0) return 0;
                 add = Math.Min(add, maxByWeight);
             }
 
-            _backpack.Add(itemId, add);
+            survival.Inventory.Add(itemId, add);
             _nui.SendInventoryUpdate(ToJson());
             return add;
         }
@@ -110,9 +144,11 @@ namespace Extinction.Loot
         public bool RemoveItem(string itemId, int count)
         {
             if (string.IsNullOrEmpty(itemId) || count <= 0) return false;
-            int current = _backpack.Get(itemId);
+            var survival = Survival();
+            if (survival == null) return false;
+            int current = survival.Inventory.Get(itemId);
             if (current < count) return false;
-            _backpack.Consume(itemId, count);
+            survival.Inventory.Consume(itemId, count);
             _nui.SendInventoryUpdate(ToJson());
             return true;
         }
@@ -120,11 +156,16 @@ namespace Extinction.Loot
         private List<InventorySlot> GetBackpackSlots()
         {
             var slots = new List<InventorySlot>();
+            var survival = Survival();
+            if (survival == null) return slots;
+
             int index = 0;
-            foreach (var kv in _backpack.Counts)
+            foreach (var kv in survival.Inventory.Counts.OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase))
             {
-                if (_itemRegistry.TryGetValue(kv.Key.ToUpperInvariant(), out var item))
+                if (kv.Value > 0 && TryGetItem(kv.Key, out var item))
                 {
+                    if (kv.Value > item.MaxStack)
+                        item = new InventoryItem(item.Id, item.DisplayName, item.Type, item.UnitKg, kv.Value, item.IconFile);
                     var slot = new InventorySlot(index++);
                     slot.Set(item, kv.Value);
                     slots.Add(slot);
@@ -133,122 +174,177 @@ namespace Extinction.Loot
             return slots;
         }
 
+        private List<InventorySlot> GetHotbarSlots()
+        {
+            var slots = new List<InventorySlot>(QuickSlotBar.SlotCount);
+            var survival = Survival();
+            for (int i = 0; i < QuickSlotBar.SlotCount; i++)
+            {
+                var slot = new InventorySlot(i);
+                string itemId = survival?.GetQuickSlotItemId(i);
+                int count = !string.IsNullOrEmpty(itemId) ? survival.Inventory.Get(itemId) : 0;
+                if (count > 0 && TryGetItem(itemId, out var item))
+                {
+                    if (count > item.MaxStack)
+                        item = new InventoryItem(item.Id, item.DisplayName, item.Type, item.UnitKg, count, item.IconFile);
+                    slot.Set(item, count);
+                }
+                slots.Add(slot);
+            }
+            return slots;
+        }
+
         public bool EquipItem(string itemId)
         {
-            if (!_itemRegistry.TryGetValue(itemId.ToUpperInvariant(), out var item)) return false;
-            if (!_equipment.Accepts(itemId)) return false;
-            if (_backpack.Get(itemId) <= 0) return false;
-
-            int slotIdx = _equipment.Equip(itemId);
-            if (slotIdx < 0) return false;
-
-            _backpack.Consume(itemId, 1);
+            var survival = Survival();
+            if (survival == null || string.IsNullOrEmpty(itemId)) return false;
+            if (!survival.TryEquipItem(itemId)) return false;
             _nui.SendInventoryUpdate(ToJson());
             return true;
         }
 
         public bool UnequipItem(int slotIndex)
         {
-            var itemId = _equipment.GetEquipped(slotIndex);
-            if (string.IsNullOrEmpty(itemId)) return false;
-            if (!_itemRegistry.TryGetValue(itemId.ToUpperInvariant(), out var item)) return false;
-
-            double newWeight = CurrentWeightKg - item.UnitKg;
-            if (newWeight > CapacityKg)
-            {
-                _nui.SendNotification("Mochila cheia! Libere espaco antes de desequipar.", "error");
-                return false;
-            }
-
-            _equipment.Unequip(slotIndex);
-            _backpack.Add(itemId, 1);
+            var survival = Survival();
+            if (survival == null || !survival.TryUnequipItem(slotIndex)) return false;
             _nui.SendInventoryUpdate(ToJson());
             return true;
         }
 
         public bool IsItemEquipped(string itemId)
         {
-            return _equipment.Slots.Any(s => !s.IsEmpty && string.Equals(s.ItemId, itemId, StringComparison.OrdinalIgnoreCase));
+            if (string.IsNullOrEmpty(itemId)) return false;
+            foreach (var slot in EquipmentSlots)
+                if (!slot.IsEmpty && string.Equals(slot.ItemId, itemId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
         }
 
         public bool SetHotbar(int slotIndex, string itemId, int count)
         {
-            if (!_itemRegistry.TryGetValue(itemId.ToUpperInvariant(), out var item)) return false;
-            return _hotbar.Set(slotIndex, item, count);
+            var survival = Survival();
+            if (survival == null || string.IsNullOrEmpty(itemId) || count <= 0) return false;
+            bool usable = itemId.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
+                || itemId.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase)
+                || survival.IsEquipmentItem(itemId)
+                || InventoryLabels.IsUsable(itemId)
+                || itemId.Equals("TENT", StringComparison.OrdinalIgnoreCase)
+                || itemId.Equals("WORKBENCH", StringComparison.OrdinalIgnoreCase)
+                || itemId.Equals("PARKMETER", StringComparison.OrdinalIgnoreCase);
+            if (!usable) return false;
+            if (!TryGetItem(itemId, out _)) return false;
+            if (survival.Inventory.Get(itemId) < count) return false;
+            return survival.SetQuickSlot(slotIndex, itemId);
         }
 
-        public bool ClearHotbar(int slotIndex) => _hotbar.Clear(slotIndex);
+        public bool ClearHotbar(int slotIndex)
+        {
+            var survival = Survival();
+            return survival != null && survival.ClearQuickSlot(slotIndex);
+        }
 
         public bool UseHotbar(int slotIndex)
         {
-            if (!_hotbar.Use(slotIndex)) return false;
-            var slot = _hotbar.Slots[slotIndex];
-            if (slot.Item == null || slot.Count <= 0) return false;
-
-            if (slot.Item.IsConsumable)
-            {
-                _nui.SendNotification("Usado: " + slot.Item.DisplayName, "info");
-            }
-            else if (slot.Item.IsWeapon)
-            {
-                _nui.SendNotification("Equipado: " + slot.Item.DisplayName, "info");
-            }
-
+            var survival = Survival();
+            if (survival == null || !survival.UseQuickSlot(slotIndex, Environment.TickCount)) return false;
             _nui.SendInventoryUpdate(ToJson());
             return true;
         }
 
         public string ToJson()
         {
-            var backpackItems = _backpack.Counts
-                .Where(kv => kv.Value > 0 && _itemRegistry.TryGetValue(kv.Key.ToUpperInvariant(), out _))
-                .Select(kv => new
-                {
-                    id = kv.Key,
-                    name = _itemRegistry[kv.Key.ToUpperInvariant()].DisplayName,
-                    type = _itemRegistry[kv.Key.ToUpperInvariant()].Type.ToString(),
-                    count = kv.Value,
-                    weight = _itemRegistry[kv.Key.ToUpperInvariant()].UnitKg,
-                    icon = _itemRegistry[kv.Key.ToUpperInvariant()].IconFile
-                })
-                .ToList();
+            var survival = Survival();
+            var sb = new StringBuilder();
+            sb.Append("{");
 
-            var equipment = _equipment.Slots
-                .Select((s, i) => new
-                {
-                    slot = i,
-                    type = s.Type.ToString(),
-                    itemId = s.IsEmpty ? null : s.ItemId,
-                    itemName = s.IsEmpty ? null : _itemRegistry.TryGetValue(s.ItemId.ToUpperInvariant(), out var it) ? it.DisplayName : null,
-                    isEmpty = s.IsEmpty
-                })
-                .ToList();
-
-            var hotbar = _hotbar.Slots
-                .Select((s, i) => new
-                {
-                    slot = i,
-                    itemId = s.IsEmpty ? null : s.Item.Id,
-                    itemName = s.IsEmpty ? null : s.Item.DisplayName,
-                    count = s.Count,
-                    isEmpty = s.IsEmpty
-                })
-                .ToList();
-
-            var payload = new
+            // Backpack
+            sb.Append("\"backpack\":[");
+            bool first = true;
+            if (survival != null)
             {
-                backpack = backpackItems,
-                equipment = equipment,
-                hotbar = hotbar,
-                weightKg = Math.Round(CurrentWeightKg, 2),
-                capacityKg = Math.Round(CapacityKg, 2),
-                fraction = Math.Round(WeightFraction, 3),
-                isOverEncumbered = IsOverEncumbered,
-                backpackSlots = _backpackCapacitySlots,
-                equippedCount = _equipment.EquippedCount
-            };
+                foreach (var kv in survival.Inventory.Counts.OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (kv.Value <= 0 || !TryGetItem(kv.Key, out var item)) continue;
+                    if (!first) sb.Append(",");
+                    first = false;
+                    sb.Append("{");
+                    sb.Append("\"id\":\"" + EscapeJson(kv.Key) + "\",");
+                    sb.Append("\"name\":\"" + EscapeJson(item.DisplayName) + "\",");
+                    sb.Append("\"type\":\"" + item.Type + "\",");
+                    sb.Append("\"count\":" + kv.Value + ",");
+                    sb.Append("\"weight\":" + item.UnitKg.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",");
+                    sb.Append("\"icon\":\"" + EscapeJson(item.IconFile) + "\"");
+                    sb.Append("}");
+                }
+            }
+            sb.Append("],");
 
-            return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+            // Equipment
+            sb.Append("\"equipment\":[");
+            first = true;
+            int equippedCount = 0;
+            var equipment = EquipmentSlots;
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                var slot = equipment[i];
+                if (!first) sb.Append(",");
+                first = false;
+                sb.Append("{");
+                sb.Append("\"slot\":" + i + ",");
+                sb.Append("\"type\":\"" + slot.Type + "\",");
+                if (slot.IsEmpty)
+                {
+                    sb.Append("\"itemId\":null,");
+                    sb.Append("\"itemName\":null,");
+                    sb.Append("\"isEmpty\":true");
+                }
+                else
+                {
+                    equippedCount++;
+                    sb.Append("\"itemId\":\"" + EscapeJson(slot.ItemId) + "\",");
+                    TryGetItem(slot.ItemId, out var item);
+                    sb.Append("\"itemName\":\"" + EscapeJson(item?.DisplayName ?? "") + "\",");
+                    sb.Append("\"isEmpty\":false");
+                }
+                sb.Append("}");
+            }
+            sb.Append("],");
+
+            // Hotbar
+            sb.Append("\"hotbar\":[");
+            first = true;
+            foreach (var slot in HotbarSlots)
+            {
+                if (!first) sb.Append(",");
+                first = false;
+                sb.Append("{");
+                if (slot.IsEmpty)
+                {
+                    sb.Append("\"itemId\":null,");
+                    sb.Append("\"itemName\":null,");
+                    sb.Append("\"count\":0,");
+                    sb.Append("\"isEmpty\":true");
+                }
+                else
+                {
+                    sb.Append("\"itemId\":\"" + EscapeJson(slot.Item.Id) + "\",");
+                    sb.Append("\"itemName\":\"" + EscapeJson(slot.Item.DisplayName) + "\",");
+                    sb.Append("\"count\":" + slot.Count + ",");
+                    sb.Append("\"isEmpty\":false");
+                }
+                sb.Append("}");
+            }
+            sb.Append("],");
+
+            sb.Append("\"weightKg\":" + Math.Round(CurrentWeightKg, 2).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",");
+            sb.Append("\"capacityKg\":" + Math.Round(CapacityKg, 2).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",");
+            sb.Append("\"fraction\":" + Math.Round(WeightFraction, 3).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",");
+            sb.Append("\"isOverEncumbered\":" + IsOverEncumbered.ToString().ToLowerInvariant() + ",");
+            sb.Append("\"backpackSlots\":" + _backpackCapacitySlots + ",");
+            sb.Append("\"equippedCount\":" + equippedCount);
+            sb.Append("}");
+
+            return sb.ToString();
         }
 
         public void Open()
@@ -278,5 +374,11 @@ namespace Extinction.Loot
         public void Tick() { Poll(); }
 
         public void Shutdown() { Close(); }
+
+        private static string EscapeJson(string s)
+        {
+            if (s == null) return "";
+            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r");
+        }
     }
 }

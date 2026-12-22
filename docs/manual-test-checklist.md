@@ -36,13 +36,29 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 ## Interfaces
 - [x] F10/Admin, mochila, trader, abrigo, prompts, notificações, GPS e progressão seguem a mesma paleta, acento, contraste e hierarquia visual.
 - [x] Seleção continua legível com o acento padrão e com uma cor personalizada em `[Menu]`.
-- [ ] Mochila mostra equipamento e inventário juntos; foco troca pelas bordas, Enter equipa/desequipa ou usa, e PgUp/PgDn pagina somente os itens.
-- [ ] Aba separada de armas não aparece; `C` percorre Mochila, Fabricar, Skills e Conquistas.
-- [ ] Arma saqueada/fabricada aparece na mochila; Enter equipa no slot compatível, selecioná-la torna-a utilizável, e desequipar retorna arma e munição sem duplicar/perder.
-- [ ] Munição saqueada, fabricada e comprada fica na mochila; Enter só consome o que o ped realmente aceitou e exige arma correspondente equipada.
+- [X] Mochila, Skills, Craft e Conquistas usam o layout de duas colunas do frontend; abas e filtros respondem ao mouse, com cursor alinhado em 16:9, 16:10 e ultrawide.
+- [X] Mochila filtra Todas/Suprimentos/Médico/Armas/Ferramentas/Materiais sem esconder itens permanentemente; ícones de itens/armas aparecem e o nome permanece legível quando não há ícone.
+- [X] Duplo clique usa/equipa item, desequipa slot ou usa acesso rápido; clique seleciona skill/receita/conquista e os botões executam somente ações reais.
+- [X] Cursor padrão sem mira quadrada.
+- [ ] Revalidar após correção: ícones centralizados na nova grade da Mochila e nos cards/painel da aba Craft.
+- [X] Arrastar item da mochila para slot compatível equipa no slot exato; slot incompatível/ocupado informa o motivo e não altera o inventário.
+- [X] Arrastar item para acesso rápido atribui; arrastar equipamento para mochila desequipa; arrastar acesso rápido para mochila remove só a atribuição.
+- [X] Arrastar não dispara duplo clique; clique simples seleciona e duplo clique continua usando/equipando.
+- [X] Mochila mostra equipamento e inventário juntos; foco troca pelas bordas, Enter equipa/desequipa ou usa, e PgUp/PgDn pagina somente os itens.
+- [X] Aba separada de armas não aparece; `C` percorre Mochila, Fabricar, Skills e Conquistas.
+- [!] Arma saqueada/fabricada aparece na mochila; Enter equipa no slot compatível, selecioná-la torna-a utilizável, e desequipar retorna arma e munição sem duplicar/perder.
+- [!] Munição saqueada, fabricada e comprada fica na mochila; Enter só consome o que o ped realmente aceitou e exige arma correspondente equipada.
 - [ ] Arsenal de save antigo migra para a mochila; armas que já estavam em slots permanecem equipadas após reload.
-- [ ] GPS compacto fica alinhado à área do minimapa e respeita safe-area em resoluções/aspect ratios diferentes.
-- [ ] `[Gps] Scale=0.8` e `[Menu] Scale=0.85` reduzem o GPS e as telas de saque sem perder legibilidade/navegação.
+- [X] Roda de armas contém somente armas equipadas em Arma 1, Arma 2, Pistola ou Faca; desequipar todas deixa o player sem armas selecionáveis.
+- [X] Desequipar e reequipar uma arma preserva munição, acessórios e pintura; os mesmos dados sobrevivem a reloadscripts.
+- [ ] Armas recebidas de seguidores ou concedidas por eventos ficam na mochila até serem equipadas em um slot compatível.
+- [ ] Pipebomb usada pelo acesso rápido pode ser lançada; após o uso, não deixa arma vazia na roda.
+- [X] Ícones de armas e itens ficam maiores e continuam centralizados/legíveis nos slots da mochila em diferentes resoluções.
+- [X] Conferir que `assets\weapons` é copiada para `scripts` e que todas as armas, inclusive variantes MK2, mostram o ícone correto na mochila, craft e abrigo (sem fallback para texto).
+- [X] `Shift+1`–`Shift+5` atribui/remove o item selecionado no acesso rápido; `1`–`5` usa o item com a mochila aberta ou fechada, e as atribuições sobrevivem a reloadscripts.
+- [X] Progresso da conquista selecionada acompanha kills, loot, crafting, nível, seguidores e nível do abrigo; eventos de zona refletem o desbloqueio salvo.
+- [!!] GPS compacto fica alinhado à área do minimapa e respeita safe-area em resoluções/aspect ratios diferentes.
+- [X] `[Gps] Scale=0.8` e `[Menu] Scale=0.85` reduzem o GPS e as telas de saque sem perder legibilidade/navegação.
 - [x] `[Hud] Scale` mantém o HUD de sobrevivência legível nos limites mínimo, padrão e máximo.
 
 ## Mundo e eventos

@@ -13,11 +13,11 @@ namespace Extinction.Tests
         {
             var theme = MenuTheme.Default();
 
-            Assert.Equal(Color.FromArgb(245, 19, 22, 28), theme.Background);
-            Assert.Equal(Color.FromArgb(255, 229, 169, 59), theme.Accent);
-            Assert.Equal(Color.FromArgb(230, 23, 27, 34), theme.Slot);
-            Assert.Equal(Color.FromArgb(255, 237, 240, 244), theme.Text);
-            Assert.Equal(Color.FromArgb(255, 143, 153, 168), theme.Muted);
+            Assert.Equal(Color.FromArgb(238, 18, 20, 23), theme.Background);
+            Assert.Equal(Color.FromArgb(255, 200, 207, 216), theme.Accent);
+            Assert.Equal(Color.FromArgb(230, 23, 26, 31), theme.Slot);
+            Assert.Equal(Color.FromArgb(255, 240, 242, 245), theme.Text);
+            Assert.Equal(Color.FromArgb(255, 143, 150, 162), theme.Muted);
             Assert.Equal(Color.FromArgb(255, 220, 88, 83), theme.Danger);
             Assert.Equal(0.85f, theme.Scale);
         }
@@ -27,8 +27,8 @@ namespace Extinction.Tests
         {
             var theme = MenuTheme.Default();
 
-            Assert.Equal(Color.FromArgb(34, 229, 169, 59), theme.Selection);
-            Assert.Equal(Color.FromArgb(210, 229, 169, 59), theme.SelectionBorder);
+            Assert.Equal(Color.FromArgb(34, 200, 207, 216), theme.Selection);
+            Assert.Equal(Color.FromArgb(210, 200, 207, 216), theme.SelectionBorder);
             Assert.Equal(Color.Black, theme.AccentText);
 
             theme.Accent = Color.FromArgb(255, 10, 20, 30);
@@ -50,7 +50,7 @@ namespace Extinction.Tests
         {
             var theme = MenuTheme.FromConfig(null);
 
-            Assert.Equal(Color.FromArgb(255, 229, 169, 59), theme.Accent);
+            Assert.Equal(Color.FromArgb(255, 200, 207, 216), theme.Accent);
         }
 
         [Fact]

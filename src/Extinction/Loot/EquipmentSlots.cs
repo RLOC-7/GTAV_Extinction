@@ -233,7 +233,7 @@ namespace Extinction.Loot
             }
         }
 
-        /// <summary>Quantas armas estão equipadas (slots Weapon1/Weapon2/Pistol).</summary>
+        /// <summary>Quantas armas estão equipadas (Weapon1/Weapon2/Pistol/Knife).</summary>
         public int WeaponCount
         {
             get
@@ -242,6 +242,7 @@ namespace Extinction.Loot
                 if (!_slots[2].IsEmpty) count++; // Weapon1
                 if (!_slots[3].IsEmpty) count++; // Weapon2
                 if (!_slots[4].IsEmpty) count++; // Pistol
+                if (!_slots[5].IsEmpty) count++; // Knife
                 return count;
             }
         }

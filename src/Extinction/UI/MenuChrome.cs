@@ -6,7 +6,7 @@ namespace Extinction.UI
 {
     /// <summary>
     /// Thin SHVDN adapter drawing the shared menu chrome: translucent panel,
-    /// amber accent line, title, optional subtitle and footer hint. Every draw
+    /// neutral accent line, title, optional subtitle and footer hint. Every draw
     /// is best-effort so a UI failure never breaks gameplay.
     /// </summary>
     public static class MenuChrome

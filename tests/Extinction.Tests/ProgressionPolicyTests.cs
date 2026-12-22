@@ -121,5 +121,45 @@ namespace Extinction.Tests
             Assert.Equal("Veterano", AchievementDefs.ById("level_10").Name);
             Assert.Null(AchievementDefs.ById("nope"));
         }
+
+        [Theory]
+        [InlineData("kills_25", 17, 25, 17)]
+        [InlineData("kills_100", 120, 100, 100)]
+        [InlineData("first_loot", 0, 1, 0)]
+        [InlineData("first_craft", 1, 1, 1)]
+        public void AchievementProgressTracksExistingProgressionCounters(string id, int value, int target, int expected)
+        {
+            var state = new ProgressionState { Kills = value, Loots = value, Crafts = value };
+
+            var progress = AchievementProgressPolicy.Get(id, state, 0, 1);
+
+            Assert.Equal(target, progress.Target);
+            Assert.Equal(expected, progress.Current);
+            Assert.Equal((double)expected / target, progress.Fraction, 5);
+        }
+
+        [Fact]
+        public void AchievementProgressUsesExistingWorldStateAndClampsInputs()
+        {
+            var state = new ProgressionState { Level = 12 };
+
+            var level = AchievementProgressPolicy.Get("level_10", state, 0, 1);
+            var party = AchievementProgressPolicy.Get("full_party", state, 6, 1);
+            var shelter = AchievementProgressPolicy.Get("fortified", state, 0, 6);
+
+            Assert.Equal(10, level.Current);
+            Assert.Equal(6, party.Current);
+            Assert.Equal(4, shelter.Current);
+        }
+
+        [Fact]
+        public void EventAchievementProgressUsesPersistedUnlockMarker()
+        {
+            var state = new ProgressionState();
+            Assert.Equal(0, AchievementProgressPolicy.Get("safe_haven", state, 0, 1).Current);
+
+            state.Achievements["safe_haven"] = 1;
+            Assert.Equal(1, AchievementProgressPolicy.Get("safe_haven", state, 0, 1).Current);
+        }
     }
 }

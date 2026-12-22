@@ -241,12 +241,35 @@ namespace Extinction.Debug
             {
                 Survivors.TraderHud shop = null;
                 try { shop = _context.Services.Resolve<Survivors.TraderHud>(); } catch { }
-                if (shop == null || !shop.IsOpen) return false;
-                if (key == InventoryCloseKey || key == InventoryKey) { shop.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
-                if (key == Keys.Up) { shop.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
-                if (key == Keys.Down) { shop.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
-                if (key == Keys.Enter) { shop.BuySelected(); Core.GameAudio.Select(_context.Configuration); return true; }
+                if (shop != null && shop.IsOpen)
+                {
+                    if (key == InventoryCloseKey || key == InventoryKey) { shop.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
+                    if (key == Keys.Up) { shop.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+                    if (key == Keys.Down) { shop.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
+                    if (key == Keys.Enter) { shop.BuySelected(); Core.GameAudio.Select(_context.Configuration); return true; }
+                    return false;
+                }
+
+                int closedQuickSlot = QuickSlotIndex(key);
+                if (!shift && closedQuickSlot >= 0 && hud.UseQuickSlot(closedQuickSlot))
+                {
+                    Core.GameAudio.Select(_context.Configuration);
+                    return true;
+                }
                 return false;
+            }
+            int quickSlot = QuickSlotIndex(key);
+            if (quickSlot >= 0)
+            {
+                if (shift)
+                {
+                    if (hud.AssignSelectedToQuickSlot(quickSlot))
+                        Core.GameAudio.Select(_context.Configuration);
+                    return true;
+                }
+                if (hud.UseQuickSlot(quickSlot))
+                    Core.GameAudio.Select(_context.Configuration);
+                return true;
             }
             if (key == Keys.C) { hud.CycleTab(); Core.GameAudio.Move(_context.Configuration); return true; }
             if (key == Keys.K) { hud.OpenTab(Loot.InventoryHud.Tab.Skills); Core.GameAudio.Select(_context.Configuration); return true; }
@@ -265,6 +288,24 @@ namespace Extinction.Debug
             if (key == Keys.PageDown) { hud.ChangePage(1); Core.GameAudio.Move(_context.Configuration); return true; }
             if (key == Keys.Enter) { hud.UseSelected(); Core.GameAudio.Select(_context.Configuration); return true; }
             return false;
+        }
+
+        private static int QuickSlotIndex(Keys key)
+        {
+            switch (key)
+            {
+                case Keys.D1:
+                case Keys.NumPad1: return 0;
+                case Keys.D2:
+                case Keys.NumPad2: return 1;
+                case Keys.D3:
+                case Keys.NumPad3: return 2;
+                case Keys.D4:
+                case Keys.NumPad4: return 3;
+                case Keys.D5:
+                case Keys.NumPad5: return 4;
+                default: return -1;
+            }
         }
 
         private bool HandleFollowerOrderKey(Keys key)

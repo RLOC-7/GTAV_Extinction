@@ -563,7 +563,15 @@ namespace Extinction.Loot
                             catch (Exception ex) { Logger.Debug("Bonus weapon preview failed: {0}", ex.Message); }
 
                             if (previewGiven && TryAttachWeaponMod(player, pool[i], moddedChance))
+                            {
                                 label += " (+mod)";
+                                if (!survival.TryStoreWeaponLoot(weaponId, 0, out _))
+                                {
+                                    Logger.Warning("Could not stow modded bonus weapon {0}.", weaponId);
+                                    try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)pool[i]); }
+                                    catch (Exception ex) { Logger.Warning("Could not remove modded bonus weapon: {0}", ex.Message); }
+                                }
+                            }
                             else if (previewGiven)
                             {
                                 try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)pool[i]); }
