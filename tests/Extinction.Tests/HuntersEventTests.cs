@@ -32,6 +32,7 @@ namespace Extinction.Tests
             public bool HunterSpawnFails;
             public bool BoardFails;
             public bool NoDriver;
+            public bool ExistingDriver;
             public bool DriverAlive = true;
             public System.Func<Ped, bool> PedAlive = (p) => true;
             public bool VehicleAlive = true;
@@ -88,12 +89,17 @@ namespace Extinction.Tests
                 return Token<Ped>();
             }
 
-            bool IHuntersWorld.BoardPed(Ped ped, Vehicle veh, VehicleSeat seat) => !BoardFails;
+            bool IHuntersWorld.BoardPed(Ped ped, Vehicle veh, VehicleSeat seat)
+            {
+                if (BoardFails) return false;
+                if (seat == VehicleSeat.Driver) DriverToken = ped;
+                return true;
+            }
 
             Ped IHuntersWorld.GetDriver(Vehicle veh)
             {
                 if (NoDriver) return null;
-                if (DriverToken == null) DriverToken = Token<Ped>();
+                if (DriverToken == null && ExistingDriver) DriverToken = Token<Ped>();
                 return DriverToken;
             }
 
@@ -101,7 +107,8 @@ namespace Extinction.Tests
 
             bool IHuntersWorld.IsAlivePed(Ped ped)
             {
-                if (DriverToken != null && ReferenceEquals(ped, DriverToken)) return DriverAlive;
+                if (DriverToken != null && ReferenceEquals(ped, DriverToken))
+                    return DriverAlive && PedAlive(ped);
                 return PedAlive(ped);
             }
 
@@ -183,15 +190,15 @@ namespace Extinction.Tests
         }
 
         [Fact]
-        public void FailedHunterSpawnsAreSkipped()
+        public void FailedHunterSpawnsAbortWithoutDriver()
         {
             var world = new FakeWorld { HunterSpawnFails = true };
             var ev = Create(world);
-            Assert.True(ev.Fire(null, PlayerPos, 0));
-            Assert.Equal(1, world.DriveTos);
-
-            ev.Reset();
-            Assert.Equal(0, world.PedsReleased);
+            Assert.False(ev.Fire(null, PlayerPos, 0));
+            Assert.Equal(0, ev.ActiveCount);
+            Assert.Equal(0, world.DriveTos);
+            Assert.Equal(1, world.VehiclesDeleted);
+            Assert.Equal(1, world.BlipsDeleted);
         }
 
         [Fact]
@@ -224,19 +231,22 @@ namespace Extinction.Tests
         [Fact]
         public void BoardFailureStillFiresUnboarded()
         {
-            var world = new FakeWorld { BoardFails = true };
+            var world = new FakeWorld { BoardFails = true, ExistingDriver = true };
             var ev = Create(world);
             Assert.True(ev.Fire(null, PlayerPos, 0));
             Assert.Equal(1, world.DriveTos);
         }
 
         [Fact]
-        public void NoFreeSeatsFiresEmpty()
+        public void NoFreeSeatsWithoutDriverAborts()
         {
             var world = new FakeWorld { SeatsFree = false };
             var ev = Create(world);
-            Assert.True(ev.Fire(null, PlayerPos, 0));
-            Assert.Equal(1, world.DriveTos);
+            Assert.False(ev.Fire(null, PlayerPos, 0));
+            Assert.Equal(0, ev.ActiveCount);
+            Assert.Equal(0, world.DriveTos);
+            Assert.Equal(1, world.VehiclesDeleted);
+            Assert.Equal(1, world.BlipsDeleted);
         }
 
         [Fact]

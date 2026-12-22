@@ -107,6 +107,9 @@ Game-state-free infrastructure, designed to run without GTA V:
   `TryHearLoudest(listener, maxHearingDistance, ...)` scores events by
   radius/distance and freshness. `ZombieManager.BuildPerception` uses it so an
   idle zombie can switch to `Investigating` when it hears a gunshot.
+- Zombie voice cues use spatial ped speech and pain natives, gated by
+  `[Audio] Enabled` and a shared cooldown. Screamer audio is queued with its
+  gameplay `NoiseEvent`, so voice volume cannot change AI attraction.
 
 ### 6. Horde (`Extinction.Horde`)
 - `HordeManager`: `IGameSystem` (Regular tick) that derives hordes, maintains
@@ -168,7 +171,7 @@ are present the new key wins.
 ### 9. Loot (`Extinction.Loot`)
 
 - `LootManager` (`EveryFrame`): tabelas `[Loot.*]`, spots `[LootSpot.*]`/`[ShelfSpot.*]` + dinâmicos (`AddDynamicSpot`), prompt `E` por proximidade, `TryRepair`, save de spots.
-- `Inventory`/`InventoryHud` (mochila paginada, abas Grid/Craft/Skills/Achievements); `Recipe`/`CraftingPolicy` puros (desconto, `Basic` vs bancada); `ItemIcons`/`ItemIconCache` (PNG com fallback texto); `InventoryWeight`/`InventoryLabels` puros.
+- `Inventory`/`InventoryHud` (inventário e seis slots equipáveis na mesma tela, abas Grid/Craft/Skills/Achievements; armas/munição passam pela mochila e slots antes de uso); `WeaponLootPolicy` planeja armazenamento de armas sem exceder peso/limite; arsenal legado é migrado do ped para a mochila, mantendo equipadas; `Recipe`/`CraftingPolicy` puros (desconto, `Basic` vs bancada); `ItemIcons`/`ItemIconCache` (PNG com fallback texto); `InventoryWeight`/`InventoryLabels` puros.
 
 ### 10. Shelter (`Extinction.Shelter`)
 
@@ -194,4 +197,4 @@ are present the new key wins.
 ### 14. UI e menus debug (`Extinction.UI`, `Extinction.Debug`)
 
 - `Notify`/`NotifyHud` (fila com `NotifyQueue` pura), `MenuChrome`/`MenuGeometry`, `GameAudio` (`[Audio]`).
-- F10 `SystemMenuHud` (LemonUI: infecção/blackout, submenu Veiculos com 10 slots, submenu Party, status); F9 `DebugMenuHud` (abas Zumbis/Eventos/Player/Itens/Mundo, `event <nome>`). Ambos sobre o `UI/MenuShell` compartilhado (neon, ações, anti-overlap via `MenuShellState` puro) com exclusão mútua.
+- F10 `SystemMenuHud` (LemonUI: infecção/blackout, Veículos, Party, HUD e status) é a entrada única; `DebugMenuHud` fica dentro dele como submenu Administração (Zumbis/Eventos/Player/Itens/Mundo, `event <nome>`). Ambos usam `UI/MenuShell` (tema grafite e âmbar, ações, anti-overlap via `MenuShellState` puro).

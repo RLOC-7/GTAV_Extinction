@@ -37,8 +37,19 @@ namespace Extinction.Zombies
 
         public static bool ShouldGiveUpHeight(float dz, long heightStuckSinceMs, long nowMs, float giveUpZ, long giveUpMs)
         {
+            return ShouldGiveUpHeight(dz, heightStuckSinceMs, nowMs, giveUpZ, giveUpMs, heightStuckSinceMs != 0);
+        }
+
+        public static bool ShouldGiveUpHeight(
+            float dz,
+            long heightStuckSinceMs,
+            long nowMs,
+            float giveUpZ,
+            long giveUpMs,
+            bool hasStuckTimer)
+        {
             if (System.Math.Abs(dz) < giveUpZ) return false;
-            if (heightStuckSinceMs <= 0) return false;
+            if (!hasStuckTimer) return false;
             return GameClock.ElapsedMs(nowMs, heightStuckSinceMs) >= giveUpMs;
         }
     }

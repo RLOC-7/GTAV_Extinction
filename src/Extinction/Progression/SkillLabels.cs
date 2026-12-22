@@ -27,7 +27,7 @@ namespace Extinction.Progression
             {
                 case SkillId.Combat: return "Menos dano recebido de zumbis";
                 case SkillId.Survival: return "Fome e sede drenam mais devagar";
-                case SkillId.Scavenging: return "Mais itens ao saquear";
+                case SkillId.Scavenging: return "Chance de uma rolagem extra ao saquear";
                 case SkillId.Medical: return "Cura maior com itens medicos";
                 case SkillId.Engineering: return "Desconto de materiais no craft";
                 case SkillId.Stealth: return "Menos ruido ao se mover";

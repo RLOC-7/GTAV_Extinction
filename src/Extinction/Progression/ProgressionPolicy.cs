@@ -79,6 +79,11 @@ namespace Extinction.Progression
             return Math.Max(0, points) * config.SkillStep;
         }
 
+        public static double ScavengingBonusRollChance(double skillBonus)
+        {
+            return Math.Max(0.0, Math.Min(1.0, skillBonus * 2.0));
+        }
+
         public static double DifficultyMultiplier(int level, double scale, double cap)
         {
             if (level < 1) level = 1;

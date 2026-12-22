@@ -74,6 +74,17 @@ namespace Extinction.Tests
         }
 
         [Theory]
+        [InlineData(0.0, 0.0)]
+        [InlineData(0.05, 0.1)]
+        [InlineData(0.25, 0.5)]
+        [InlineData(0.5, 1.0)]
+        [InlineData(1.0, 1.0)]
+        public void ScavengingBonusProgressesAsAnExtraRollChance(double bonus, double expectedChance)
+        {
+            Assert.Equal(expectedChance, ProgressionPolicy.ScavengingBonusRollChance(bonus), 6);
+        }
+
+        [Theory]
         [InlineData(1, 1.0)]
         [InlineData(3, 1.1)]
         [InlineData(11, 1.5)]

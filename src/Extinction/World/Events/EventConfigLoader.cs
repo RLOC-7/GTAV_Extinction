@@ -13,6 +13,7 @@ namespace Extinction.World.Events
     public sealed class EventConfig
     {
         public bool Enabled;
+        public bool RaidersEnabled;
         public EventDirectorConfig Director;
         public OutbreakConfig Outbreak;
         public LootersConfig Looters;
@@ -112,7 +113,9 @@ namespace Extinction.World.Events
             if (rescue.RingMax < rescue.RingMin) rescue.RingMax = rescue.RingMin + 1f;
             if (rescue.AttackerRingMax < rescue.AttackerRingMin) rescue.AttackerRingMax = rescue.AttackerRingMin + 1f;
             var raidersDefaults = new RaidersConfig();
-            int raiderSquadMin = Math.Max(1, cfg.GetInt("Event.Raiders", "SquadMin", raidersDefaults.SquadMin));
+            int raiderSquadMin = Math.Max(1, Math.Min(
+                RaidersPolicy.MaxVehicleCrew,
+                cfg.GetInt("Event.Raiders", "SquadMin", raidersDefaults.SquadMin)));
             var raiders = new RaidersConfig
             {
                 Models = LootersPolicy.ParseModels(cfg.GetString("Event.Raiders", "Models", null), raidersDefaults.Models),
@@ -120,7 +123,9 @@ namespace Extinction.World.Events
                 Ammo = Math.Max(1, cfg.GetInt("Event.Raiders", "Ammo", raidersDefaults.Ammo)),
                 Garrison = Math.Max(0, cfg.GetInt("Event.Raiders", "Garrison", raidersDefaults.Garrison)),
                 SquadMin = raiderSquadMin,
-                SquadMax = Math.Max(raiderSquadMin, cfg.GetInt("Event.Raiders", "SquadMax", raidersDefaults.SquadMax)),
+                SquadMax = Math.Max(raiderSquadMin, Math.Min(
+                    RaidersPolicy.MaxVehicleCrew,
+                    cfg.GetInt("Event.Raiders", "SquadMax", raidersDefaults.SquadMax))),
                 Vehicle = cfg.GetString("Event.Raiders", "Vehicle", raidersDefaults.Vehicle),
                 GarrisonRingMin = Math.Max(0f, (float)cfg.GetDouble("Event.Raiders", "GarrisonRingMin", raidersDefaults.GarrisonRingMin)),
                 GarrisonRingMax = Math.Max(1f, (float)cfg.GetDouble("Event.Raiders", "GarrisonRingMax", raidersDefaults.GarrisonRingMax)),
@@ -305,6 +310,7 @@ namespace Extinction.World.Events
             return new EventConfig
             {
                 Enabled = enabled,
+                RaidersEnabled = cfg.GetBool("Events", "RaidersEnabled", true),
                 Director = director,
                 Outbreak = outbreak,
                 Looters = looters,

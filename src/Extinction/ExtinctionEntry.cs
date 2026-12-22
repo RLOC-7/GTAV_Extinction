@@ -250,6 +250,10 @@ namespace Extinction
                     ctx => new Loot.InventoryHud(ctx),
                     new[] { typeof(Loot.InventoryHud) }),
                 new SystemDescriptor(
+                    "InventoryMgr",
+                    ctx => new Loot.InventoryManager(ctx),
+                    new[] { typeof(Loot.InventoryManager) }),
+                new SystemDescriptor(
                     "SurvivalHud",
                     ctx => new SurvivalHud(ctx),
                     new[] { typeof(SurvivalHud) }),

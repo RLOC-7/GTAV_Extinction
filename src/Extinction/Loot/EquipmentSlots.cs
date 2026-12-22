@@ -40,6 +40,7 @@ namespace Extinction.Loot
         public bool Equip(string itemId)
         {
             if (string.IsNullOrEmpty(itemId)) return false;
+            if (!IsEmpty) return false;
             if (!CanAccept(itemId)) return false;
             ItemId = itemId;
             return true;
@@ -67,14 +68,13 @@ namespace Extinction.Loot
                     return upper == "VEST";
                 case EquipmentSlotType.Weapon1:
                 case EquipmentSlotType.Weapon2:
-                    return upper.StartsWith("WEAPON_");
+                    return upper.StartsWith("WEAPON_", StringComparison.Ordinal)
+                        && !IsPistol(upper)
+                        && !IsMeleeWeapon(upper);
                 case EquipmentSlotType.Pistol:
-                    return upper == "WEAPON_PISTOL" || upper == "WEAPON_COMBATPISTOL" ||
-                           upper == "WEAPON_APPISTOL" || upper == "WEAPON_STUNGUN" ||
-                           upper == "WEAPON_FLAREGUN";
+                    return IsPistol(upper);
                 case EquipmentSlotType.Knife:
-                    return upper == "WEAPON_KNIFE" || upper == "WEAPON_BATTLEAXE" ||
-                           upper == "WEAPON_POOLCUE" || upper == "WEAPON_WRENCH";
+                    return IsMeleeWeapon(upper);
                 case EquipmentSlotType.Radio:
                     return upper == "RADIO" || upper.StartsWith("RADIO_");
                 case EquipmentSlotType.Backpack:
@@ -83,12 +83,50 @@ namespace Extinction.Loot
                     return false;
             }
         }
+
+        private static bool IsPistol(string upper)
+        {
+            return upper.StartsWith("WEAPON_", StringComparison.Ordinal)
+                && (upper.IndexOf("PISTOL", StringComparison.Ordinal) >= 0
+                    || upper.IndexOf("REVOLVER", StringComparison.Ordinal) >= 0
+                    || upper == "WEAPON_STUNGUN"
+                    || upper == "WEAPON_FLAREGUN");
+        }
+
+        private static bool IsMeleeWeapon(string upper)
+        {
+            switch (upper)
+            {
+                case "WEAPON_KNIFE":
+                case "WEAPON_NIGHTSTICK":
+                case "WEAPON_HAMMER":
+                case "WEAPON_BAT":
+                case "WEAPON_GOLFCLUB":
+                case "WEAPON_CROWBAR":
+                case "WEAPON_BOTTLE":
+                case "WEAPON_DAGGER":
+                case "WEAPON_HATCHET":
+                case "WEAPON_KNUCKLE":
+                case "WEAPON_MACHETE":
+                case "WEAPON_FLASHLIGHT":
+                case "WEAPON_SWITCHBLADE":
+                case "WEAPON_BATTLEAXE":
+                case "WEAPON_POOLCUE":
+                case "WEAPON_WRENCH":
+                case "WEAPON_KNUCKLEDUSTER":
+                case "WEAPON_STONEHATCHET":
+                case "WEAPON_STONE_HATCHET":
+                    return true;
+                default:
+                    return false;
+            }
+        }
     }
 
     /// <summary>
     /// Gerencia os 8 slots de equipamento do personagem. Puro, sem dependência
-    /// de GTA, totalmente unit-testable. Usado pela InventoryHud para mostrar
-    /// o que está equipado e permitir equipar/desmarcar.
+    /// de GTA, totalmente unit-testable. Mantido pelo SurvivalManager para
+    /// persistir o equipamento e exposto pela InventoryHud.
     /// </summary>
     public sealed class EquipmentSlots
     {
@@ -113,6 +151,14 @@ namespace Extinction.Loot
 
         /// <summary>Número total de slots.</summary>
         public int Count => _slots.Length;
+
+        public bool Accepts(string itemId)
+        {
+            if (string.IsNullOrEmpty(itemId)) return false;
+            foreach (var slot in _slots)
+                if (slot.CanAccept(itemId)) return true;
+            return false;
+        }
 
         /// <summary>Tenta equipar o item no primeiro slot compatível disponível.</summary>
         /// <returns>Índice do slot onde foi equipado, ou -1 se nenhum slot aceita.</returns>
@@ -150,6 +196,29 @@ namespace Extinction.Loot
         {
             if (slotIndex < 0 || slotIndex >= _slots.Length) return null;
             return _slots[slotIndex].IsEmpty ? null : _slots[slotIndex].ItemId;
+        }
+
+        public Dictionary<string, string> Snapshot()
+        {
+            var snapshot = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var slot in _slots)
+            {
+                if (!slot.IsEmpty)
+                    snapshot[slot.Type.ToString()] = slot.ItemId;
+            }
+            return snapshot;
+        }
+
+        public void Restore(IReadOnlyDictionary<string, string> items)
+        {
+            foreach (var slot in _slots) slot.Unequip();
+            if (items == null) return;
+
+            foreach (var slot in _slots)
+            {
+                if (items.TryGetValue(slot.Type.ToString(), out var itemId))
+                    slot.Equip(itemId);
+            }
         }
 
         /// <summary>Quantos slots estão ocupados.</summary>

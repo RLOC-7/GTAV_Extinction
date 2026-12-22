@@ -1,28 +1,42 @@
 using System;
-using System.Drawing;
 using LemonUI.Menus;
 
 namespace Extinction.UI
 {
     /// <summary>
-    /// Shared LemonUI helpers for the F9/F10 menus: neon identity, guarded
+    /// Shared LemonUI helpers for the F10 menu tree: themed styling, guarded
     /// actions and submenu wiring against a <see cref="MenuShellState"/>.
     /// Thin adapter only — the visibility protocol itself stays pure and
     /// tested in the state class.
     /// </summary>
     public static class MenuShell
     {
-        /// <summary>Shared neon accent (green #00FF66).</summary>
-        public static readonly Color Neon = Color.FromArgb(255, 0, 255, 102);
-
-        /// <summary>Applies the neon hover identity to an item (best-effort).</summary>
-        public static void ApplyNeon(NativeItem item)
+        /// <summary>Applies the shared visual identity to a LemonUI item.</summary>
+        public static void ApplyTheme(NativeItem item, MenuTheme theme)
         {
             try
             {
                 if (item == null) return;
-                item.Colors.BackgroundHovered = Neon;
-                item.Colors.TitleHovered = Color.Black;
+                if (theme == null) theme = MenuTheme.Default();
+                item.UseCustomBackground = true;
+                item.Colors.TitleNormal = theme.Text;
+                item.Colors.TitleHovered = theme.AccentText;
+                item.Colors.TitleDisabled = theme.Muted;
+                item.Colors.AltTitleNormal = theme.Muted;
+                item.Colors.AltTitleHovered = theme.AccentText;
+                item.Colors.AltTitleDisabled = theme.Muted;
+                item.Colors.BackgroundNormal = theme.Background;
+                item.Colors.BackgroundHovered = theme.Accent;
+                item.Colors.BackgroundDisabled = theme.Slot;
+                item.Colors.ArrowsNormal = theme.Accent;
+                item.Colors.ArrowsHovered = theme.AccentText;
+                item.Colors.ArrowsDisabled = theme.Muted;
+                item.Colors.BadgeLeftNormal = theme.Accent;
+                item.Colors.BadgeLeftHovered = theme.AccentText;
+                item.Colors.BadgeLeftDisabled = theme.Muted;
+                item.Colors.BadgeRightNormal = theme.Accent;
+                item.Colors.BadgeRightHovered = theme.AccentText;
+                item.Colors.BadgeRightDisabled = theme.Muted;
             }
             catch { }
         }
@@ -30,7 +44,8 @@ namespace Extinction.UI
         /// <summary>
         /// Adds a guarded action row: exceptions go to onError, never to SHVDN.
         /// </summary>
-        public static NativeItem AddAction(NativeMenu menu, string title, Action action, Action<Exception> onError)
+        public static NativeItem AddAction(
+            NativeMenu menu, string title, Action action, Action<Exception> onError, MenuTheme theme = null)
         {
             var item = new NativeItem(title);
             item.Activated += (sender, e) =>
@@ -41,7 +56,7 @@ namespace Extinction.UI
                     try { if (onError != null) onError(ex); } catch { }
                 }
             };
-            ApplyNeon(item);
+            ApplyTheme(item, theme);
             menu.Add(item);
             return item;
         }

@@ -49,6 +49,19 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void ScheduledReviveUsesWrapSafeClockAndExplicitState()
+        {
+            var deadline = (long)int.MaxValue - 100 + 500;
+
+            Assert.False(RevivePolicy.ReviveDue(
+                (long)int.MinValue + 398, deadline, hasScheduledRevive: true, playerNear: false));
+            Assert.True(RevivePolicy.ReviveDue(
+                (long)int.MinValue + 399, deadline, hasScheduledRevive: true, playerNear: false));
+            Assert.False(RevivePolicy.ReviveDue(
+                (long)int.MinValue + 399, deadline, hasScheduledRevive: false, playerNear: false));
+        }
+
+        [Fact]
         public void RearmAfterPauseGivesGraceOnStepAway()
         {
             Assert.Equal(22000, RevivePolicy.RearmAfterPause(20000, 15000, true, 2000));

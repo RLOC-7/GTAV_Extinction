@@ -35,7 +35,7 @@ namespace Extinction.World.Events.Adapters
             {
                 var zombies = _manager.Zombies();
                 if (zombies == null) return 0;
-                return zombies.MaxGlobal - zombies.ZombieCount - zombies.QueuedSpawnCount;
+                return zombies.AvailableSpawnHeadroom;
             }
         }
 

@@ -6,6 +6,16 @@ namespace Extinction.Tests
     public class EventContentPolicyTests
     {
         [Theory]
+        [InlineData(true, true, true)]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, false)]
+        public void RaidersBaseRequiresBothEventToggles(bool eventsEnabled, bool raidersEnabled, bool expected)
+        {
+            Assert.Equal(expected, RaidersPolicy.ShouldStartBase(eventsEnabled, raidersEnabled));
+        }
+
+        [Theory]
         [InlineData(0.0, 6, 10, 6)]
         [InlineData(0.999999, 6, 10, 10)]
         [InlineData(0.5, 6, 10, 8)]
@@ -86,11 +96,22 @@ namespace Extinction.Tests
         [InlineData(0.0, 4, 4, 4)]
         [InlineData(0.999999, 4, 4, 4)]
         [InlineData(0.0, 2, 5, 2)]
-        [InlineData(0.999999, 2, 5, 5)]
-        [InlineData(0.5, 5, 2, 5)]
+        [InlineData(0.999999, 2, 5, 4)]
+        [InlineData(0.5, 5, 2, 4)]
+        [InlineData(0.5, 1, 100, 3)]
         public void RaidersSquadSize(double roll, int min, int max, int expected)
         {
             Assert.Equal(expected, RaidersPolicy.SquadSize(roll, min, max));
+        }
+
+        [Theory]
+        [InlineData(0.0, 2, 5, 2)]
+        [InlineData(0.999999, 2, 100, 4)]
+        [InlineData(0.5, 8, 2, 4)]
+        [InlineData(0.5, -2, 0, 1)]
+        public void HuntersSquadSizeIsBoundedByVehicleSeats(double roll, int min, int max, int expected)
+        {
+            Assert.Equal(expected, HuntersPolicy.SquadSize(roll, min, max));
         }
 
         [Theory]

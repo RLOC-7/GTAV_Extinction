@@ -17,6 +17,7 @@ namespace Extinction.Shelter
     {
         private readonly GameContext _context;
         private readonly Random _rng = new Random();
+        private MenuTheme _theme = MenuTheme.Default();
         private readonly Dictionary<string, int> _storage = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly List<Recipe> _recipes = new List<Recipe>();
         private SurvivalManager _survivalManager;
@@ -92,6 +93,7 @@ namespace Extinction.Shelter
         {
             LoadRecipes();
             var cfg = _context.Configuration;
+            _theme = MenuTheme.FromConfig(cfg);
             _protectionRadius = Zones.SafeZonePolicy.ClampTentRadius(cfg.GetDouble("SafeArea", "TentRadius", Zones.SafeZonePolicy.DefaultTentRadius));
             _sleepEnemyRadius = Math.Max(10f, (float)cfg.GetDouble("Shelter", "SleepEnemyRadius", 50.0));
             _sleepHours = Math.Max(1, Math.Min(12, cfg.GetInt("Shelter", "SleepHours", 8)));
@@ -515,52 +517,141 @@ namespace Extinction.Shelter
             int stored = _storage.TryGetValue(id, out var s) ? s : 0;
             int space = StorageCapPerItem - stored;
             if (space <= 0) { Notify.Show("Bau cheio!"); return false; }
+
+            var survival = Survival();
+            if (survival != null)
+            {
+                for (int i = 0; i < survival.EquipmentSlots.Count; i++)
+                {
+                    if (!string.Equals(survival.EquipmentSlots[i].ItemId, id, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string ammoId = "AMMO:" + id;
+                    int pedAmmo;
+                    try { pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash)); }
+                    catch (Exception ex) { Logger.Warning("Could not read equipped weapon ammo {0}: {1}", id, ex.Message); return false; }
+                    long totalAmmo = (long)pedAmmo + survival.Inventory.Get(ammoId);
+                    if (totalAmmo > space)
+                    {
+                        Notify.Show("Libere espaco no bau antes de guardar a arma.");
+                        return false;
+                    }
+                    if (!survival.TryDetachEquippedWeapon(id, out int detachedAmmo)) return false;
+                    _storage[id] = stored + detachedAmmo;
+                    StorageVersion++;
+                    SaveShelter();
+                    Logger.Info("Equipped weapon stored: {0} ({1} ammo).", id, detachedAmmo);
+                    Notify.Show("Arma guardada!");
+                    return true;
+                }
+
+                if (survival.Inventory.Get(id) > 0)
+                {
+                    string ammoId = "AMMO:" + id;
+                    int storedAmmo = survival.Inventory.Get(ammoId);
+                    bool owned;
+                    int pedAmmo = 0;
+                    try
+                    {
+                        owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
+                        if (owned) pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warning("Could not read backpack weapon {0} for storage: {1}", id, ex.Message);
+                        return false;
+                    }
+
+                    long totalAmmo = (long)pedAmmo + storedAmmo;
+                    if (totalAmmo > space)
+                    {
+                        Notify.Show("Libere espaco no bau antes de guardar a arma.");
+                        return false;
+                    }
+                    if (owned)
+                    {
+                        try
+                        {
+                            Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                            if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                                return false;
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Warning("Could not remove backpack weapon {0}: {1}", id, ex.Message);
+                            return false;
+                        }
+                    }
+
+                    if (!survival.Inventory.Consume(id, 1))
+                    {
+                        if (owned)
+                        {
+                            try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, pedAmmo, false, false); }
+                            catch (Exception ex) { Logger.Warning("Could not restore backpack weapon {0}: {1}", id, ex.Message); }
+                        }
+                        return false;
+                    }
+                    if (storedAmmo > 0 && !survival.Inventory.Consume(ammoId, storedAmmo))
+                    {
+                        survival.Inventory.Add(id, 1);
+                        if (owned)
+                        {
+                            try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, pedAmmo, false, false); }
+                            catch (Exception ex) { Logger.Warning("Could not restore backpack weapon {0}: {1}", id, ex.Message); }
+                        }
+                        return false;
+                    }
+
+                    _storage[id] = stored + (int)totalAmmo;
+                    StorageVersion++;
+                    SaveShelter();
+                    Logger.Info("Backpack weapon stored: {0} ({1} ammo).", id, totalAmmo);
+                    Notify.Show("Arma guardada!");
+                    return true;
+                }
+            }
+
             int ammo = 0;
             try
             {
                 if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) return false;
-                try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash); } catch { }
+                ammo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                if (ammo > space)
+                {
+                    Notify.Show("Libere espaco no bau antes de guardar a arma.");
+                    return false;
+                }
                 Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) return false;
             }
-            catch (Exception ex) { Logger.Debug("Weapon deposit failed: {0}", ex.Message); return false; }
-            int move = Math.Min(Math.Max(0, ammo), space);
-            _storage[id] = stored + move;
-            int leftover = Math.Max(0, ammo) - move;
-            if (leftover > 0)
-            {
-                // Chest full mid-deposit: hand the excess back so no ammo is lost.
-                try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, leftover, false, false); } catch { }
-            }
+            catch (Exception ex) { Logger.Warning("Weapon deposit failed: {0}", ex.Message); return false; }
+            _storage[id] = stored + ammo;
             StorageVersion++;
             SaveShelter();
-            Logger.Info("Weapon stored: {0} ({1} ammo).", id, move);
+            Logger.Info("Weapon stored: {0} ({1} ammo).", id, ammo);
             Notify.Show("Arma guardada!");
             return true;
         }
 
         private bool WithdrawWeapon(string id, int qty = int.MaxValue)
         {
-            var player = GamePlayer.TryGetPed();
-            if (player == null || !player.Exists()) return false;
-            if (!TryParseWeaponHash(id, out var hash)) return false;
+            if (!TryParseWeaponHash(id, out _)) return false;
             if (!_storage.TryGetValue(id, out var stored) || stored < 0) return false;
             int want = qty <= 0 ? stored : Math.Min(stored, qty);
-            if (want <= 0) return false;
-            try
+            var survival = Survival();
+            if (survival == null || !survival.TryStoreWeaponLoot(id, want, out bool duplicate))
             {
-                bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(1, want), false, false);
-                else if (want > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, want);
-                Function.Call(Hash.SET_CURRENT_PED_WEAPON, player, (uint)hash, true);
+                Notify.Show("Mochila cheia; arma nao retirada.");
+                return false;
             }
-            catch (Exception ex) { Logger.Debug("Weapon withdraw failed: {0}", ex.Message); return false; }
             int left = stored - want;
             if (left > 0) _storage[id] = left;
             else _storage.Remove(id);
             StorageVersion++;
             SaveShelter();
             Logger.Info("Weapon taken: {0} ({1} ammo).", id, want);
-            Notify.Show("Arma retirada!");
+            Notify.Show(duplicate ? "Munição transferida para a mochila." : "Arma retirada para a mochila!");
             return true;
         }
 
@@ -568,7 +659,7 @@ namespace Extinction.Shelter
         {
             var survival = Survival();
             if (survival == null) return false;
-            return CraftingPolicy.CanCraft(survival.Inventory.Counts, recipe, CraftDiscountRate());
+            return CraftingPolicy.CanCraft(survival.Inventory, recipe, CraftDiscountRate());
         }
 
         public double CraftDiscountRate()
@@ -615,11 +706,14 @@ namespace Extinction.Shelter
                     }
                 }
                 string weaponName = LootItem.AmmoWeaponName(recipe.Result);
-                var player = GamePlayer.TryGetPed();
-                if (player == null || !player.Exists()) return false;
                 if (!TryParseWeapon(weaponName, out var hash))
                 {
                     Notify.Show("Receita invalida!");
+                    return false;
+                }
+                if (Core.WeaponPolicy.IsMeleeWeapon(hash))
+                {
+                    Notify.Show("Essa arma nao usa municao.");
                     return false;
                 }
                 int ammo = recipe.Count;
@@ -627,20 +721,14 @@ namespace Extinction.Shelter
                 {
                     survival.Inventory.Consume(kv.Key, kv.Value);
                 }
-                try
-                {
-                    bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                    if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, ammo, false, false);
-                    else Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, ammo);
-                }
-                catch (Exception ex)
+                if (!survival.TryStoreWeaponAmmo(weaponName, ammo))
                 {
                     foreach (var kv in cost) survival.Inventory.Add(kv.Key, kv.Value);
-                    Logger.Debug("Craft ammo failed: {0}", ex.Message);
+                    Notify.Show("Mochila cheia; munição não fabricada.");
                     return false;
                 }
                 Logger.Info("Crafted {0} x{1}.", recipe.Result, ammo);
-                Notify.Show($"Fabricado: +{ammo} balas!");
+                Notify.Show($"Fabricado: +{ammo} balas para a mochila!");
                 PlayBuildAnim();
                 GrantCraftXp();
                 return true;
@@ -708,8 +796,6 @@ namespace Extinction.Shelter
                     return false;
                 }
             }
-            var player = GamePlayer.TryGetPed();
-            if (player == null || !player.Exists()) return false;
             if (!TryParseWeapon(recipe.Result, out var hash))
             {
                 Notify.Show("Receita invalida!");
@@ -719,20 +805,20 @@ namespace Extinction.Shelter
             {
                 survival.Inventory.Consume(kv.Key, kv.Value);
             }
-            try
-            {
-                bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(1, recipe.Count), false, false);
-                else if (recipe.Count > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, recipe.Count);
-            }
-            catch (Exception ex)
+            bool stored = survival.TryStoreWeaponLoot(
+                recipe.Result,
+                Core.WeaponPolicy.IsMeleeWeapon(hash) ? 0 : recipe.Count,
+                out bool duplicate);
+            if (!stored || (duplicate && Core.WeaponPolicy.IsMeleeWeapon(hash)))
             {
                 foreach (var kv in cost) survival.Inventory.Add(kv.Key, kv.Value);
-                Logger.Debug("Craft weapon failed: {0}", ex.Message);
+                Notify.Show(duplicate ? "Voce ja possui essa arma." : "Mochila cheia; arma nao fabricada.");
                 return false;
             }
             Logger.Info("Crafted {0}.", recipe.Result);
-            Notify.Show($"Fabricado: {Loot.InventoryLabels.DisplayName(recipe.Result)}!");
+            Notify.Show(duplicate && recipe.Count > 0
+                ? $"Arma repetida: +{recipe.Count} balas na mochila."
+                : $"Fabricado: {Loot.InventoryLabels.DisplayName(recipe.Result)} na mochila!");
             PlayBuildAnim();
             GrantCraftXp();
             return true;
@@ -1697,24 +1783,14 @@ namespace Extinction.Shelter
             DrawStatus(PlacementPolicy.GhostStatus(_ghostPos.X, _ghostPos.Y, _ghostPos.Z, _ghostRot, _pieceFrame));
         }
 
-        private static void DrawStatus(string label)
+        private void DrawStatus(string label)
         {
-            try
-            {
-                var txt = new TextElement(label, new PointF(640f, 632f), 0.30f, Color.FromArgb(255, 200, 200, 200), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                txt.Draw();
-            }
-            catch { }
+            MenuChrome.DrawPrompt(_theme, label, new PointF(640f, 632f), 0.30f);
         }
 
-        private static void DrawPrompt(string label)
+        private void DrawPrompt(string label)
         {
-            try
-            {
-                var txt = new TextElement(label, new PointF(640f, 600f), 0.35f, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                txt.Draw();
-            }
-            catch { }
+            MenuChrome.DrawPrompt(_theme, label, new PointF(640f, 600f), 0.35f);
         }
 
         private void Recheck(Prop prop, WorldPosition saved, string label)

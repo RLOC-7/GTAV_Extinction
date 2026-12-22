@@ -36,13 +36,12 @@ namespace Extinction.Loot
     public static class CraftingPolicy
     {
         /// <summary>Per-ingredient have/need snapshot for the detail panel.</summary>
-        public static List<IngredientStatus> IngredientStatus(IReadOnlyDictionary<string, int> counts, Recipe recipe)
+        public static List<IngredientStatus> IngredientStatus(IReadOnlyDictionary<string, int> counts, Recipe recipe, double discountRate = 0.0)
         {
             var list = new List<IngredientStatus>();
             if (recipe == null) return list;
-            foreach (var kv in recipe.Ingredients)
+            foreach (var kv in DiscountedCost(recipe, discountRate))
             {
-                if (kv.Value <= 0) continue;
                 int have = 0;
                 if (counts != null) counts.TryGetValue(kv.Key, out have);
                 list.Add(new IngredientStatus { Id = kv.Key, Have = have, Need = kv.Value });
@@ -60,6 +59,22 @@ namespace Extinction.Loot
                 if (!counts.TryGetValue(kv.Key, out var have) || have < kv.Value) return false;
             }
             return true;
+        }
+
+        public static bool CanCraft(Inventory inventory, Recipe recipe, double discountRate = 0.0)
+        {
+            return inventory != null
+                && CanCraft(inventory.Counts, recipe, discountRate)
+                && CanFitResult(inventory, recipe);
+        }
+
+        public static bool CanFitResult(Inventory inventory, Recipe recipe)
+        {
+            if (inventory == null || recipe == null) return false;
+            if (recipe.Result.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
+                || recipe.Result.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
+                return true;
+            return (long)inventory.Get(recipe.Result) + recipe.Count <= inventory.MaxPerItem;
         }
 
         public static Dictionary<string, int> DiscountedCost(Recipe recipe, double discountRate)

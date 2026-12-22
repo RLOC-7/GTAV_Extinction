@@ -332,10 +332,24 @@ namespace Extinction.Tests
         {
             var world = new FakeWorld { PlaneSpawnFails = true };
             var ev = Create(world);
-            Assert.True(ev.Fire(null, PlayerPos, 0));
+            Assert.False(ev.Fire(null, PlayerPos, 0));
             Assert.Equal(0, ev.ActiveCount);
             Assert.Equal(1, world.Refunds);
             Assert.Equal("failed!", world.Notified[world.Notified.Count - 1]);
+        }
+
+        [Fact]
+        public void RepeatedStartupAbortsBurnCooldownOnlyAfterBackoffThreshold()
+        {
+            var world = new FakeWorld { PlaneSpawnFails = true };
+            var ev = Create(world);
+
+            Assert.False(ev.Fire(null, PlayerPos, 0));
+            Assert.False(ev.Fire(null, PlayerPos, 1000));
+            Assert.True(ev.Fire(null, PlayerPos, 2000));
+
+            Assert.Equal(2, world.Refunds);
+            Assert.Equal(0, ev.ActiveCount);
         }
 
         [Fact]
@@ -360,7 +374,7 @@ namespace Extinction.Tests
             var config = FlightConfig();
             config.FlybyEnabled = false;
             var ev = Create(world, config);
-            Assert.True(ev.Fire(null, PlayerPos, 0));
+            Assert.False(ev.Fire(null, PlayerPos, 0));
             Assert.Equal(0, ev.ActiveCount);
             Assert.Equal(1, world.Refunds);
         }
@@ -467,7 +481,7 @@ namespace Extinction.Tests
         {
             var world = new FakeWorld { PilotSpawnFails = true };
             var ev = Create(world, FlightConfig());
-            Assert.True(ev.Fire(null, PlayerPos, 0));
+            Assert.False(ev.Fire(null, PlayerPos, 0));
             Assert.Equal(0, ev.ActiveCount);
             Assert.Equal(1, world.Refunds);
             Assert.Equal(1, world.VehiclesDeleted);

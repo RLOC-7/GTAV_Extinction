@@ -232,8 +232,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 
 | Tecla | Ação | Chave no `.ini` |
 | --- | --- | --- |
-| `F9` | Abre / fecha o menu admin (Zumbis, Eventos, Player, Itens, Mundo). A aba Eventos mostra status ao vivo (`[OFF]`, `ativo N`, cooldown em s) e força o spawn mesmo em Safe. | `MenuKey` |
-| `F10` | Menu sistema: infecção global on/off, blackout, submenu Veiculos (10 slots: `Enter` salva/chama/ir-até, `Shift+Enter` libera; `Colocar garagem aqui`), submenu Party (seguidores: ordens individuais/em massa, armas, embarcar/desembarcar, recrutar, curar), submenu HUD (mover/escala/reset, barra de gasolina on/off — persiste no `.ini`), status. | `SystemKey` (`[Debug]`) |
+| `F10` | Menu único do sistema: infecção global on/off, blackout, Veículos (10 slots), Party, HUD e Administração (Zumbis, Eventos, Player, Itens, Mundo). Eventos mostra status ao vivo (`[OFF]`, `ativo N`, cooldown em s) e permite forçar o spawn. | `SystemKey` (`[Debug]`) |
 | `E` na loja trancada | Portas trancadas abrem com gazua (consome 1, 50% por tentativa; persiste); sem gazua = "Trancada!". Blip branco a 100m; loot por tipo dentro. | — |
 | `E` | Perto de seguidor: abre ordens (`1` seguir, `2` guardar, `3` aguardar, `4` dispensar). Perto de NPC: recruta (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
 | `G` / `1`-`4` | Ordem em massa aos seguidores próximos (`[Survivors] OrderRadius`). | — |
@@ -243,7 +242,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `I` | Abre/fecha a mochila (painel com paginação de 6). | `InventoryKey` (`[Loot]`) |
 | `Backspace` | Fecha a mochila. | `InventoryCloseKey` (`[Loot]`) |
 | `↑/↓/←/→` + `Enter` | Navega, troca de página e usa o item na mochila. Segurar a seta repete. | — |
-| `C` (mochila aberta) | Alterna Grade->Fabricar->Skills->Conquistas->Armas (5 abas; Armas lista as armas do player, só visualização). Aba Fabricar (receitas básicas: Bandage, comida, água, purificar, madeira, barricada de ferro, fogueira, tenda, supressor, faca, gazua). Use `←/→` para as páginas. | — |
+| `C` (mochila aberta) | Alterna Mochila (inventário e seis slots equipáveis na mesma tela)->Fabricar->Skills->Conquistas (4 abas). Armas saqueadas aparecem no inventário: `Enter` equipa no slot correspondente e coloca a arma em mãos; munição fica na mochila e `Enter` sobre ela carrega a arma equipada. `Enter` no slot devolve arma e munição ao inventário. Use `←/→` nas bordas para alternar foco entre equipamento e inventário. Mochila e colete são usados pela Grade para aplicar seus efeitos. Armas fabricadas também vão para a mochila. | — |
 | `recipes` | Lista as receitas carregadas (`[Basic]` = aba `C`). Diagnóstico se algo não aparece. | — |
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) ativam o fantasma **pelo uso** (nada pelo `E`). | — |
 | `I` → `Enter` no item | Tenda, bancada e peças (`BUILD_*`) abrem o fantasma **3m à frente** (nada pelo `E`); o fantasma **vira** a peça final (posição exata). | — |
@@ -257,7 +256,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | `Enter` / `E` / `Backspace` | No modo construção: confirma / recolhe (50%) / cancela. | — |
 | Peças sólidas | Tenda, bancada e peças colidem (só porta/portão destrancados atravessam); posição cravada no fantasma + correção de deriva. | — |
 | `Q` (baú aberto) | Alterna quantidade: 1 → 5 → Tudo (`Enter` transfere). Baú em 2 colunas (mochila esq / baú dir, `←/→` foco). | — |
-| `E` na caixa de armas | Com tenda: abre o BAÚ direto; armas possuídas aparecem com a munição; `Enter` guarda/devolve a arma inteira (munição junto). `Shift+E` move a peça. | — |
+| `E` na caixa de armas | Com tenda: abre o BAÚ direto. Armas e munição retiradas vão para a mochila; ao guardar uma arma equipada, o slot é liberado. `Shift+E` move a peça. | — |
 | `I` → `Enter` no Parquimetro | Instala a garagem (parquímetro) na posição e consome 1 (a pé, fora do veículo); craft na bancada. | — |
 
 > As ações do menu admin mostram o resultado como **notificação na
@@ -265,8 +264,9 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 >
 > As teclas `F8` e `F4` foram **evitadas por padrão**: `F8` conflita com mod
 > menus como o **Menyoo**, e `F4` abre o console do ScriptHookVDotNet.
-> Qualquer tecla válida (nome de `System.Windows.Forms.Keys`, ex.: `Home`,
-> `NumPad1`) pode ser usada editando o `.ini` (`[Debug] MenuKey`).
+> Para alterar a tecla de abertura do menu, configure `SystemKey` em `[Debug]`
+> usando um nome válido de `System.Windows.Forms.Keys` (por exemplo `Home`).
+> `MenuKey` é uma chave legada e não é mais usada.
 
 ### O que o overlay mostra
 
@@ -346,7 +346,7 @@ RegularTickIntervalMs=5000
 DrawOverlay=false
 ShowMetrics=true
 ShowFps=true
-MenuKey=F9
+SystemKey=F10
 
 [Zombie]
 MaxHealth=100
@@ -486,11 +486,11 @@ Usado principalmente para desenvolvimento/performance.
 | `DrawOverlay` | `true` / `false` | `false` | Mostra o overlay na inicialização. |
 | `ShowMetrics` | `true` / `false` | `true` | (reservado) mostra métricas futuras. |
 | `ShowFps` | `true` / `false` | `true` | (reservado) mostra o FPS no overlay. |
-| `MenuKey` | Nome de `System.Windows.Forms.Keys` | `F9` | Abre/fecha o menu admin (debug/overlay ligam por lá). |
+| `SystemKey` | Nome de `System.Windows.Forms.Keys` | `F10` | Abre/fecha o menu único do sistema, incluindo Administração. |
 
 > Evite `F8` (conflito com mod menus como o Menyoo) e `F4` (console do SHVDN).
 
-> O Story Mode não tem chat: use o menu admin (`F9`) no lugar dos comandos de chat quando estiver
+> O Story Mode não tem chat: use Administração dentro do menu (`F10`) no lugar dos comandos de chat quando estiver
 > no modo história. O resultado aparece como notificação na tela.
 
 > As opções `ShowMetrics` e `ShowFps` ainda são **reservadas** — nesta versão
@@ -517,8 +517,9 @@ herdam daqui:
 | `ChaseSpeed` | float | `1.8` | Velocidade ao perseguir. |
 | `ChaseRetaskDistance` | float (m) | `3` | (v0.2.3) Deriva do alvo que força re-emissão do caminho durante a perseguição. |
 | `ChaseRetaskIntervalMs` | ms | `1500` | (v0.2.3) Intervalo mínimo entre comandos de perseguição (re-emitir toda frame congela o ped). |
-| `MuteSpeech` | `true`/`false` | `true` | Corta falas ambientes (saudações); gritos, dor e rosnados passam. |
+| `MuteSpeech` | `true`/`false` | `true` | Corta falas ambientes (saudações); o grito explícito do Screamer continua permitido. |
 | `SpeechMuteMs` | ms | `1500` | Intervalo entre cortes de fala por zumbi (menor = corte mais agressivo). |
+| `AudioGlobalCooldownMs` | ms | `1000` | Intervalo mínimo entre vozes audíveis de zumbis; `0` remove o limite global. Configuração global, não sobrescrita por tipo. `[Audio] Enabled=false` silencia as vozes sem desligar a atração de zumbis por ruído. |
 | `AttackAnimDict` | string | `melee@unarmed@streamed_core` | (v0.2.5) Dict do golpe — global único; candidatos: `melee@unarmed@streamed_core`, `melee@unarmed@streamed_variations`. |
 | `AttackAnimName` | string | `heavy_punch_a` | (v0.2.5) Anim do golpe — candidatos: `heavy_punch_a`, `heavy_punch_b`, `punch_a` (validar no jogo; dict ausente pula anim e mantém dano). |
 
@@ -533,6 +534,11 @@ configuração por tipo de zumbi. As chaves de IA não definidas aqui herdam de
 | `MaxHealth` / `AttackDamage` / `WalkSpeed` / `ChaseSpeed` / `AttackCooldownMs` | — | herda de `[Zombie]` | Sobrescreve a baseline para o tipo. |
 | `ScreamRadius` | float (m) | `60` | (Screamer) raio do grito que atrai zumbis/hordas; `0` desativa. |
 | `ScreamCooldownMs` | ms | `4000` | (Screamer) intervalo mínimo entre gritos. |
+| `ScreamSpeech` | fala vanilla | `GENERIC_FRIGHTENED_HIGH` | (Screamer) fala ped vanilla reproduzida no grito. |
+| `ScreamSpeechParam` | parâmetro vanilla | `SPEECH_PARAMS_FORCE_SHOUTED` | Intensidade/parâmetros da fala do grito. |
+
+As vozes dos zumbis respeitam `[Audio] Enabled`; o limite global escolhe uma
+voz por vez e prioriza gritos pendentes sobre gemidos de perseguição.
 
 > Resumo dos tipos padrão: **Walker** (equilibrado, `Chance=0.5`), **Runner**
 > (rápido e frágil, `0.25`), **Brute** (tanque lento, `0.15`) e **Screamer**
@@ -672,11 +678,11 @@ vista para o ambiente nunca ficar vazio.
 | `Extinction.dll` não aparece nas DLLs carregadas | Verifique se a DLL está em `scripts\` e se os runtimes do SHVDN estão presentes. |
 | Não encontra o arquivo de log | Verifique se `LogToFile=true`. O diretório `scripts\logs\` é criado automaticamente e o log é gravado em `scripts\logs\extinction.log` (o mod resolve a pasta real do script mesmo quando o SHVDN usa shadow copy). |
 | Comando não faz nada | No Story Mode não existe chat (`T`): use os atalhos F6/F7/F10/F12 (configuráveis em `[Debug]`). Os comandos de chat só funcionam com chat/console habilitado. |
-| Overlay não aparece | Abra o menu admin (`F9`) e ligue o overlay por lá (ou `/extinction overlay on`). |
+| Overlay não aparece | Abra Administração no menu (`F10`) e ligue o overlay por lá (ou `/extinction overlay on`). |
 | Zumbis ficam em `0/0` e nada surge | Confira o log (`scripts\logs\extinction.log`). Com a infecção ativa (v0.2.2+), a população ambiente vem da **conversão de civis**; desde a v0.2.3, quando a varredura não acha civil (área vazia) a infecção **planta zumbis novos** pelo anel de spawn a cada `SeedIntervalMs`. Spawns/hotkeys precisam do jogador fora do menu/pausa. |
 | Zumbis ficam **parados** e não atacam | Bug crítico da v0.2.3: o `GameLoop` deixava `ZombieManager`/`HordeManager` sem tickar (corrigido na **v0.2.4**). Atualize para 0.2.4 e confira `Zombie telemetry` no log a cada 20s — deve mostrar `chasing/attacking > 0`. Se ainda zerar, confira `VisionDistance`/`AttackRange` no `.ini`. |
 | Horda formada mas **nenhum zumbi aparece** | A horda surge a 80–160m e **marcha até você**; os membros levam ~1s para materializar (carga de modelo). Se mesmo assim nada surgir, veja o log em `scripts\logs\extinction.log`. |
-| `F9` para de funcionar | Algum outro mod pode estar capturando a tecla; troque para outra tecla em `[Debug] MenuKey` no `.ini`. |
+| `F10` para de funcionar | Algum outro mod pode estar capturando a tecla; troque `SystemKey` em `[Debug]` no `.ini`. |
 | Quero nível de log mais detalhado | Ajuste `[General] LogLevel` para `Debug` ou `Trace`. |
 
 Se ainda houver problemas, confira o arquivo de log
@@ -717,7 +723,7 @@ em tempo de execução.
   culling;
 - comandos `spawn horde`, `types`, `noise` e overlay com `Spawn Queue`,
   `Hordes`, `Noise` e `Time (Day/Night)`;
-- menu admin (`F9`) com abas Zumbis/Eventos/Player/Itens/Mundo e notificação na tela — o Story Mode não tem chat;
+- menu único (`F10`) com Administração (Zumbis/Eventos/Player/Itens/Mundo) e notificações — o Story Mode não tem chat;
 - seções `[Type.*]`, `[Noise]`, `[Horde]`, `[Director]` no `.ini`.
 
 **Correções da v0.2.1:**

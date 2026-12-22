@@ -15,6 +15,7 @@ namespace Extinction.Survivors
     public sealed class SurvivorManager : IGameSystem, IFrequencyTickable
     {
         private readonly GameContext _context;
+        private MenuTheme _theme = MenuTheme.Default();
         private readonly List<SurvivorInstance> _instances = new List<SurvivorInstance>();
         private readonly HashSet<int> _pedHandles = new HashSet<int>();
         private readonly SurvivorAI _ai;
@@ -73,6 +74,7 @@ namespace Extinction.Survivors
         public void Initialize()
         {
             var cfg = _context.Configuration;
+            _theme = MenuTheme.FromConfig(cfg);
             _enabled = cfg.GetBool("Survivors", "Enabled", true);
             _maxSurvivors = Math.Max(0, cfg.GetInt("Survivors", "MaxSurvivors", 4));
             _maxFollowers = Math.Max(1, cfg.GetInt("Survivors", "MaxFollowers", 8));
@@ -380,14 +382,9 @@ namespace Extinction.Survivors
             DrawPrompt(label);
         }
 
-        private static void DrawPrompt(string label)
+        private void DrawPrompt(string label)
         {
-            try
-            {
-                var txt = new TextElement(label, new PointF(640f, 560f), 0.35f, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                txt.Draw();
-            }
-            catch { }
+            MenuChrome.DrawPrompt(_theme, label, new PointF(640f, 560f), 0.35f);
         }
 
         /// <summary>Teleports followers to the player (manual regroup).</summary>

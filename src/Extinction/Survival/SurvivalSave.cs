@@ -22,11 +22,12 @@ namespace Extinction.Survival
         public bool HasSpawn;
         public Dictionary<string, int> Items = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> Arsenal = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> Equipment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
     public static class SurvivalSave
     {
-        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items, int backpackBonus = 0, float spawnX = 0, float spawnY = 0, float spawnZ = 0, bool hasSpawn = false, IReadOnlyDictionary<string, int> arsenal = null, long infectionLeftMs = -1)
+        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items, int backpackBonus = 0, float spawnX = 0, float spawnY = 0, float spawnZ = 0, bool hasSpawn = false, IReadOnlyDictionary<string, int> arsenal = null, long infectionLeftMs = -1, IReadOnlyDictionary<string, string> equipment = null)
         {
             var sb = new StringBuilder();
             sb.AppendLine("SaveVersion=" + Core.SaveFiles.SaveVersion);
@@ -62,6 +63,15 @@ namespace Extinction.Survival
                 foreach (var kv in arsenal)
                 {
                     if (string.IsNullOrEmpty(kv.Key) || kv.Value < 0) continue;
+                    sb.AppendLine(kv.Key + "=" + kv.Value);
+                }
+            }
+            if (equipment != null && equipment.Count > 0)
+            {
+                sb.AppendLine("[Equipment]");
+                foreach (var kv in equipment)
+                {
+                    if (string.IsNullOrEmpty(kv.Key) || string.IsNullOrEmpty(kv.Value)) continue;
                     sb.AppendLine(kv.Key + "=" + kv.Value);
                 }
             }
@@ -143,6 +153,14 @@ namespace Extinction.Survival
                         && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ammo) && ammo >= 0)
                     {
                         data.Arsenal[key.ToUpperInvariant()] = Math.Min(9999, ammo);
+                        recognized = true;
+                    }
+                }
+                else if (section.Equals("Equipment", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(value))
+                    {
+                        data.Equipment[key] = value;
                         recognized = true;
                     }
                 }

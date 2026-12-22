@@ -17,6 +17,13 @@ namespace Extinction.Survivors
         private readonly List<KeyValuePair<string, int>> _offers = new List<KeyValuePair<string, int>>();
         private MenuTheme _theme = MenuTheme.Default();
         private int _cursor;
+        private float _hudViewportWidth = 1280f;
+        private float _hudViewportHeight = 720f;
+        private float _hudSafeInsetX;
+        private float _hudSafeInsetY;
+        private long _lastViewportRefreshMs;
+        private bool _viewportReady;
+        private bool _viewportWarningLogged;
 
         public TraderHud(GameContext context) { _context = context; }
 
@@ -104,27 +111,16 @@ namespace Extinction.Survivors
             if (offer.Key.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
             {
                 string weaponName = Loot.LootItem.AmmoWeaponName(offer.Key);
-                if (!TryParseWeapon(weaponName, out var ammoHash))
-                {
-                    survival.Inventory.Add("Gold", offer.Value);
-                    return;
-                }
-                var player = GamePlayer.TryGetPed();
-                if (player == null || !player.Exists())
-                {
-                    survival.Inventory.Add("Gold", offer.Value);
-                    return;
-                }
                 int ammo = _context.Configuration.GetInt("Loot.Ammo", weaponName, 20);
-                try
+                if (!survival.TryStoreWeaponAmmo(weaponName, ammo))
                 {
-                    bool owned = GTA.Native.Function.Call<bool>(GTA.Native.Hash.HAS_PED_GOT_WEAPON, player, (uint)ammoHash, false);
-                    if (!owned) GTA.Native.Function.Call(GTA.Native.Hash.GIVE_WEAPON_TO_PED, player, (uint)ammoHash, ammo, false, false);
-                    else GTA.Native.Function.Call(GTA.Native.Hash.ADD_AMMO_TO_PED, player, (uint)ammoHash, ammo);
+                    survival.Inventory.Add("Gold", offer.Value);
+                    Notify.Show("Mochila cheia ou arma incompativel!");
+                    Core.GameAudio.Error(_context.Configuration);
+                    return;
                 }
-                catch (Exception ex) { Logger.Debug("Trader ammo failed: {0}", ex.Message); }
                 Logger.Info("Trader: bought {0} for {1} gold.", offer.Key, offer.Value);
-                Notify.Show($"Comprou balas!");
+                Notify.Show("Comprou balas! Use-as na mochila.");
                 Core.GameAudio.Select(_context.Configuration);
                 return;
             }
@@ -139,6 +135,7 @@ namespace Extinction.Survivors
             if (!IsOpen) return;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
+            RefreshViewport(Environment.TickCount);
             Draw();
         }
 
@@ -154,9 +151,13 @@ namespace Extinction.Survivors
             int page = Math.Max(0, Math.Min(pages - 1, _cursor / pageSize));
             int start = page * pageSize;
             int visible = Math.Min(pageSize, _offers.Count - start);
-            float w = 420f * s;
-            float h = 64f * s + lineH * visible + 44f * s;
-            var panel = new RectangleF((1280f - w) / 2f, (720f - h) / 2f, w, h);
+            const float panelWidth = 420f;
+            float panelHeight = 64f + 24f * visible + 44f;
+            float w = panelWidth * s;
+            float h = panelHeight * s;
+            var panel = MenuGeometry.Panel(
+                panelWidth, panelHeight, s,
+                _hudViewportWidth, _hudViewportHeight, _hudSafeInsetX, _hudSafeInsetY);
             float x = panel.X;
             float y = panel.Y;
 
@@ -175,13 +176,40 @@ namespace Extinction.Survivors
                 }
 
                 string line = (selected ? "> " : "  ") + InventoryLabels.DisplayName(offer.Key) + $" - {offer.Value} ouro";
-                var color = selected ? theme.Accent : theme.Text;
+                var color = theme.Text;
                 try
                 {
                     var txt = new TextElement(line, new PointF(x + 12f * s, rowY), 0.26f * s, color, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                     txt.Draw();
                 }
                 catch { }
+            }
+        }
+
+        private void RefreshViewport(long nowMs)
+        {
+            if (_viewportReady && Core.GameClock.ElapsedMs(nowMs, _lastViewportRefreshMs) < 1000) return;
+            _lastViewportRefreshMs = nowMs;
+            _viewportReady = true;
+
+            try
+            {
+                float width = GTA.UI.Screen.ScaledWidth;
+                float height = GTA.UI.Screen.Height;
+                float safeZoneSize = GTA.Native.Function.Call<float>(GTA.Native.Hash.GET_SAFE_ZONE_SIZE);
+                var safeInsets = HudPolicy.SafeZoneInsets(width, height, safeZoneSize);
+                _hudViewportWidth = width;
+                _hudViewportHeight = height;
+                _hudSafeInsetX = safeInsets.X;
+                _hudSafeInsetY = safeInsets.Y;
+            }
+            catch (Exception ex)
+            {
+                if (!_viewportWarningLogged)
+                {
+                    Logger.Warning("Trader viewport detection failed; using 1280x720 defaults: {0}", ex.Message);
+                    _viewportWarningLogged = true;
+                }
             }
         }
 
@@ -193,14 +221,6 @@ namespace Extinction.Survivors
                 txt.Draw();
             }
             catch { }
-        }
-
-        private static bool TryParseWeapon(string name, out WeaponHash hash)
-        {
-            if (Enum.TryParse<WeaponHash>(Core.WeaponNames.Normalize(name), true, out hash)) return true;
-            if (uint.TryParse(name, out var raw)) { hash = (WeaponHash)raw; return true; }
-            hash = default;
-            return false;
         }
 
         private SurvivalManager Survival()

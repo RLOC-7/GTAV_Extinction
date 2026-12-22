@@ -396,6 +396,7 @@ namespace Extinction.World.Events
             if (_abortStreak < 3)
             {
                 try { _world.RefundCooldown(); } catch { }
+                return false;
             }
             return true;
         }
@@ -546,7 +547,8 @@ namespace Extinction.World.Events
                 if (!_flight.Fall(drop, player, nowMs)) return false;
                 if (!LandPackage(drop, player, nowMs))
                 {
-                    return AbortDropForRetry(drop, AbortReasonLandingFailed);
+                    AbortDropForRetry(drop, AbortReasonLandingFailed);
+                    return true;
                 }
                 return false;
             }
@@ -690,7 +692,8 @@ namespace Extinction.World.Events
                 _context.Logger.Warning("Event: crate release failed (attempt {0}); retrying.", drop.ReleaseAttempts);
                 return false;
             }
-            return AbortDropForRetry(drop, AbortReasonNoCrateAfterRetries);
+            AbortDropForRetry(drop, AbortReasonNoCrateAfterRetries);
+            return true;
         }
 
         private bool UpdateFlyby(AirdropDropState drop, Ped player, long nowMs)
@@ -709,7 +712,8 @@ namespace Extinction.World.Events
                 _context.Logger.Debug("Event: supply drop plane never streamed; releasing crate at target.");
                 if (ReleaseCrate(drop, nowMs, quietRetry: false)) return false;
                 // Se nao conseguiu spawnar a caixa mesmo assim, aborta com retry.
-                return AbortDropForRetry(drop, AbortReasonNoPlane);
+                AbortDropForRetry(drop, AbortReasonNoPlane);
+                return true;
             }
             _flight.Advance(drop, nowMs);
             PlayFlybyEngineSound(plane, nowMs);

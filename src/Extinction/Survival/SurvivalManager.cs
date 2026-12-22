@@ -18,8 +18,10 @@ namespace Extinction.Survival
         private bool _firstTick = true;
         private readonly System.Random _rng = new System.Random();
         private readonly Loot.Inventory _inventory = new Loot.Inventory();
+        private readonly EquipmentSlots _equipmentSlots = new EquipmentSlots();
 
         public Loot.Inventory Inventory => _inventory;
+        public IReadOnlyList<EquipmentSlot> EquipmentSlots => _equipmentSlots.Slots;
 
         private string _savePath;
         private long _lastSaveMs;
@@ -140,6 +142,12 @@ namespace Extinction.Survival
             }
             catch { return; }
             _wasDead = false;
+            if (!_arsenalMigrationInitialized)
+            {
+                _pendingArsenal = MigrateUnequippedArsenal(SnapshotArsenal());
+                _savedArsenalFp = ArsenalFingerprint(_pendingArsenal);
+                _arsenalMigrationInitialized = true;
+            }
             if (!_spawnRestored)
             {
                 _spawnRestored = true;
@@ -151,6 +159,7 @@ namespace Extinction.Survival
                 SaveSpawnPosition(player);
                 if (ArsenalFingerprint(SnapshotArsenal()) != _savedArsenalFp) SaveNow(nowMs);
             }
+            RemoveMigratedArsenalWeapons(player);
             if (_pendingArsenal != null)
             {
                 RestoreArsenal(player, _pendingArsenal);
@@ -174,7 +183,7 @@ namespace Extinction.Survival
             double drainScale = SurvivalSkillScale();
 
             // Sobrecarga por peso: desacelera e cansa mais quando acima da capacidade.
-            double weightKg = InventoryWeight.TotalKg(_inventory.Counts);
+            double weightKg = InventoryWeight.TotalKg(_inventory.Counts, _equipmentSlots.Slots);
             double capacityKg = InventoryWeight.CapacityKg(_backpackBonus);
             bool overencumbered = capacityKg > 0 && weightKg > capacityKg;
             if (overencumbered)
@@ -541,6 +550,391 @@ namespace Extinction.Survival
 
         public int BackpackBonus => _backpackBonus;
 
+        public bool IsEquipmentItem(string id)
+        {
+            return _equipmentSlots.Accepts(id);
+        }
+
+        public bool TryStoreWeaponAmmo(string weaponName, int ammo)
+        {
+            if (ammo <= 0 || !TryParseWeapon(weaponName, out var hash)
+                || hash == WeaponHash.Unarmed || Core.WeaponPolicy.IsMeleeWeapon(hash))
+                return false;
+
+            string weaponId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
+            if (string.IsNullOrEmpty(weaponId)) return false;
+            string ammoId = "AMMO:" + weaponId;
+            int current = _inventory.Get(ammoId);
+            if (ammo > _inventory.MaxPerItem - current) return false;
+
+            double newWeight = InventoryWeight.TotalKg(_inventory.Counts, _equipmentSlots.Slots)
+                + ammo * InventoryWeight.UnitKg(ammoId);
+            if (newWeight > InventoryWeight.CapacityKg(_backpackBonus)) return false;
+            return _inventory.Add(ammoId, ammo) == current + ammo;
+        }
+
+        public bool TryStoreWeaponLoot(string id, int ammo, out bool duplicate)
+        {
+            duplicate = false;
+            if (!TryParseWeapon(id, out var hash) || hash == WeaponHash.Unarmed) return false;
+
+            string weaponId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
+            if (string.IsNullOrEmpty(weaponId)) return false;
+            if (Core.WeaponPolicy.IsMeleeWeapon(hash)) ammo = 0;
+            else ammo = Math.Max(0, ammo);
+
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+
+            bool ownedByPed;
+            try { ownedByPed = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false); }
+            catch (Exception ex)
+            {
+                Logger.Warning("Could not check weapon ownership for {0}: {1}", weaponId, ex.Message);
+                return false;
+            }
+
+            bool trackedWeapon = _inventory.Get(weaponId) > 0 || IsWeaponEquipped(weaponId);
+            bool migratePedWeapon = ownedByPed && !trackedWeapon;
+            if (migratePedWeapon && !Core.WeaponPolicy.IsMeleeWeapon(hash))
+            {
+                try
+                {
+                    int pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                    if (pedAmmo > int.MaxValue - ammo) return false;
+                    ammo += pedAmmo;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning("Could not read existing ammo for {0}: {1}", weaponId, ex.Message);
+                    return false;
+                }
+            }
+
+            bool hasWeapon = trackedWeapon;
+            string ammoId = "AMMO:" + weaponId;
+            int currentWeaponCount = _inventory.Get(weaponId);
+            int currentAmmo = _inventory.Get(ammoId);
+            bool melee = Core.WeaponPolicy.IsMeleeWeapon(hash);
+            double currentWeight = InventoryWeight.TotalKg(_inventory.Counts, _equipmentSlots.Slots);
+            if (!WeaponLootPolicy.TryCreatePlan(
+                hasWeapon,
+                melee,
+                currentWeaponCount,
+                currentAmmo,
+                ammo,
+                _inventory.MaxPerItem,
+                currentWeight,
+                InventoryWeight.CapacityKg(_backpackBonus),
+                out var plan))
+                return false;
+
+            duplicate = plan.Duplicate;
+
+            if (plan.AddWeapon && _inventory.Add(weaponId, 1) != currentWeaponCount + 1)
+                return false;
+            if (plan.AmmoToStore > 0 && _inventory.Add(ammoId, plan.AmmoToStore) != currentAmmo + plan.AmmoToStore)
+            {
+                if (plan.AddWeapon) _inventory.Consume(weaponId, 1);
+                return false;
+            }
+
+            if (migratePedWeapon)
+            {
+                try
+                {
+                    Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                    if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                    {
+                        RollbackUnequipInventory(weaponId, ammoId, plan.AmmoToStore);
+                        return false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    RollbackUnequipInventory(weaponId, ammoId, plan.AmmoToStore);
+                    Logger.Warning("Could not move existing weapon {0} into inventory: {1}", weaponId, ex.Message);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public bool TryEquipItem(string id)
+        {
+            if (_inventory.Get(id) <= 0) return false;
+            WeaponHash weaponHash = WeaponHash.Unarmed;
+            bool isWeapon = id.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase);
+            if (isWeapon)
+            {
+                if (!TryParseWeapon(id, out weaponHash) || weaponHash == WeaponHash.Unarmed) return false;
+                id = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), weaponHash));
+                if (IsWeaponEquipped(id)) return false;
+            }
+
+            int slot = _equipmentSlots.Equip(id);
+            if (slot < 0) return false;
+
+            bool newlyGiven = false;
+            int ammoApplied = 0;
+            if (isWeapon && !TryEquipPedWeapon(id, weaponHash, out newlyGiven, out ammoApplied))
+            {
+                _equipmentSlots.Unequip(slot);
+                return false;
+            }
+
+            if (_inventory.Consume(id, 1))
+            {
+                if (ammoApplied > 0 && !_inventory.Consume("AMMO:" + id, ammoApplied))
+                    Logger.Warning("Could not consume applied ammo for {0}.", id);
+                return true;
+            }
+
+            _equipmentSlots.Unequip(slot);
+            if (newlyGiven)
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player != null && player.Exists())
+                {
+                    try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)weaponHash); }
+                    catch (Exception ex) { Logger.Warning("Could not roll back weapon equip for {0}: {1}", id, ex.Message); }
+                }
+            }
+            return false;
+        }
+
+        public bool TryUnequipItem(int slotIndex)
+        {
+            string itemId = _equipmentSlots.GetEquipped(slotIndex);
+            if (string.IsNullOrEmpty(itemId)) return false;
+            if (itemId.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase))
+                return TryUnequipWeapon(slotIndex, itemId);
+
+            int current = _inventory.Get(itemId);
+            if (current >= _inventory.MaxPerItem) return false;
+
+            _inventory.Add(itemId, 1);
+            if (_inventory.Get(itemId) != current + 1) return false;
+            if (string.Equals(_equipmentSlots.Unequip(slotIndex), itemId, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            _inventory.Consume(itemId, 1);
+            return false;
+        }
+
+        private bool TryEquipPedWeapon(string itemId, WeaponHash hash, out bool newlyGiven, out int ammoApplied)
+        {
+            newlyGiven = false;
+            ammoApplied = 0;
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+
+            string ammoId = "AMMO:" + itemId;
+            int storedAmmo = _inventory.Get(ammoId);
+            bool alreadyOwned = false;
+            try
+            {
+                alreadyOwned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
+                newlyGiven = !alreadyOwned;
+                int ammoBefore = alreadyOwned
+                    ? Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash))
+                    : 0;
+
+                if (alreadyOwned)
+                {
+                    if (storedAmmo > 0)
+                        Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, storedAmmo);
+                }
+                else
+                {
+                    Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, storedAmmo, false, true);
+                }
+
+                if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                {
+                    if (newlyGiven)
+                        Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                    newlyGiven = false;
+                    return false;
+                }
+
+                int ammoAfter = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                ammoApplied = Math.Min(storedAmmo, Math.Max(0, ammoAfter - ammoBefore));
+                try { Function.Call(Hash.SET_CURRENT_PED_WEAPON, player, (uint)hash, true); }
+                catch (Exception ex) { Logger.Warning("Could not select equipped weapon {0}: {1}", itemId, ex.Message); }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (newlyGiven)
+                {
+                    try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash); }
+                    catch (Exception rollbackEx) { Logger.Warning("Could not roll back failed weapon equip {0}: {1}", itemId, rollbackEx.Message); }
+                }
+                newlyGiven = false;
+                Logger.Warning("Could not equip weapon {0}: {1}", itemId, ex.Message);
+                return false;
+            }
+        }
+
+        private bool TryUnequipWeapon(int slotIndex, string itemId)
+        {
+            if (!TryParseWeapon(itemId, out var hash)) return false;
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+
+            bool owned;
+            int pedAmmo = 0;
+            try
+            {
+                owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
+                if (owned) pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning("Could not read equipped weapon {0}: {1}", itemId, ex.Message);
+                return false;
+            }
+
+            string ammoId = "AMMO:" + itemId;
+            int currentWeaponCount = _inventory.Get(itemId);
+            int currentAmmoCount = _inventory.Get(ammoId);
+            if (currentWeaponCount >= _inventory.MaxPerItem
+                || pedAmmo > _inventory.MaxPerItem - currentAmmoCount)
+                return false;
+
+            _inventory.Add(itemId, 1);
+            if (_inventory.Get(itemId) != currentWeaponCount + 1) return false;
+            if (pedAmmo > 0 && _inventory.Add(ammoId, pedAmmo) != currentAmmoCount + pedAmmo)
+            {
+                _inventory.Consume(itemId, 1);
+                return false;
+            }
+
+            if (owned)
+            {
+                try
+                {
+                    Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                    if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                    {
+                        RollbackUnequipInventory(itemId, ammoId, pedAmmo);
+                        return false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    RollbackUnequipInventory(itemId, ammoId, pedAmmo);
+                    Logger.Warning("Could not remove equipped weapon {0}: {1}", itemId, ex.Message);
+                    return false;
+                }
+            }
+
+            if (string.Equals(_equipmentSlots.Unequip(slotIndex), itemId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (_pendingArsenal != null) _pendingArsenal.Remove(itemId);
+                return true;
+            }
+
+            if (owned)
+            {
+                try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, pedAmmo, false, false); }
+                catch (Exception ex) { Logger.Warning("Could not restore weapon after unequip failure {0}: {1}", itemId, ex.Message); }
+            }
+            RollbackUnequipInventory(itemId, ammoId, pedAmmo);
+            return false;
+        }
+
+        public bool TryDetachEquippedWeapon(string itemId, out int ammo)
+        {
+            ammo = 0;
+            if (string.IsNullOrEmpty(itemId) || !TryParseWeapon(itemId, out var hash)) return false;
+
+            int slotIndex = -1;
+            for (int i = 0; i < _equipmentSlots.Count; i++)
+            {
+                if (string.Equals(_equipmentSlots.GetEquipped(i), itemId, StringComparison.OrdinalIgnoreCase))
+                {
+                    slotIndex = i;
+                    break;
+                }
+            }
+            if (slotIndex < 0) return false;
+
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            string ammoId = "AMMO:" + itemId;
+            bool owned;
+            int pedAmmo = 0;
+            int storedAmmo = _inventory.Get(ammoId);
+            try
+            {
+                owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
+                if (owned) pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning("Could not read equipped weapon {0} for storage: {1}", itemId, ex.Message);
+                return false;
+            }
+            if (pedAmmo > int.MaxValue - storedAmmo) return false;
+
+            if (owned)
+            {
+                try
+                {
+                    Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                    if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                        return false;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning("Could not remove equipped weapon {0} for storage: {1}", itemId, ex.Message);
+                    return false;
+                }
+            }
+
+            if (!string.Equals(_equipmentSlots.Unequip(slotIndex), itemId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (owned)
+                {
+                    try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, pedAmmo, false, false); }
+                    catch (Exception ex) { Logger.Warning("Could not restore weapon {0} after storage failure: {1}", itemId, ex.Message); }
+                }
+                return false;
+            }
+
+            if (storedAmmo > 0 && !_inventory.Consume(ammoId, storedAmmo))
+            {
+                _equipmentSlots.EquipInSlot(slotIndex, itemId);
+                if (owned)
+                {
+                    try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, pedAmmo, false, false); }
+                    catch (Exception ex) { Logger.Warning("Could not restore weapon {0} after inventory failure: {1}", itemId, ex.Message); }
+                }
+                return false;
+            }
+
+            if (_pendingArsenal != null) _pendingArsenal.Remove(itemId);
+            ammo = pedAmmo + storedAmmo;
+            return true;
+        }
+
+        private void RollbackUnequipInventory(string itemId, string ammoId, int ammoAdded)
+        {
+            if (ammoAdded > 0) _inventory.Consume(ammoId, ammoAdded);
+            _inventory.Consume(itemId, 1);
+        }
+
+        private bool IsWeaponEquipped(string itemId)
+        {
+            foreach (var slot in _equipmentSlots.Slots)
+                if (!slot.IsEmpty && string.Equals(slot.ItemId, itemId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
+        }
+
         public bool HasMap => _inventory.Get("Map") > 0;
 
         public bool HasGps => _inventory.Get("Gps") > 0;
@@ -693,16 +1087,39 @@ namespace Extinction.Survival
             if (Core.WeaponPolicy.IsMeleeWeapon(hash)) return false;
             try
             {
-                if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) return false;
+                if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                {
+                    Notify.Show("Equipe a arma correspondente antes de usar a municao.");
+                    return false;
+                }
             }
             catch { return false; }
             int have = 0;
             try { have = _inventory.Get(ammoId); } catch { return false; }
             if (have <= 0) return false;
-            try { Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, have); } catch { return false; }
-            try { _inventory.Consume(ammoId, have); } catch { }
-            Logger.Info("Ammo applied: +{0} {1}.", have, weaponName);
-            Notify.Show("+" + have + " balas!");
+            int before;
+            int after;
+            try
+            {
+                before = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, have);
+                after = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+            }
+            catch { return false; }
+
+            int applied = Math.Min(have, Math.Max(0, after - before));
+            if (applied <= 0)
+            {
+                Notify.Show("A arma ja esta no limite de municao.");
+                return false;
+            }
+            if (!_inventory.Consume(ammoId, applied))
+            {
+                Logger.Warning("Ammo was applied to {0}, but inventory could not be updated.", weaponName);
+                return false;
+            }
+            Logger.Info("Ammo applied: +{0} {1}.", applied, weaponName);
+            Notify.Show("+" + applied + " balas!");
             return true;
         }
 
@@ -719,7 +1136,9 @@ namespace Extinction.Survival
         private long _grabLockUntilMs;
         private bool _wasDead;
         private bool _spawnRestored;
+        private bool _arsenalMigrationInitialized;
         private Dictionary<string, int> _pendingArsenal;
+        private readonly List<string> _pendingWeaponRemovals = new List<string>();
         private string _savedArsenalFp = string.Empty;
         private long _lastPosSaveMs;
         private readonly List<ScentDrop> _scentTrail = new List<ScentDrop>();
@@ -929,8 +1348,7 @@ namespace Extinction.Survival
                 {
                     if (!TryParseWeapon(kv.Key, out var hash)) continue;
                     bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                    if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(1, kv.Value), false, false);
-                    else if (kv.Value > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, kv.Value);
+                    if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(0, kv.Value), false, false);
                     restored++;
                 }
                 catch (Exception ex) { Logger.Debug("Arsenal restore failed for {0}: {1}", kv.Key, ex.Message); }
@@ -980,7 +1398,7 @@ namespace Extinction.Survival
                 long infectionLeft = _stats.InfectionStage == InfectionStage.None || _stats.InfectionStage == InfectionStage.Critical
                     ? -1
                     : Math.Max(0, -Core.GameClock.ElapsedMs(nowMs, _stats.InfectionStageUntilMs));
-                Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(_stats, _inventory.Counts, _backpackBonus, sx, sy, sz, hasSpawn, arsenal, infectionLeft));
+                Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(_stats, _inventory.Counts, _backpackBonus, sx, sy, sz, hasSpawn, arsenal, infectionLeft, _equipmentSlots.Snapshot()));
                 _savedArsenalFp = ArsenalFingerprint(arsenal);
                 MarkSaved(nowMs);
             }
@@ -1031,15 +1449,124 @@ namespace Extinction.Survival
                 if (clamped > 0) _inventory.Add(kv.Key, clamped);
                 if (clamped != kv.Value) Logger.Debug("Save item clamped: {0} {1}->{2}.", kv.Key, kv.Value, clamped);
             }
+            _equipmentSlots.Restore(data.Equipment);
+            MigrateLegacyConsumableEquipment();
             if (data.HasSpawn) _spawn = new WorldPosition(data.SpawnX, data.SpawnY, data.SpawnZ);
-            if (data.Arsenal != null && data.Arsenal.Count > 0)
-            {
-                _pendingArsenal = new Dictionary<string, int>(data.Arsenal, StringComparer.OrdinalIgnoreCase);
-                _savedArsenalFp = ArsenalFingerprint(_pendingArsenal);
-            }
+            _pendingArsenal = MigrateUnequippedArsenal(data.Arsenal);
+            _savedArsenalFp = ArsenalFingerprint(_pendingArsenal);
+            _arsenalMigrationInitialized = data.Arsenal != null && data.Arsenal.Count > 0;
             Logger.Info("Save loaded (H={0:F0} T={1:F0} F={2:F0} bleed={3}x infection={4} items={5}).",
                 _stats.Hunger, _stats.Thirst, _stats.Fatigue, _stats.BleedStacks, _stats.InfectionStage, data.Items.Count);
             return true;
+        }
+
+        private Dictionary<string, int> MigrateUnequippedArsenal(IReadOnlyDictionary<string, int> savedArsenal)
+        {
+            var restore = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (savedArsenal != null)
+            {
+                foreach (var weapon in savedArsenal)
+                {
+                    if (!TryParseWeapon(weapon.Key, out var hash))
+                    {
+                        restore[weapon.Key] = weapon.Value;
+                        continue;
+                    }
+
+                    string name = Enum.GetName(typeof(WeaponHash), hash);
+                    string itemId = Core.WeaponNames.ToId(name);
+                    if (string.IsNullOrEmpty(itemId) || !_equipmentSlots.Accepts(itemId))
+                    {
+                        restore[weapon.Key] = weapon.Value;
+                        continue;
+                    }
+
+                    if (IsWeaponEquipped(itemId))
+                    {
+                        restore[itemId] = weapon.Value;
+                        continue;
+                    }
+
+                    int existingWeaponCount = _inventory.Get(itemId);
+                    string ammoId = "AMMO:" + itemId;
+                    int existingAmmo = _inventory.Get(ammoId);
+                    int ammoToStore = Core.WeaponPolicy.IsMeleeWeapon(hash) ? 0 : Math.Max(0, weapon.Value);
+                    if ((existingWeaponCount == 0 && _inventory.MaxPerItem < 1)
+                        || ammoToStore > _inventory.MaxPerItem - existingAmmo)
+                    {
+                        restore[weapon.Key] = weapon.Value;
+                        Logger.Warning("Could not migrate saved weapon {0}; inventory limits would be exceeded.", itemId);
+                        continue;
+                    }
+
+                    if (existingWeaponCount == 0 && _inventory.Add(itemId, 1) != 1)
+                    {
+                        restore[weapon.Key] = weapon.Value;
+                        Logger.Warning("Could not migrate saved weapon {0} into inventory.", itemId);
+                        continue;
+                    }
+                    if (ammoToStore > 0 && _inventory.Add(ammoId, ammoToStore) != existingAmmo + ammoToStore)
+                    {
+                        if (existingWeaponCount == 0) _inventory.Consume(itemId, 1);
+                        restore[weapon.Key] = weapon.Value;
+                        Logger.Warning("Could not migrate saved ammo for {0} into inventory.", itemId);
+                        continue;
+                    }
+
+                    _pendingWeaponRemovals.Add(itemId);
+                    Logger.Info("Migrated saved weapon {0} to inventory.", itemId);
+                }
+            }
+
+            foreach (var slot in _equipmentSlots.Slots)
+            {
+                if (slot.IsEmpty || !slot.ItemId.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!restore.ContainsKey(slot.ItemId))
+                    restore[slot.ItemId] = 0;
+            }
+
+            return restore;
+        }
+
+        private void RemoveMigratedArsenalWeapons(Ped player)
+        {
+            if (_pendingWeaponRemovals.Count == 0 || player == null || !player.Exists()) return;
+            for (int i = _pendingWeaponRemovals.Count - 1; i >= 0; i--)
+            {
+                string itemId = _pendingWeaponRemovals[i];
+                if (!TryParseWeapon(itemId, out var hash))
+                {
+                    _pendingWeaponRemovals.RemoveAt(i);
+                    continue;
+                }
+
+                try
+                {
+                    if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                        Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                    if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                        _pendingWeaponRemovals.RemoveAt(i);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning("Could not remove migrated weapon {0}: {1}", itemId, ex.Message);
+                }
+            }
+        }
+
+        private void MigrateLegacyConsumableEquipment()
+        {
+            int[] legacySlots = { (int)EquipmentSlotType.Vest, (int)EquipmentSlotType.Backpack };
+            foreach (int slotIndex in legacySlots)
+            {
+                string itemId = _equipmentSlots.GetEquipped(slotIndex);
+                if (string.IsNullOrEmpty(itemId)) continue;
+                if (TryUnequipItem(slotIndex))
+                    Logger.Info("Migrated legacy equipped item '{0}' back to inventory.", itemId);
+                else
+                    Logger.Warning("Could not migrate legacy equipped item '{0}' back to inventory.", itemId);
+            }
         }
 
         public void Shutdown()

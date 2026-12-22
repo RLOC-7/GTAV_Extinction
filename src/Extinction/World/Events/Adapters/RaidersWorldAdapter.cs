@@ -9,6 +9,9 @@ namespace Extinction.World.Events.Adapters
     internal sealed class RaidersWorldAdapter : IRaidersWorld
     {
         private readonly EventManager _manager;
+        private RelationshipGroup _raiderGroup;
+        private int _linkedPlayerGroup;
+        private bool _relationshipsReady;
 
         public RaidersWorldAdapter(EventManager manager) { _manager = manager; }
 
@@ -51,6 +54,7 @@ namespace Extinction.World.Events.Adapters
                 {
                     var ped = _manager.SpawnPed(model, pos, heading);
                     if (ped == null) continue;
+                    SetHostileToPlayer(ped);
                     try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true); } catch { }
                     try
                     {
@@ -63,6 +67,26 @@ namespace Extinction.World.Events.Adapters
                 catch { }
             }
             return null;
+        }
+
+        private void SetHostileToPlayer(Ped ped)
+        {
+            try
+            {
+                if (_raiderGroup == null) _raiderGroup = GTA.World.AddRelationshipGroup("EXT_RAIDERS");
+                ped.RelationshipGroup = _raiderGroup;
+
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists()) return;
+                int playerGroup = player.RelationshipGroup.Hash;
+                if (_relationshipsReady && _linkedPlayerGroup == playerGroup) return;
+
+                Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, Relationship.Hate, _raiderGroup.Hash, playerGroup);
+                Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, Relationship.Hate, playerGroup, _raiderGroup.Hash);
+                _linkedPlayerGroup = playerGroup;
+                _relationshipsReady = true;
+            }
+            catch (Exception ex) { Logger.Debug("Raider hostility setup failed: {0}", ex.Message); }
         }
 
         public int PickHeading() => _manager._rng.Next(360);

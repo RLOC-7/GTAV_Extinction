@@ -31,6 +31,8 @@ namespace Extinction.Tests
             Assert.Equal(50, configs[(int)ZombieType.Screamer].MaxHealth);
 
             Assert.True(configs[(int)ZombieType.Screamer].ScreamRadius > 0);
+            Assert.True(configs[(int)ZombieType.Screamer].PlayAudio);
+            Assert.Equal("GENERIC_FRIGHTENED_HIGH", configs[(int)ZombieType.Screamer].ScreamSpeech);
             Assert.Equal(0, configs[(int)ZombieType.Walker].ScreamRadius);
 
             foreach (var config in configs)
@@ -193,6 +195,30 @@ namespace Extinction.Tests
                 var runner = ZombieTypeConfigParser.Build(config, ZombieType.Runner);
                 Assert.True(runner.MuteSpeech);
                 Assert.Equal(3000, runner.SpeechMuteMs);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void ScreamerSpeechCanBeOverridden()
+        {
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".ini");
+            File.WriteAllText(path,
+                "[Type.Screamer]\r\n" +
+                "ScreamSpeech=GENERIC_FRIGHTENED_MED\r\n" +
+                "ScreamSpeechParam=SPEECH_PARAMS_FORCE_SHOUTED\r\n");
+
+            try
+            {
+                var config = new Configuration(path);
+                config.Load();
+
+                var screamer = ZombieTypeConfigParser.Build(config, ZombieType.Screamer);
+                Assert.Equal("GENERIC_FRIGHTENED_MED", screamer.ScreamSpeech);
+                Assert.Equal("SPEECH_PARAMS_FORCE_SHOUTED", screamer.ScreamSpeechParam);
             }
             finally
             {

@@ -49,6 +49,13 @@ namespace Extinction.World.Events
             public void SetLastCombatMs(long ms) => LastCombatMs = ms;
         }
 
+        private sealed class BaseCrate
+        {
+            public string SpotName;
+            public string Table;
+            public Prop Prop;
+        }
+
         private readonly GameContext _context;
         private readonly RaidersConfig _config;
         private readonly Random _rng;
@@ -57,7 +64,7 @@ namespace Extinction.World.Events
 
         private WorldPosition? _base;
         private readonly List<Ped> _garrison = new List<Ped>();
-        private readonly List<Prop> _crates = new List<Prop>();
+        private readonly List<BaseCrate> _crates = new List<BaseCrate>();
         private readonly List<Blip> _baseBlips = new List<Blip>();
         private readonly Dictionary<string, Blip> _crateBlips =
             new Dictionary<string, Blip>(StringComparer.OrdinalIgnoreCase);
@@ -94,10 +101,11 @@ namespace Extinction.World.Events
                 _context.Logger.Info("Raiders base at {0}.", ground);
                 var blip = _world.CreateBaseBlip(ground);
                 if (blip != null) _baseBlips.Add(blip);
-                SpawnGarrison();
+                SpawnGarrison(_config.Garrison);
                 foreach (var table in _config.CrateTables)
                 {
-                    SpawnCrate("RaidersBase-" + table, table);
+                    var spotName = "RaidersBase-" + table;
+                    if (!HasCrateForTable(table)) SpawnCrate(spotName, table);
                 }
             }
             catch (Exception ex) { _context.Logger.Debug("Raider base failed: {0}", ex.Message); }
@@ -117,22 +125,29 @@ namespace Extinction.World.Events
                 }
                 for (int i = _crates.Count - 1; i >= 0; i--)
                 {
-                    if (!_world.ExistsProp(_crates[i])) _crates.RemoveAt(i);
+                    var crate = _crates[i];
+                    if (_world.ExistsProp(crate.Prop)) continue;
+                    _crates.RemoveAt(i);
+                    RemoveCrateBlip(crate.SpotName);
+                    try { _world.RemoveSpot(crate.SpotName); }
+                    catch (Exception ex) { _context.Logger.Debug("Raider crate spot cleanup failed: {0}", ex.Message); }
                 }
-                int wantCrates = Math.Max(0, _config.CrateTables.Length);
-                if (_crates.Count < wantCrates)
+                foreach (var table in _config.CrateTables)
                 {
-                    string table = _config.CrateTables[_crates.Count % Math.Max(1, wantCrates)];
-                    SpawnCrate("RaidersBase-" + table, table);
+                    var spotName = "RaidersBase-" + table;
+                    if (HasCrateForTable(table)) continue;
+                    SpawnCrate(spotName, table);
+                    break;
                 }
-                if (_garrison.Count > 0) return;
+                if (_garrison.Count >= _config.Garrison) return;
                 if (!_world.ExistsPed(player)) return;
                 var b = _base.Value;
                 float dx = playerPos.X - b.X;
                 float dy = playerPos.Y - b.Y;
                 if (dx * dx + dy * dy < _config.GarrisonRespawnM * _config.GarrisonRespawnM) return;
-                SpawnGarrison();
-                _context.Logger.Info("Event: raider base garrison restored.");
+                int missingGuards = _config.Garrison - _garrison.Count;
+                SpawnGarrison(missingGuards);
+                _context.Logger.Info("Event: raider base garrison restored ({0}/{1}).", _garrison.Count, _config.Garrison);
             }
             catch (Exception ex) { _context.Logger.Debug("Raider base tick failed: {0}", ex.Message); }
         }
@@ -149,7 +164,7 @@ namespace Extinction.World.Events
                 _garrison.Clear();
                 foreach (var c in _crates)
                 {
-                    try { _world.DeleteProp(c); } catch { }
+                    try { _world.DeleteProp(c.Prop); } catch { }
                 }
                 _crates.Clear();
                 foreach (var b in _baseBlips)
@@ -277,7 +292,7 @@ namespace Extinction.World.Events
                     {
                         try
                         {
-                            if (!_world.ExistsVehicle(veh)) continue;
+                            if (!_world.IsAliveVehicle(veh)) continue;
                             anyVehicle = true;
                             var p = _world.VehiclePos(veh);
                             if (RaidersPolicy.HasArrived(p.X - raid.Target.X, p.Y - raid.Target.Y, _config.ArriveM)) { arrived = true; break; }
@@ -313,18 +328,18 @@ namespace Extinction.World.Events
             catch (Exception ex) { _context.Logger.Debug("Raiders update failed: {0}", ex.Message); return false; }
         }
 
-        private void SpawnGarrison()
+        private void SpawnGarrison(int count)
         {
             try
             {
                 if (!_base.HasValue) return;
                 var home = _base.Value;
-                for (int i = 0; i < _config.Garrison; i++)
+                for (int i = 0; i < count; i++)
                 {
                     try
                     {
                         var p = _world.RingPoint(home, _config.GarrisonRingMin, _config.GarrisonRingMax) ?? home;
-                        var guard = _world.SpawnRaider(p, _world.PickHeading(), i);
+                        var guard = _world.SpawnRaider(p, _world.PickHeading(), _garrison.Count);
                         if (guard != null) _garrison.Add(guard);
                     }
                     catch (Exception ex) { _context.Logger.Debug("Raider guard failed: {0}", ex.Message); }
@@ -350,10 +365,10 @@ namespace Extinction.World.Events
                 var crate = _world.SpawnCrate(pos.Value, _config.CrateModel);
                 if (crate == null || !_world.ExistsProp(crate)) return;
                 _world.SettleCrate(crate, pos.Value);
-                _crates.Add(crate);
                 _world.AddCrateSpot(spotName, pos.Value, _config.CrateSpotRadius, table, _world.CrateRestockMs());
                 var blip = _world.AttachCrateBlip(crate, table);
                 if (blip != null) _crateBlips[spotName] = blip;
+                _crates.Add(new BaseCrate { SpotName = spotName, Table = table, Prop = crate });
                 _context.Logger.Info("Event: raider supply crate ({0}) at {1}.", table, pos.Value);
             }
             catch (Exception ex) { _context.Logger.Debug("Raider crate failed: {0}", ex.Message); }
@@ -392,6 +407,15 @@ namespace Extinction.World.Events
                 _crateBlips.Remove(spotName);
             }
             catch { }
+        }
+
+        private bool HasCrateForTable(string table)
+        {
+            foreach (var crate in _crates)
+            {
+                if (string.Equals(crate.Table, table, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         private void ReleaseRaid(Raid raid)

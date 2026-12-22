@@ -3,7 +3,7 @@ namespace Extinction.Survival
     public sealed class GpsHudConfig
     {
         public bool Enabled = true;
-        public float Scale = 1.0f;
+        public float Scale = 0.8f;
         public int Opacity = 220;
         public float OffsetX = 0f;
         public float OffsetY = 0f;

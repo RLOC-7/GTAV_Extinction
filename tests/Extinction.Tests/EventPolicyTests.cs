@@ -6,12 +6,14 @@ namespace Extinction.Tests
     public class EventPolicyTests
     {
         [Theory]
-        [InlineData(10000, 0, 60000, 0.001, 0.004, true)]
-        [InlineData(10000, 9000, 60000, 0.001, 0.004, false)]
-        [InlineData(100000, 0, 60000, 0.001, 0.004, true)]
-        [InlineData(100000, 0, 60000, 0.5, 0.004, false)]
-        [InlineData(100000, 0, 60000, 0.001, 0.0, false)]
-        public void TriggerRespectsCooldownAndChance(long now, long last, long cooldown, double roll, double chance, bool expected)
+        [InlineData(10000, null, 60000, 0.001, 0.004, true)]
+        [InlineData(10000, 9000L, 60000, 0.001, 0.004, false)]
+        [InlineData(100000, null, 60000, 0.001, 0.004, true)]
+        [InlineData(100000, null, 60000, 0.5, 0.004, false)]
+        [InlineData(100000, null, 60000, 0.001, 0.0, false)]
+        [InlineData(-5000, -10000L, 6000, 0.001, 0.004, false)]
+        [InlineData(-5000, -12000L, 6000, 0.001, 0.004, true)]
+        public void TriggerRespectsCooldownAndChance(long now, long? last, long cooldown, double roll, double chance, bool expected)
         {
             Assert.Equal(expected, EventPolicy.ShouldTrigger(now, last, cooldown, roll, chance));
         }
@@ -33,7 +35,9 @@ namespace Extinction.Tests
         {
             Assert.False(EventPolicy.IsExpired(999, 1000));
             Assert.True(EventPolicy.IsExpired(1000, 1000));
-            Assert.False(EventPolicy.IsExpired(99999, 0));
+            Assert.False(EventPolicy.IsExpired(99999, null));
+            Assert.False(EventPolicy.IsExpired(-6000, -5000));
+            Assert.True(EventPolicy.IsExpired(-5000, -6000));
         }
 
         [Theory]

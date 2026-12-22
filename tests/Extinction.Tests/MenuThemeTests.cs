@@ -13,10 +13,36 @@ namespace Extinction.Tests
         {
             var theme = MenuTheme.Default();
 
-            Assert.Equal(Color.FromArgb(240, 2, 2, 3), theme.Background);
-            Assert.Equal(Color.FromArgb(255, 0, 255, 102), theme.Accent);
-            Assert.Equal(Color.FromArgb(100, 31, 40, 51), theme.Slot);
-            Assert.Equal(1f, theme.Scale);
+            Assert.Equal(Color.FromArgb(245, 19, 22, 28), theme.Background);
+            Assert.Equal(Color.FromArgb(255, 229, 169, 59), theme.Accent);
+            Assert.Equal(Color.FromArgb(230, 23, 27, 34), theme.Slot);
+            Assert.Equal(Color.FromArgb(255, 237, 240, 244), theme.Text);
+            Assert.Equal(Color.FromArgb(255, 143, 153, 168), theme.Muted);
+            Assert.Equal(Color.FromArgb(255, 220, 88, 83), theme.Danger);
+            Assert.Equal(0.85f, theme.Scale);
+        }
+
+        [Fact]
+        public void SelectionUsesAccentWithReadableContrastText()
+        {
+            var theme = MenuTheme.Default();
+
+            Assert.Equal(Color.FromArgb(34, 229, 169, 59), theme.Selection);
+            Assert.Equal(Color.FromArgb(210, 229, 169, 59), theme.SelectionBorder);
+            Assert.Equal(Color.Black, theme.AccentText);
+
+            theme.Accent = Color.FromArgb(255, 10, 20, 30);
+            Assert.Equal(Color.White, theme.AccentText);
+        }
+
+        [Fact]
+        public void WithOpacityPreservesColorAndClampsAlpha()
+        {
+            var color = Color.FromArgb(255, 20, 40, 60);
+
+            Assert.Equal(Color.FromArgb(100, 20, 40, 60), MenuTheme.WithOpacity(color, 100));
+            Assert.Equal(Color.FromArgb(255, 20, 40, 60), MenuTheme.WithOpacity(color, 300));
+            Assert.Equal(Color.FromArgb(0, 20, 40, 60), MenuTheme.WithOpacity(color, -1));
         }
 
         [Fact]
@@ -24,7 +50,7 @@ namespace Extinction.Tests
         {
             var theme = MenuTheme.FromConfig(null);
 
-            Assert.Equal(Color.FromArgb(255, 0, 255, 102), theme.Accent);
+            Assert.Equal(Color.FromArgb(255, 229, 169, 59), theme.Accent);
         }
 
         [Fact]

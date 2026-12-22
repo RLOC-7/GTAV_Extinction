@@ -130,6 +130,7 @@ namespace Extinction.Progression
         public void AddRescueXp()
         {
             _state.Rescues++;
+            Unlock("first_rescue", "Salvador!");
             Grant(_config.XpRescue, Environment.TickCount);
         }
 

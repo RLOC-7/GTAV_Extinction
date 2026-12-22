@@ -51,10 +51,12 @@ namespace Extinction.Zombies
         /// <summary>How many times this zombie already got back up.</summary>
         public int ReviveCount { get; set; }
 
-        /// <summary>Game-clock millisecond a scheduled revive fires (0 = none).</summary>
+        /// <summary>Game-clock millisecond a scheduled revive fires.</summary>
         public long ReviveAtMs { get; set; }
 
-        /// <summary>True for debug-spawned zombies (F9): their kills grant no XP.</summary>
+        public bool HasScheduledRevive { get; set; }
+
+        /// <summary>True for debug-spawned zombies: their kills grant no XP.</summary>
         public bool IsDebugSpawn { get; set; }
 
         /// <summary>
@@ -76,6 +78,11 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond before which a screamer cannot scream again.</summary>
         public long NextScreamMs { get; set; }
 
+        public bool HasScreamCooldown { get; set; }
+
+        /// <summary>Audible scream queued until the shared voice channel is available.</summary>
+        public bool PendingScreamAudio { get; set; }
+
         /// <summary>Damage multiplier applied on the next swing (1 = normal).</summary>
         public double DamageDealtScale { get; set; } = 1.0;
 
@@ -91,8 +98,12 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond before which no new target scan runs.</summary>
         public long NextTargetScanMs { get; set; }
 
+        public bool HasTargetScanSchedule { get; set; }
+
         /// <summary>Game-clock millisecond before which the cached sight check is reused.</summary>
         public long NextLosCheckMs { get; set; }
+
+        public bool HasLosCheck { get; set; }
 
         /// <summary>Last line-of-sight result (true = clear).</summary>
         public bool LastLosResult { get; set; }
@@ -100,17 +111,23 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond the target was last seen clearly (0 = never).</summary>
         public long LastSeenTargetMs { get; set; }
 
-        /// <summary>Game-clock millisecond feeding on the current corpse started (0 = not feeding).</summary>
+        /// <summary>Game-clock millisecond feeding on the current corpse started.</summary>
         public long FeedingSinceMs { get; set; }
+
+        public bool HasFeedingSince { get; set; }
 
         /// <summary>True after this zombie landed its jumping tackle (once per instance).</summary>
         public bool Tackled { get; set; }
 
-        /// <summary>Game-clock millisecond the player last saw this zombie (0 = never).</summary>
+        /// <summary>Game-clock millisecond the player last saw this zombie.</summary>
         public long LastSeenMs { get; set; }
 
-        /// <summary>Game-clock millisecond until which culling is suspended (0 = none).</summary>
+        public bool HasBeenSeen { get; set; }
+
+        /// <summary>Game-clock millisecond until which culling is suspended.</summary>
         public long ExemptUntilMs { get; set; }
+
+        public bool HasDespawnExemption { get; set; }
 
         /// <summary>True after this chase already howled for the pack.</summary>
         public bool PackHowled { get; set; }
@@ -136,8 +153,10 @@ namespace Extinction.Zombies
         /// <summary>Game-clock millisecond orbiting started.</summary>
         public long OrbitStartedMs { get; set; }
 
-        /// <summary>Game-clock millisecond unreachable height was first seen (0 when none).</summary>
+        /// <summary>Game-clock millisecond unreachable height was first seen.</summary>
         public long HeightStuckSinceMs { get; set; }
+
+        public bool HasHeightStuckTimer { get; set; }
 
         /// <summary>Constructs a new status instance.</summary>
         public ZombieStatus(int id, ZombieType type, WorldPosition position, long spawnTimeMs)

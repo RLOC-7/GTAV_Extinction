@@ -459,7 +459,7 @@ namespace Extinction.Shelter
                 var row = rows[start + i];
                 var cell = cells[i];
                 bool selected = focused && (start + i) == cursor;
-                var nameColor = selected ? theme.Accent : theme.Text;
+                var nameColor = theme.Text;
                 if (iconSize > 0)
                 {
                     var icon = ItemIcons.Resolve(row.Id);
@@ -517,7 +517,7 @@ namespace Extinction.Shelter
             {
                 var cell = cells[i];
                 bool selected = i == _cursor;
-                var nameColor = selected ? theme.Accent : theme.Text;
+                var nameColor = theme.Text;
                 if (iconSize > 0)
                 {
                     _icons.Draw(MainIcons[i],
@@ -563,7 +563,7 @@ namespace Extinction.Shelter
                     int have = 0;
                     if (counts != null) counts.TryGetValue(kv.Key, out have);
                     bool ok = have >= kv.Value;
-                    var color = ok ? theme.Accent : Color.FromArgb(255, 220, 50, 50);
+                    var color = ok ? theme.Accent : theme.Danger;
                     try
                     {
                         var line = new TextElement(
@@ -637,7 +637,7 @@ namespace Extinction.Shelter
                 var cell = cells[i];
                 bool selected = i == _wbView.Cursor;
                 bool can = shelter.CanCraftWithDiscount(recipe);
-                var nameColor = selected ? theme.Accent : can ? theme.Text : theme.Muted;
+                var nameColor = selected || can ? theme.Text : theme.Muted;
                 if (wbIcon > 0)
                 {
                     var icon = ItemIcons.Resolve(recipe.Result);
@@ -678,7 +678,11 @@ namespace Extinction.Shelter
             int selected = _wbView.SelectedIndex(shelter.Recipes.Count);
             if (selected < 0 || selected >= shelter.Recipes.Count) return;
             var recipe = shelter.Recipes[selected];
-            var parts = CraftingPolicy.IngredientStatus(counts, recipe);
+            double discount = shelter.CraftDiscountRate();
+            var parts = CraftingPolicy.IngredientStatus(counts, recipe, discount);
+            var survival = Survival();
+            bool canCraft = shelter.CanCraftWithDiscount(recipe);
+            bool canFitResult = survival != null && CraftingPolicy.CanFitResult(survival.Inventory, recipe);
 
             float lineH = 20f * s;
             float maxY = panel.Y + panel.Height - 44f * s;
@@ -686,11 +690,14 @@ namespace Extinction.Shelter
 
             bool allOk = parts.Count > 0;
             foreach (var p in parts) allOk &= p.Ok;
-            var statusColor = allOk ? theme.Accent : Color.FromArgb(255, 220, 50, 50);
+            string statusText = !allOk ? "FALTA MATERIAL"
+                : !canFitResult ? "LIMITE DO ITEM"
+                : canCraft ? "FABRICAVEL (Enter)" : "INDISPONIVEL";
+            var statusColor = canCraft ? theme.Accent : theme.Danger;
             try
             {
                 var status = new TextElement(
-                    allOk ? "FABRICAVEL (Enter)" : "FALTA MATERIAL",
+                    statusText,
                     new PointF(panel.X + 25f * s, y),
                     0.24f * s, statusColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                 status.Draw();
@@ -701,7 +708,7 @@ namespace Extinction.Shelter
             foreach (var p in parts)
             {
                 if (y + lineH > maxY) break;
-                var color = p.Ok ? theme.Accent : Color.FromArgb(255, 220, 50, 50);
+                var color = p.Ok ? theme.Accent : theme.Danger;
                 try
                 {
                     var line = new TextElement(

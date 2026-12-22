@@ -22,17 +22,17 @@ namespace Extinction.World
 
     public static class EventPolicy
     {
-        public static bool ShouldTrigger(long nowMs, long lastMs, long cooldownMs, double roll, double chance)
+        public static bool ShouldTrigger(long nowMs, long? lastMs, long cooldownMs, double roll, double chance)
         {
             if (chance <= 0) return false;
             if (roll < 0 || roll >= chance) return false;
-            if (lastMs > 0 && !Core.GameClock.HasElapsed(nowMs, lastMs, cooldownMs)) return false;
+            if (lastMs.HasValue && !Core.GameClock.HasElapsed(nowMs, lastMs.Value, cooldownMs)) return false;
             return true;
         }
 
-        public static bool IsExpired(long nowMs, long expireMs)
+        public static bool IsExpired(long nowMs, long? expireMs)
         {
-            return expireMs > 0 && Core.GameClock.HasElapsed(nowMs, expireMs, 0);
+            return expireMs.HasValue && Core.GameClock.HasElapsed(nowMs, expireMs.Value, 0);
         }
     }
 

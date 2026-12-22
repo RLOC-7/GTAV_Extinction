@@ -50,6 +50,15 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void HeightGiveUpSupportsNegativeClockValues()
+        {
+            Assert.True(StuckOrbitPolicy.ShouldGiveUpHeight(
+                5f, -1000, -500, 4f, 500, hasStuckTimer: true));
+            Assert.False(StuckOrbitPolicy.ShouldGiveUpHeight(
+                5f, -1000, -500, 4f, 500, hasStuckTimer: false));
+        }
+
+        [Fact]
         public void ChasingGivesUpUnreachableHeight()
         {
             var config = new ZombieAIConfig { HeightGiveUpZ = 4f, HeightGiveUpMs = 6000 };

@@ -36,6 +36,16 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void TotalIncludesItemsMovedToEquipmentSlots()
+        {
+            var counts = new Dictionary<string, int> { { "CannedFood", 2 } };
+            var equipment = new EquipmentSlots();
+            equipment.Equip("WEAPON_CARBINERIFLE");
+
+            Assert.Equal(4.0, InventoryWeight.TotalKg(counts, equipment.Slots), 6);
+        }
+
+        [Fact]
         public void CapacityGrowsWithBackpack()
         {
             Assert.Equal(30.0, InventoryWeight.CapacityKg(0));

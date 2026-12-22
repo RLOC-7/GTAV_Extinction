@@ -146,11 +146,13 @@ namespace Extinction.Core
 
             Add("Zombie");
             ZombieKeys();
+            Ms("AudioGlobalCooldownMs");
 
             Add("Type.*");
             ZombieKeys();
             Text("PedModels"); Chance("Chance"); Dist("ScreamRadius"); Ms("ScreamCooldownMs");
             Flag("PlayAudio"); Chance("JumpAttackChance"); Num("NightTackleMult", 0.0, 100.0);
+            Text("ScreamSpeech"); Text("ScreamSpeechParam");
 
             Add("Spawn");
             Ms("SpawnIntervalMs"); Dist("MinSpawnDistance"); Dist("MaxSpawnDistance");
@@ -348,7 +350,7 @@ namespace Extinction.Core
 
             Add("Event.Raiders");
             Text("Models"); Text("Loadout"); Num("Ammo", 0.0, 1000000.0);
-            Num("Garrison", 0.0, 1000.0); Num("SquadMin", 0.0, 1000.0); Num("SquadMax", 0.0, 1000.0);
+            Num("Garrison", 0.0, 1000.0); Num("SquadMin", 1.0, 4.0); Num("SquadMax", 1.0, 4.0);
             Text("Vehicle"); Dist("GarrisonRingMin"); Dist("GarrisonRingMax");
             Dist("CrateRingMin"); Dist("CrateRingMax"); Text("CrateModel"); Text("CrateTables");
             Dist("CrateSpotRadius"); Dist("CrateMaxSlopeDz"); Num("CrateSettleTries", 0.0, 1000.0);
@@ -418,6 +420,7 @@ namespace Extinction.Core
             Text("CombatRange", "Near", "Medium", "Far");
             Num("RunnerNightWeight", 0.0, 100.0); Dist("PackCallRadius"); Chance("GrabChance");
             Text("FeedAnimDict"); Text("FeedAnimName");
+            Flag("MuteSpeech"); Ms("SpeechMuteMs");
         }
 
         private static void EventsKeys()
@@ -463,7 +466,7 @@ namespace Extinction.Core
             Text("RaidersBase"); Ms("RaidersRestockMs");
             Flag("HuntersEnabled"); Chance("HuntersChance"); Ms("HuntersCooldownMs");
             Dist("HuntersRingMin"); Dist("HuntersRingMax");
-            Num("HuntersSquadMin", 0.0, 1000.0); Num("HuntersSquadMax", 0.0, 1000.0);
+            Num("HuntersSquadMin", 1.0, 4.0); Num("HuntersSquadMax", 1.0, 4.0);
             Dist("HuntersDissolveDistance"); Dist("HuntersArriveRadius"); Ms("HuntersRetaskMs"); Ms("HuntersLifeMs");
         }
 

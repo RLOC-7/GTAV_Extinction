@@ -38,6 +38,7 @@ namespace Extinction.World
         private Shelter.ShelterManager _shelterManager;
 
         private bool _enabled = true;
+        private bool _raidersEnabled = true;
         private EventDirectorConfig _director = new EventDirectorConfig();
         private OutbreakConfig _outbreak = new OutbreakConfig();
         private LootersConfig _looters = new LootersConfig();
@@ -64,6 +65,7 @@ namespace Extinction.World
             Logger.Info("Event system initialized (enabled={0}).", _context.Configuration.GetBool("Events", "Enabled", true));
             var config = EventConfigLoader.Load(_context.Configuration, Logger);
             _enabled = config.Enabled;
+            _raidersEnabled = config.RaidersEnabled;
             _director = config.Director;
             _outbreak = config.Outbreak;
             _looters = config.Looters;
@@ -85,7 +87,7 @@ namespace Extinction.World
             _dropEvent = new SupplyDropEvent(_context, _dropConfig, _rng, new SupplyDropWorldAdapter(this));
             _heliEvent = new HelicopterEvent(_context, _heliConfig, new HelicopterWorldAdapter(this));
             _raidersEvent = new RaidersEvent(_context, _raiders, _rng, new RaidersWorldAdapter(this));
-            _raidersEvent.StartBase();
+            if (RaidersPolicy.ShouldStartBase(_enabled, _raidersEnabled)) _raidersEvent.StartBase();
 
             // Registration order: Update runs forward, Shutdown reverse.
             _tickable.Clear();
@@ -192,7 +194,10 @@ namespace Extinction.World
             TryFire(WorldEventType.Hunters, nowMs, player, playerPos, allowInSafe: false, safe: safe, hour: hour, threatName: threatName, inZone: inZone, speedMps: speedMps);
 
             UpdateActives(player, playerPos, nowMs);
-            try { _raidersEvent?.TickBase(player, playerPos, nowMs); } catch { }
+            if (_raidersEnabled)
+            {
+                try { _raidersEvent?.TickBase(player, playerPos, nowMs); } catch { }
+            }
         }
 
         public bool ForceEvent(string name)
@@ -203,6 +208,7 @@ namespace Extinction.World
         public bool ForceEvent(string name, bool bypassSafe)
         {
             if (!Enum.TryParse<WorldEventType>(name, true, out var type)) return false;
+            if (!_enabled || (type == WorldEventType.Raiders && !_raidersEnabled)) return false;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return false;
             var playerPos = ToWorld(player.Position);
@@ -228,9 +234,11 @@ namespace Extinction.World
                     active = _tickable[i].ActiveCount;
                     break;
                 }
-                _lastMs.TryGetValue(type, out var last);
+                bool hasLast = _lastMs.TryGetValue(type, out var last);
                 long cooldown = cfg.GetInt("Events", prefix + "CooldownMs", 1200000);
-                long left = last > 0 ? Math.Max(0, last + cooldown - nowMs) : 0;
+                long left = hasLast
+                    ? Math.Max(0L, cooldown - Core.GameClock.ElapsedMs(nowMs, last))
+                    : 0L;
                 list.Add(new EventStatus
                 {
                     Type = type,
@@ -257,7 +265,7 @@ namespace Extinction.World
             double threatFactor = EventDirectorPolicy.ThreatFactor(threatName, inZone, _director);
             chance = EventDirectorPolicy.EffectiveChance(chance, nightFactor, threatFactor);
             long cooldown = cfg.GetInt("Events", prefix + "CooldownMs", 1200000);
-            _lastMs.TryGetValue(type, out var last);
+            long? last = _lastMs.TryGetValue(type, out var lastValue) ? lastValue : (long?)null;
             if (!EventPolicy.ShouldTrigger(nowMs, last, cooldown, _rng.NextDouble(), chance)) return;
             if (Fire(type, player, playerPos, nowMs)) _lastMs[type] = nowMs;
         }

@@ -48,6 +48,24 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void RoundTripPreservesEquippedItems()
+        {
+            var stats = new SurvivalStats();
+            var items = new Dictionary<string, int>();
+            var equipment = new Dictionary<string, string>
+            {
+                { "Pistol", "WEAPON_PISTOL" },
+                { "Weapon1", "WEAPON_CARBINERIFLE" }
+            };
+            string text = SurvivalSave.Serialize(stats, items, equipment: equipment);
+
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(text, data));
+            Assert.Equal("WEAPON_PISTOL", data.Equipment["Pistol"]);
+            Assert.Equal("WEAPON_CARBINERIFLE", data.Equipment["Weapon1"]);
+        }
+
+        [Fact]
         public void ArsenalSectionRejectsNonWeapons()
         {
             var data = new SurvivalSaveData();

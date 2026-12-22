@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using Extinction.Core;
+using Extinction.UI;
 using GTA;
 using GTA.UI;
 
@@ -10,12 +11,18 @@ namespace Extinction.Progression
     public sealed class ProgressionHud : IGameSystem, IFrequencyTickable
     {
         private readonly GameContext _context;
+        private MenuTheme _theme = MenuTheme.Default();
         private ProgressionManager _progressionManager;
         private int _maxRank;
         private float _hudScale = 1f;
         private float _hudOffsetX;
         private float _hudOffsetY;
         private string _hudLayout = "IconOnlyRight";
+        private Survival.SurvivalHud _survivalHud;
+        private float _hudViewportWidth = 1280f;
+        private float _hudViewportHeight = 720f;
+        private float _hudSafeInsetX;
+        private float _hudSafeInsetY;
 
         public ProgressionHud(GameContext context) { _context = context; }
 
@@ -25,6 +32,7 @@ namespace Extinction.Progression
 
         public void Initialize()
         {
+            _theme = MenuTheme.FromConfig(_context.Configuration);
             RefreshHudTransform();
             Logger.Info("Progression HUD initialized.");
         }
@@ -44,6 +52,18 @@ namespace Extinction.Progression
                 _hudOffsetY = (float)cfg.GetDouble("Hud", "OffsetY", 0.0);
                 var layout = cfg.GetString("Hud", "Layout", "IconOnlyRight");
                 if (!string.IsNullOrEmpty(layout)) _hudLayout = layout;
+
+                if (_survivalHud == null)
+                {
+                    _survivalHud = _context.Services.Resolve<Survival.SurvivalHud>();
+                }
+                if (_survivalHud != null)
+                {
+                    _hudViewportWidth = _survivalHud.HudViewportWidth;
+                    _hudViewportHeight = _survivalHud.HudViewportHeight;
+                    _hudSafeInsetX = _survivalHud.HudSafeInsetX;
+                    _hudSafeInsetY = _survivalHud.HudSafeInsetY;
+                }
             }
             catch { }
         }
@@ -62,7 +82,9 @@ namespace Extinction.Progression
         {
             var state = progression.State;
             string iconPath = RankIconPath(state.Level);
-            var hp = Survival.HudPolicy.HudLayout(0, _hudScale, _hudOffsetX, _hudOffsetY, _hudLayout);
+            var hp = Survival.HudPolicy.HudLayout(
+                0, _hudScale, _hudOffsetX, _hudOffsetY, _hudLayout,
+                _hudViewportWidth, _hudViewportHeight, _hudSafeInsetX, _hudSafeInsetY);
             float size = 16f * _hudScale;
             float gap = 6f * _hudScale;
             float x = hp.X - size - gap;
@@ -71,11 +93,12 @@ namespace Extinction.Progression
             {
                 if (!string.IsNullOrEmpty(iconPath))
                 {
-                    var icon = new CustomSprite(iconPath, new SizeF(size, size), new PointF(x, y), Color.FromArgb(220, 255, 255, 255));
+                    var icon = new CustomSprite(iconPath, new SizeF(size, size), new PointF(x, y), MenuTheme.WithOpacity(_theme.Text, 220));
                     icon.Draw();
                 }
                 string label = $"Nv {state.Level}" + (state.FreePoints > 0 ? $" (+{state.FreePoints} U)" : string.Empty);
-                var txt = new TextElement(label, new PointF(x + size / 2f, y + size), 0.2f * _hudScale, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
+                var labelColor = state.FreePoints > 0 ? _theme.Accent : _theme.Muted;
+                var txt = new TextElement(label, new PointF(x + size / 2f, y + size), 0.2f * _hudScale, labelColor, GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
                 txt.Draw();
             }
             catch { }

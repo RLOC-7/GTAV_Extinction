@@ -45,6 +45,21 @@ namespace Extinction.Tests
             Assert.Empty(CraftingPolicy.IngredientStatus(new Dictionary<string, int>(), null));
         }
 
+        [Fact]
+        public void IngredientStatusUsesDiscountedRequirements()
+        {
+            var counts = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase)
+            {
+                { "CLOTH", 1 },
+                { "SCRAP", 1 }
+            };
+
+            var status = CraftingPolicy.IngredientStatus(counts, BandageRecipe(), 0.5);
+
+            Assert.Equal(1, status[0].Need);
+            Assert.True(status[0].Ok);
+        }
+
         [Theory]
         [InlineData(6, 0.0, 6)]
         [InlineData(6, 0.30, 4)]
@@ -82,6 +97,18 @@ namespace Extinction.Tests
             Assert.Equal(5, inv.Get("CLOTH"));
             Assert.Equal(5, inv.Get("SCRAP"));
             Assert.Equal(5, inv.Get("BANDAGE"));
+        }
+
+        [Fact]
+        public void CanCraftRefusesWhenResultIsAtCapacity()
+        {
+            var inv = new Inventory { MaxPerItem = 2 };
+            inv.Add("CLOTH", 5);
+            inv.Add("SCRAP", 5);
+            inv.Add("BANDAGE", 2);
+
+            Assert.True(CraftingPolicy.CanCraft(inv.Counts, BandageRecipe()));
+            Assert.False(CraftingPolicy.CanCraft(inv, BandageRecipe()));
         }
 
         [Fact]

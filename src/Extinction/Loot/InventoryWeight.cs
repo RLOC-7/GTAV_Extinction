@@ -5,8 +5,8 @@ namespace Extinction.Loot
 {
     /// <summary>
     /// Pure weight model for the backpack weight bar. Unit weights are
-    /// informational only (nothing blocks pickups); the bar turns red when
-    /// overloaded. No game API; fully unit-testable.
+    /// bar turns red when overloaded and is used by pickup-capacity checks.
+    /// No game API; fully unit-testable.
     /// </summary>
     public static class InventoryWeight
     {
@@ -73,6 +73,16 @@ namespace Extinction.Loot
             {
                 if (kv.Value > 0) total += kv.Value * UnitKg(kv.Key);
             }
+            return total;
+        }
+
+        /// <summary>Total carried weight including items moved to equipment slots.</summary>
+        public static double TotalKg(IReadOnlyDictionary<string, int> counts, IReadOnlyList<EquipmentSlot> equipment)
+        {
+            double total = TotalKg(counts);
+            if (equipment == null) return total;
+            foreach (var slot in equipment)
+                if (slot != null && !slot.IsEmpty) total += UnitKg(slot.ItemId);
             return total;
         }
 

@@ -19,13 +19,15 @@ namespace Extinction.Loot
             Grid = 0,
             Craft = 1,
             Skills = 2,
-            Achievements = 3,
-            Weapons = 4,
-            Equipment = 5
+            Achievements = 3
         }
 
         private const int SkillCols = 3;
         private const int SkillRows = 2;
+        private const int EquipmentCols = 2;
+        private const int EquipmentSlotCount = 6;
+        private static readonly int[] EquipmentSlotIndices = { 0, 2, 3, 4, 5, 6 };
+        private const int TabCount = 4;
         private static readonly int SkillCount = Enum.GetValues(typeof(Progression.SkillId)).Length;
         private const int AchCols = 6;
         private const int AchRows = 2;
@@ -33,13 +35,11 @@ namespace Extinction.Loot
         private readonly InventoryView _gridView = new InventoryView();
         private readonly InventoryView _craftView = new InventoryView();
         private readonly InventoryView _achView = new InventoryView();
-        private readonly InventoryView _weaponsView = new InventoryView();
-        private readonly EquipmentSlots _equipmentSlots = new EquipmentSlots();
-        private List<WeaponCell> _weapons = new List<WeaponCell>();
         private readonly Dictionary<Keys, long[]> _repeatHeld = new Dictionary<Keys, long[]>();
         private Func<Keys, bool> _keyPressed = Game.IsKeyPressed;
         private int _skillCursor;
         private int _equipmentCursor;
+        private bool _equipmentFocus;
         private int _seenInventoryVersion = -1;
         private bool _refreshDirty = true;
         private Shelter.ShelterManager _shelterManager;
@@ -57,11 +57,11 @@ namespace Extinction.Loot
 
         public bool CraftMode => _tab == Tab.Craft;
 
-        /// <summary>Cycles Grid -> Craft -> Skills -> Achievements -> Weapons -> Equipment.</summary>
+        /// <summary>Cycles Grid -> Craft -> Skills -> Achievements.</summary>
         public void CycleTab()
         {
             if (!IsOpen) return;
-            _tab = (Tab)(((int)_tab + 1) % 6);
+            _tab = (Tab)(((int)_tab + 1) % TabCount);
             ResetViews();
         }
 
@@ -84,8 +84,9 @@ namespace Extinction.Loot
             _gridView.Reset();
             _craftView.Reset();
             _achView.Reset();
-            _weaponsView.Reset();
             _skillCursor = 0;
+            _equipmentCursor = 0;
+            _equipmentFocus = false;
         }
 
         public InventoryHud(GameContext context) { _context = context; }
@@ -104,7 +105,6 @@ namespace Extinction.Loot
             _gridView.PageSize = _gridCols * _gridRows;
             _craftView.PageSize = _gridCols * CraftGridRows;
             _achView.PageSize = AchCols * AchRows;
-            _weaponsView.PageSize = _gridCols * _gridRows;
             _theme = MenuTheme.FromConfig(cfg);
             _rankDir = ResolveRankDir();
             _icons.SetDirectory(ResolveItemsDir());
@@ -158,7 +158,7 @@ namespace Extinction.Loot
         public void Toggle()
         {
             IsOpen = !IsOpen;
-            if (IsOpen) { CloseOtherMenus(); _gridView.Reset(); _craftView.Reset(); _tab = Tab.Grid; Refresh(); Core.GameAudio.Select(_context.Configuration); }
+            if (IsOpen) { CloseOtherMenus(); ResetViews(); _tab = Tab.Grid; Refresh(); Core.GameAudio.Select(_context.Configuration); }
             else Core.GameAudio.Back(_context.Configuration);
         }
 
@@ -174,6 +174,7 @@ namespace Extinction.Loot
         {
             IsOpen = false;
             _tab = Tab.Grid;
+            _equipmentFocus = false;
         }
 
         public void MoveCursor(int delta)
@@ -181,8 +182,11 @@ namespace Extinction.Loot
             if (!IsOpen) return;
             RefreshIfDirty();
             if (_tab == Tab.Craft) { MoveGridVertical(_craftView, delta, _gridCols, _basicRecipes.Count); return; }
-            if (_tab == Tab.Weapons) { MoveGridVertical(_weaponsView, delta, _gridCols, _weapons.Count); return; }
-            if (_tab == Tab.Equipment) { _equipmentCursor = Math.Max(0, Math.Min(_equipmentSlots.Count - 1, _equipmentCursor + delta)); return; }
+            if (_tab == Tab.Grid && _equipmentFocus)
+            {
+                _equipmentCursor = Math.Max(0, Math.Min(EquipmentSlotCount - 1, _equipmentCursor + Math.Sign(delta) * EquipmentCols));
+                return;
+            }
             if (_tab == Tab.Skills) { _skillCursor = Math.Max(0, Math.Min(SkillCount - 1, _skillCursor + delta * SkillCols)); return; }
             if (_tab == Tab.Achievements)
             {
@@ -201,7 +205,7 @@ namespace Extinction.Loot
         }
 
         /// <summary>
-        /// Horizontal moves: cursor between columns on both grid tabs.
+        /// Horizontal moves: cursor between columns on grid and equipment tabs.
         /// </summary>
         public void MoveCursorHorizontal(int delta)
         {
@@ -214,16 +218,24 @@ namespace Extinction.Loot
                 return;
             }
 
-            if (_tab == Tab.Weapons)
+            if (_tab == Tab.Grid)
             {
-                int weaponsVisible = Math.Min(_weaponsView.PageSize, _weapons.Count - _weaponsView.Page * _weaponsView.PageSize);
-                _weaponsView.SetCursor(GridNav.MoveHorizontal(_weaponsView.Cursor, delta, _gridCols, weaponsVisible), _weapons.Count);
-                return;
-            }
+                if (_equipmentFocus)
+                {
+                    int next = GridNav.MoveHorizontal(_equipmentCursor, delta, EquipmentCols, EquipmentSlotCount);
+                    if (delta > 0 && next == _equipmentCursor)
+                        FocusInventoryRow(_equipmentCursor / EquipmentCols);
+                    else
+                        _equipmentCursor = next;
+                    return;
+                }
 
-            if (_tab == Tab.Equipment)
-            {
-                _equipmentCursor = GridNav.MoveHorizontal(_equipmentCursor, delta, 1, _equipmentSlots.Count);
+                int visible = Math.Min(_gridView.PageSize, _items.Count - _gridView.Page * _gridView.PageSize);
+                int nextCursor = GridNav.MoveHorizontal(_gridView.Cursor, delta, _gridCols, visible);
+                if (delta < 0 && nextCursor == _gridView.Cursor)
+                    FocusEquipmentRow(_gridView.Cursor / _gridCols);
+                else
+                    _gridView.SetCursor(nextCursor, _items.Count);
                 return;
             }
 
@@ -241,8 +253,18 @@ namespace Extinction.Loot
                 return;
             }
 
-            int gridVisible = Math.Min(_gridView.PageSize, _items.Count - _gridView.Page * _gridView.PageSize);
-            _gridView.SetCursor(GridNav.MoveHorizontal(_gridView.Cursor, delta, _gridCols, gridVisible), _items.Count);
+        }
+
+        private void FocusEquipmentRow(int row)
+        {
+            _equipmentFocus = true;
+            _equipmentCursor = Math.Max(0, Math.Min(EquipmentSlotCount - 1, row * EquipmentCols));
+        }
+
+        private void FocusInventoryRow(int row)
+        {
+            _equipmentFocus = false;
+            _gridView.SetCursor(row * _gridCols, _items.Count);
         }
 
         public void ChangePage(int delta)
@@ -256,14 +278,7 @@ namespace Extinction.Loot
                 return;
             }
 
-            if (_tab == Tab.Weapons)
-            {
-                if (delta > 0) _weaponsView.NextPage(_weapons.Count);
-                else _weaponsView.PrevPage(_weapons.Count);
-                return;
-            }
-
-            if (_tab == Tab.Equipment) return; // sem paginação nos slots
+            if (_tab == Tab.Grid && _equipmentFocus) return;
 
             if (_tab == Tab.Achievements)
             {
@@ -294,30 +309,19 @@ namespace Extinction.Loot
                 return;
             }
 
-            if (_tab == Tab.Weapons)
+            if (_tab == Tab.Grid && _equipmentFocus)
             {
-                return;
-            }
-
-            if (_tab == Tab.Equipment)
-            {
-                var slot = _equipmentSlots.Slots[_equipmentCursor];
-                if (!slot.IsEmpty)
+                var surv = Survival();
+                if (surv == null)
+                    Core.GameAudio.Error(_context.Configuration);
+                else if (surv.EquipmentSlots[EquipmentSlotIndices[_equipmentCursor]].IsEmpty)
+                    Core.GameAudio.Back(_context.Configuration);
+                else if (surv.TryUnequipItem(EquipmentSlotIndices[_equipmentCursor]))
+                    Core.GameAudio.Select(_context.Configuration);
+                else
                 {
-                    var itemId = slot.Unequip();
-                    if (!string.IsNullOrEmpty(itemId))
-                    {
-                        var surv = Survival();
-                        if (surv != null)
-                        {
-                            surv.Inventory.Add(itemId, 1);
-                            Core.GameAudio.Select(_context.Configuration);
-                        }
-                        else
-                        {
-                            Core.GameAudio.Error(_context.Configuration);
-                        }
-                    }
+                    Notify.Show("Inventario cheio; libere espaco antes de desequipar.");
+                    Core.GameAudio.Error(_context.Configuration);
                 }
                 Refresh();
                 return;
@@ -357,19 +361,35 @@ namespace Extinction.Loot
                 return;
             }
 
-            // Tenta equipar o item em um slot de equipamento (capacete, colete, arma, faca, rádio, mochila).
-            var slotIdx = _equipmentSlots.Equip(id);
-            if (slotIdx >= 0)
+            if (id.Equals("BACKPACK", StringComparison.OrdinalIgnoreCase)
+                || id.Equals("VEST", StringComparison.OrdinalIgnoreCase))
             {
-                var surv = Survival();
-                if (surv != null && surv.Inventory.Consume(id, 1))
-                {
+                var survivalUser = Survival();
+                bool used = survivalUser != null && (id.Equals("BACKPACK", StringComparison.OrdinalIgnoreCase)
+                    ? survivalUser.UseBackpack()
+                    : survivalUser.UseVest());
+                if (used)
                     Core.GameAudio.Select(_context.Configuration);
-                    Refresh();
-                    return;
+                else
+                    Core.GameAudio.Error(_context.Configuration);
+                Refresh();
+                _gridView.Clamp(_items.Count);
+                if (_items.Count == 0) Close();
+                return;
+            }
+
+            var equipmentUser = Survival();
+            if (equipmentUser != null && equipmentUser.IsEquipmentItem(id))
+            {
+                if (equipmentUser.TryEquipItem(id))
+                    Core.GameAudio.Select(_context.Configuration);
+                else
+                {
+                    Notify.Show("Nao ha slot compativel livre.");
+                    Core.GameAudio.Error(_context.Configuration);
                 }
-                // Se não conseguiu remover do inventário, desequipa de volta.
-                _equipmentSlots.Unequip(slotIdx);
+                Refresh();
+                return;
             }
 
             if (!InventoryLabels.IsUsable(id)) return;
@@ -385,10 +405,8 @@ namespace Extinction.Loot
                 case "MORPHINE": survival.UseMorphine(); break;
                 case "MEDKIT": survival.UseMedkit(); break;
                 case "SUPPRESSOR": survival.ApplySuppressor(); break;
-                case "VEST": survival.UseVest(); break;
                 case "SALINEBAG": survival.UseSalineBag(); break;
                 case "IRONTABLETS": survival.UseIron(); break;
-                case "BACKPACK": survival.UseBackpack(); break;
                 case "DIRTYWATER": survival.TryDrinkDirty(); break;
                 case "EMPTYBOTTLE": survival.TryFillBottle(); break;
                 case "IVSALINEBAG": survival.UseIVSalineBag(); break;
@@ -412,8 +430,6 @@ namespace Extinction.Loot
             if (_tab == Tab.Grid) DrawGrid();
             else if (_tab == Tab.Craft) DrawCraft();
             else if (_tab == Tab.Skills) DrawSkills();
-            else if (_tab == Tab.Weapons) DrawWeapons();
-            else if (_tab == Tab.Equipment) DrawEquipment();
             else DrawAchievements();
         }
 
@@ -512,33 +528,6 @@ namespace Extinction.Loot
             }
             catch { }
             _craftView.Clamp(_basicRecipes.Count);
-            RefreshWeapons();
-        }
-
-        /// <summary>Snapshots owned ped weapons (once per refresh, never per frame).</summary>
-        private void RefreshWeapons()
-        {
-            _weapons.Clear();
-            try
-            {
-                var player = GamePlayer.TryGetPed();
-                if (player == null || !player.Exists()) return;
-                _weapons.AddRange(WeaponCells.Build(id => OwnsWeapon(player, id)));
-            }
-            catch { }
-            _weaponsView.Clamp(_weapons.Count);
-        }
-
-        private static bool OwnsWeapon(Ped ped, string id)
-        {
-            try
-            {
-                if (ped == null || !ped.Exists()) return false;
-                GTA.WeaponHash hash;
-                if (!System.Enum.TryParse<WeaponHash>(Core.WeaponNames.Normalize(id), true, out hash)) return false;
-                return GTA.Native.Function.Call<bool>(GTA.Native.Hash.HAS_PED_GOT_WEAPON, ped, (uint)hash, false);
-            }
-            catch { return false; }
         }
 
         private void RefreshIfDirty()
@@ -556,16 +545,14 @@ namespace Extinction.Loot
             var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
 
             var survival = Survival();
-            double totalKg = survival != null ? InventoryWeight.TotalKg(survival.Inventory.Counts) : 0.0;
+            double totalKg = survival != null ? InventoryWeight.TotalKg(survival.Inventory.Counts, survival.EquipmentSlots) : 0.0;
             int bonus = survival != null ? survival.BackpackBonus : 0;
             double capKg = InventoryWeight.CapacityKg(bonus);
             double frac = InventoryWeight.Fraction(totalKg, capKg);
 
             int pages = Math.Max(1, _gridView.PageCount(_items.Count));
             string subtitle = $"PESO: {totalKg:F1} / {capKg:F1} kg";
-            string footer = _items.Count == 0
-                ? "Vazia | C troca aba"
-                : $"Pag {_gridView.Page + 1}/{pages} | Setas navega | PgUp/PgDn pagina | Enter usa | C troca aba";
+            string footer = $"Itens Pag {_gridView.Page + 1}/{pages} | Setas navega | ←/→ na borda troca foco | PgUp/PgDn pagina | Enter usa/equipa/desequipa | C abas";
             MenuChrome.DrawPanel(theme, panel, "MOCHILA", subtitle, footer);
 
             float barW = 150f * s;
@@ -584,35 +571,50 @@ namespace Extinction.Loot
             }
             catch { }
 
-            float gap = 15f * s;
-            float ox = panel.X + 25f * s;
-            float oy = panel.Y + 64f * s;
-            float availW = panel.Width - 50f * s;
-            float availH = panel.Height - 64f * s - 44f * s;
-            float slot = MenuGeometry.FitSlot(availW, availH, _gridCols, _gridRows, gap);
+            float margin = 25f * s;
+            float columnGap = 12f * s;
+            float equipmentWidth = 190f * s;
+            float labelY = panel.Y + 58f * s;
+            float gridY = panel.Y + 82f * s;
+            float bottom = panel.Y + panel.Height - 44f * s;
+            float gridHeight = bottom - gridY;
+            float equipmentX = panel.X + margin;
+            float inventoryX = equipmentX + equipmentWidth + columnGap;
+            float inventoryWidth = panel.X + panel.Width - margin - inventoryX;
+
+            var slots = survival != null ? survival.EquipmentSlots : null;
+            int equipped = 0;
+            if (slots != null)
+                foreach (int slotIndex in EquipmentSlotIndices)
+                    if (!slots[slotIndex].IsEmpty) equipped++;
+            DrawLine($"EQUIPAMENTO {equipped}/{EquipmentSlotCount}", equipmentX + equipmentWidth / 2f, labelY, 0.19f * s, theme.Muted);
+            DrawLine("INVENTÁRIO", inventoryX + inventoryWidth / 2f, labelY, 0.19f * s, theme.Muted);
+            if (slots != null)
+                DrawEquipmentSlots(theme, slots, equipmentX, gridY, equipmentWidth, gridHeight, s);
+
+            float gap = 9f * s;
+            float slot = MenuGeometry.FitSlot(inventoryWidth, gridHeight, _gridCols, _gridRows, gap);
             if (slot <= 0) return;
 
-            var cells = MenuGeometry.GridCells(ox, oy, _gridCols, _gridRows, slot, gap);
+            var cells = MenuGeometry.GridCells(inventoryX, gridY, _gridCols, _gridRows, slot, gap);
             int start = _gridView.Page * _gridView.PageSize;
             int visible = Math.Min(_gridView.PageSize, _items.Count - start);
             if (visible < 0) visible = 0;
 
-            SlotGrid.Draw(theme, cells, visible > 0 ? _gridView.Cursor : -1);
+            SlotGrid.Draw(theme, cells, visible > 0 && !_equipmentFocus ? _gridView.Cursor : -1);
 
             if (_items.Count == 0)
             {
-                DrawLine("Vazia - saqueie com E", panel.X + panel.Width / 2f, oy + 20f * s, 0.25f * s, theme.Muted);
+                DrawLine("Mochila vazia - saqueie com E", inventoryX + inventoryWidth / 2f, gridY + 25f * s, 0.22f * s, theme.Muted);
                 return;
             }
 
             float nameScale = 0.24f * s * (_gridCols > 5 ? 5f / _gridCols : 1f);
-            float iconSize = slot - 54f * s;
+            float iconSize = slot - 48f * s;
             for (int i = 0; i < visible; i++)
             {
                 var kv = _items[start + i];
                 var cell = cells[i];
-                bool selected = i == _gridView.Cursor;
-                var nameColor = theme.Text;
                 if (iconSize > 0)
                 {
                     var icon = ItemIcons.Resolve(kv.Key);
@@ -628,14 +630,62 @@ namespace Extinction.Loot
                 {
                     var name = new TextElement(
                         ShortCell(InventoryLabels.DisplayName(kv.Key)),
-                        new PointF(cell.X + 8f * s, cell.Y + slot - 46f * s),
-                        nameScale, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                        new PointF(cell.X + 6f * s, cell.Y + slot - 38f * s),
+                        nameScale, theme.Text, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                     name.Draw();
                     var count = new TextElement(
                         "x" + kv.Value,
-                        new PointF(cell.X + 8f * s, cell.Y + slot - 24f * s),
-                        0.22f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                        new PointF(cell.X + 6f * s, cell.Y + slot - 20f * s),
+                        0.19f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                     count.Draw();
+                }
+                catch { }
+            }
+        }
+
+        private void DrawEquipmentSlots(MenuTheme theme, IReadOnlyList<EquipmentSlot> slots,
+            float x, float y, float width, float height, float scale)
+        {
+            float gap = 8f * scale;
+            int rows = (EquipmentSlotCount + EquipmentCols - 1) / EquipmentCols;
+            float cellSize = MenuGeometry.FitSlot(width, height, EquipmentCols, rows, gap);
+            if (cellSize <= 0f) return;
+
+            var cells = MenuGeometry.GridCells(x, y, EquipmentCols, rows, cellSize, gap);
+            SlotGrid.Draw(theme, cells, _equipmentFocus ? _equipmentCursor : -1);
+            string[] labels = { "Capacete", "Arma 1", "Arma 2", "Pistola", "Corpo a corpo", "Rádio" };
+
+            for (int i = 0; i < Math.Min(EquipmentSlotCount, cells.Length); i++)
+            {
+                var cell = cells[i];
+                var equipmentSlot = slots[EquipmentSlotIndices[i]];
+                try
+                {
+                    new TextElement(labels[i],
+                        new PointF(cell.X + 5f * scale, cell.Y + 4f * scale),
+                        0.16f * scale, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true).Draw();
+
+                    if (equipmentSlot.IsEmpty)
+                    {
+                        new TextElement("VAZIO",
+                            new PointF(cell.X + cell.Width / 2f, cell.Y + cell.Height / 2f),
+                            0.16f * scale, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Center, false, true).Draw();
+                        continue;
+                    }
+
+                    float iconSize = Math.Min(cell.Width - 12f * scale, cell.Height * 0.42f);
+                    var icon = ItemIcons.Resolve(equipmentSlot.ItemId);
+                    if (icon != null && iconSize > 0f)
+                    {
+                        _icons.Draw(icon,
+                            cell.X + (cell.Width - iconSize) / 2f,
+                            cell.Y + (cell.Height - iconSize) / 2f - 3f * scale,
+                            iconSize, Color.FromArgb(255, 255, 255, 255));
+                    }
+
+                    new TextElement(InventoryLabels.Short(InventoryLabels.DisplayName(equipmentSlot.ItemId), 10),
+                        new PointF(cell.X + cell.Width / 2f, cell.Y + cell.Height - 17f * scale),
+                        0.15f * scale, theme.Text, GTA.UI.Font.ChaletLondon, Alignment.Center, false, true).Draw();
                 }
                 catch { }
             }
@@ -645,168 +695,6 @@ namespace Extinction.Loot
         {
             int max = _gridCols <= 5 ? 14 : _gridCols <= 6 ? 12 : 10;
             return InventoryLabels.Short(name, max);
-        }
-
-        private void DrawWeapons()
-        {
-            var theme = _theme;
-            float s = theme.Scale;
-            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
-
-            int pages = Math.Max(1, _weaponsView.PageCount(_weapons.Count));
-            string subtitle = _weapons.Count == 1 ? "1 arma" : $"{_weapons.Count} armas";
-            string footer = _weapons.Count == 0
-                ? "Vazia | C troca aba"
-                : $"Pag {_weaponsView.Page + 1}/{pages} | Setas navega | PgUp/PgDn pagina | C troca aba";
-            MenuChrome.DrawPanel(theme, panel, "ARMAS", subtitle, footer);
-
-            float gap = 15f * s;
-            float ox = panel.X + 25f * s;
-            float oy = panel.Y + 64f * s;
-            float availW = panel.Width - 50f * s;
-            float availH = panel.Height - 64f * s - 44f * s;
-            float slot = MenuGeometry.FitSlot(availW, availH, _gridCols, _gridRows, gap);
-            if (slot <= 0) return;
-
-            var cells = MenuGeometry.GridCells(ox, oy, _gridCols, _gridRows, slot, gap);
-            int start = _weaponsView.Page * _weaponsView.PageSize;
-            int visible = Math.Min(_weaponsView.PageSize, _weapons.Count - start);
-            if (visible < 0) visible = 0;
-
-            SlotGrid.Draw(theme, cells, visible > 0 ? _weaponsView.Cursor : -1);
-
-            if (_weapons.Count == 0)
-            {
-                DrawLine("Mãos vazias - saqueie armas com E", panel.X + panel.Width / 2f, oy + 20f * s, 0.25f * s, theme.Muted);
-                return;
-            }
-
-            float nameScale = 0.24f * s * (_gridCols > 5 ? 5f / _gridCols : 1f);
-            float iconSize = slot - 54f * s;
-            for (int i = 0; i < visible; i++)
-            {
-                var cell = _weapons[start + i];
-                var box = cells[i];
-                bool selected = i == _weaponsView.Cursor;
-                var nameColor = theme.Text;
-                if (iconSize > 0 && !string.IsNullOrEmpty(cell.Icon))
-                {
-                    _icons.Draw(cell.Icon,
-                        box.X + (slot - iconSize) / 2f, box.Y + 6f * s,
-                        iconSize, Color.FromArgb(255, 255, 255, 255));
-                }
-
-                try
-                {
-                    var name = new TextElement(
-                        ShortCell(cell.Label),
-                        new PointF(box.X + 8f * s, box.Y + slot - 46f * s),
-                        nameScale, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                    name.Draw();
-                }
-                catch { }
-            }
-        }
-
-        private void DrawEquipment()
-        {
-            var theme = _theme;
-            float s = theme.Scale;
-            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
-
-            var survEquip = Survival();
-            double weightKg = survEquip != null ? InventoryWeight.TotalKg(survEquip.Inventory.Counts) : 0.0;
-            double capKg = survEquip != null ? InventoryWeight.CapacityKg(survEquip.BackpackBonus) : 0.0;
-            int equipped = _equipmentSlots.EquippedCount;
-            MenuChrome.DrawPanel(theme, panel, "EQUIPAMENTO", $"{equipped}/8 slots | PESO: {weightKg:F1}/{capKg:F1} kg",
-                "Setas navega | Enter desequipa | C troca aba | I fecha");
-
-            float gap = 15f * s;
-            float ox = panel.X + 25f * s;
-            float oy = panel.Y + 64f * s;
-            float availW = panel.Width - 50f * s;
-            float availH = panel.Height - 64f * s - 44f * s;
-            float cellSize = MenuGeometry.FitSlot(availW, availH, 4, 2, gap);
-            if (cellSize <= 0) return;
-
-            var cells = MenuGeometry.GridCells(ox, oy, 4, 2, cellSize, gap);
-            string[] slotLabels = { "Capacete", "Colete", "Arma 1", "Arma 2", "Pistola", "Faca", "Radio", "Mochila" };
-
-            for (int i = 0; i < _equipmentSlots.Count; i++)
-            {
-                var eqSlot = _equipmentSlots.Slots[i];
-                var cell = cells[i];
-                bool selected = i == _equipmentCursor;
-                var nameColor = selected ? theme.AccentText : theme.Text;
-
-                // Desenha o slot (caixa vazia ou com item)
-                try
-                {
-                    new ContainerElement(new PointF(cell.X, cell.Y), new SizeF(cellSize, cellSize), theme.Slot).Draw();
-                    if (selected)
-                        new ContainerElement(new PointF(cell.X, cell.Y), new SizeF(cellSize, cellSize), theme.Selection).Draw();
-                }
-                catch { }
-
-                // Nome do slot
-                try
-                {
-                    var name = new TextElement(
-                        slotLabels[i],
-                        new PointF(cell.X + 8f * s, cell.Y + 10f * s),
-                        0.24f * s, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                    name.Draw();
-                }
-                catch { }
-
-                // Item equipado ou vazio
-                if (!eqSlot.IsEmpty)
-                {
-                    try
-                    {
-                        var itemName = InventoryLabels.DisplayName(eqSlot.ItemId);
-                        var itemText = new TextElement(
-                            itemName,
-                            new PointF(cell.X + 8f * s, cell.Y + cellSize - 30f * s),
-                            0.22f * s, theme.Text, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                        itemText.Draw();
-
-                        var icon = ItemIcons.Resolve(eqSlot.ItemId);
-                        if (icon != null)
-                        {
-                            float iconSize = cellSize - 54f * s;
-                            if (iconSize > 0)
-                                _icons.Draw(icon,
-                                    cell.X + (cellSize - iconSize) / 2f, cell.Y + 36f * s,
-                                    iconSize, Color.FromArgb(255, 255, 255, 255));
-                        }
-                    }
-                    catch { }
-                }
-                else
-                {
-                    try
-                    {
-                        var emptyText = new TextElement(
-                            "-",
-                            new PointF(cell.X + cellSize / 2f, cell.Y + cellSize / 2f - 6f * s),
-                            0.22f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Center, false, true);
-                        emptyText.Draw();
-                    }
-                    catch { }
-                }
-            }
-
-            float infoY = oy + 2 * cellSize + 10f * s;
-            try
-            {
-                var hint = new TextElement(
-                    "Equipe itens da mochila (Enter). Desequipe aqui para devolver à mochila.",
-                    new PointF(panel.X + 25f * s, infoY),
-                    0.2f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                hint.Draw();
-            }
-            catch { }
         }
 
         private void DrawCraft()
@@ -848,7 +736,7 @@ namespace Extinction.Loot
                 var recipe = _basicRecipes[start + i];
                 var cell = cells[i];
                 bool selected = i == _craftView.Cursor;
-                bool can = CraftingPolicy.CanCraft(counts, recipe, CraftDiscount());
+                bool can = CraftingPolicy.CanCraft(survival != null ? survival.Inventory : null, recipe, CraftDiscount());
                 var nameColor = selected || can ? theme.Text : theme.Muted;
                 if (craftIcon > 0)
                 {
@@ -880,15 +768,17 @@ namespace Extinction.Loot
                 catch { }
             }
 
-            DrawCraftDetail(theme, panel, oy + CraftGridRows * slot + (CraftGridRows - 1) * gap + 10f * s, s, counts);
+            DrawCraftDetail(theme, panel, oy + CraftGridRows * slot + (CraftGridRows - 1) * gap + 10f * s,
+                s, counts, survival != null ? survival.Inventory : null, CraftDiscount());
         }
 
-        private void DrawCraftDetail(MenuTheme theme, RectangleF panel, float topY, float s, IReadOnlyDictionary<string, int> counts)
+        private void DrawCraftDetail(MenuTheme theme, RectangleF panel, float topY, float s,
+            IReadOnlyDictionary<string, int> counts, Inventory inventory, double discountRate)
         {
             int selected = _craftView.SelectedIndex(_basicRecipes.Count);
             if (selected < 0 || selected >= _basicRecipes.Count) return;
             var recipe = _basicRecipes[selected];
-            var parts = CraftingPolicy.IngredientStatus(counts, recipe);
+            var parts = CraftingPolicy.IngredientStatus(counts, recipe, discountRate);
 
             float lineH = 20f * s;
             float maxY = panel.Y + panel.Height - 44f * s;
@@ -896,11 +786,15 @@ namespace Extinction.Loot
 
             bool allOk = parts.Count > 0;
             foreach (var p in parts) allOk &= p.Ok;
-            var statusColor = allOk ? theme.Accent : theme.Danger;
+            bool canFitResult = CraftingPolicy.CanFitResult(inventory, recipe);
+            string statusText = !allOk ? "FALTA MATERIAL"
+                : !canFitResult ? "LIMITE DO ITEM"
+                : "FABRICAVEL (Enter)";
+            var statusColor = allOk && canFitResult ? theme.Accent : theme.Danger;
             try
             {
                 var status = new TextElement(
-                    allOk ? "FABRICAVEL (Enter)" : "FALTA MATERIAL",
+                    statusText,
                     new PointF(panel.X + 25f * s, y),
                     0.24f * s, statusColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                 status.Draw();

@@ -7,9 +7,9 @@ namespace Extinction.Tests
     public class HudPolicyTests
     {
         [Theory]
-        [InlineData(0.6, 60, 200, 80)]
-        [InlineData(0.3, 230, 200, 40)]
-        [InlineData(0.1, 220, 50, 50)]
+        [InlineData(0.6, 78, 163, 119)]
+        [InlineData(0.3, 229, 169, 59)]
+        [InlineData(0.1, 220, 88, 83)]
         public void BarColorThresholds(double frac, int er, int eg, int eb)
         {
             var c = HudPolicy.BarColor(frac);
@@ -21,8 +21,8 @@ namespace Extinction.Tests
         [Fact]
         public void FatigueBarColorInverse()
         {
-            Assert.Equal(Color.FromArgb(255, 60, 200, 80), HudPolicy.FatigueBarColor(0.2));
-            Assert.Equal(Color.FromArgb(255, 220, 50, 50), HudPolicy.FatigueBarColor(0.9));
+            Assert.Equal(Color.FromArgb(255, 78, 163, 119), HudPolicy.FatigueBarColor(0.2));
+            Assert.Equal(Color.FromArgb(255, 220, 88, 83), HudPolicy.FatigueBarColor(0.9));
         }
 
         [Theory]
@@ -56,9 +56,9 @@ namespace Extinction.Tests
         [Fact]
         public void IconTintThresholds()
         {
-            Assert.Equal(Color.FromArgb(255, 60, 200, 80), HudPolicy.IconTint(0.8));
-            Assert.Equal(Color.FromArgb(255, 230, 200, 40), HudPolicy.IconTint(0.5));
-            Assert.Equal(Color.FromArgb(255, 220, 50, 50), HudPolicy.IconTint(0.2));
+            Assert.Equal(Color.FromArgb(255, 78, 163, 119), HudPolicy.IconTint(0.8));
+            Assert.Equal(Color.FromArgb(255, 229, 169, 59), HudPolicy.IconTint(0.5));
+            Assert.Equal(Color.FromArgb(255, 220, 88, 83), HudPolicy.IconTint(0.2));
         }
 
         [Fact]
@@ -84,6 +84,30 @@ namespace Extinction.Tests
             Assert.Equal("FOOD", HudPolicy.BarLabel("FOOD", 80, false, false, "STARVING", 0));
         }
 
+        [Theory]
+        [InlineData(false, true, "Percent", true)]
+        [InlineData(true, false, "Percent", true)]
+        [InlineData(true, true, "None", true)]
+        [InlineData(true, true, "none", true)]
+        [InlineData(true, true, "Percent", false)]
+        public void IconOnlyTextFallbackDependsOnIconAvailabilityAndMode(
+            bool iconsEnabled, bool iconsLoaded, string iconMode, bool expected)
+        {
+            Assert.Equal(expected, HudPolicy.ShouldUseIconOnlyTextFallback(iconsEnabled, iconsLoaded, iconMode));
+        }
+
+        [Fact]
+        public void SafeZoneInsetsScaleWithViewportAndClampNativeValue()
+        {
+            var insets = HudPolicy.SafeZoneInsets(1720f, 720f, 0.9f);
+            Assert.Equal(86f, insets.X, 3);
+            Assert.Equal(36f, insets.Y, 3);
+
+            var clamped = HudPolicy.SafeZoneInsets(1720f, 720f, 1.2f);
+            Assert.Equal(0f, clamped.X, 3);
+            Assert.Equal(0f, clamped.Y, 3);
+        }
+
         [Fact]
         public void HudLayoutHorizontalCenterIsCenteredOn1280x720()
         {
@@ -95,6 +119,22 @@ namespace Extinction.Tests
             Assert.Equal(startX + 3 * (120f + 8f), g3.X, 3);
             Assert.True(g0.Y > 600 && g0.Y < 700);
             Assert.True(g3.X + g3.Width <= 1280f);
+        }
+
+        [Fact]
+        public void HudLayoutIconOnlyRightRespectsViewportAndSafeZone()
+        {
+            var g = HudPolicy.HudLayout(5, 1f, 0f, 0f, "IconOnlyRight", 1720f, 720f, 86f, 36f);
+            Assert.Equal(1614f, g.X + g.Width, 3);
+            Assert.Equal(636f, g.Y, 3);
+        }
+
+        [Fact]
+        public void HudLayoutHorizontalCenterUsesResponsiveViewportWidth()
+        {
+            var g = HudPolicy.HudLayout(0, 1f, 0f, 0f, "HorizontalCenter", 1720f, 720f);
+            float totalWidth = HudPolicy.IconCount * 120f + (HudPolicy.IconCount - 1) * 8f;
+            Assert.Equal((1720f - totalWidth) / 2f, g.X, 3);
         }
 
         [Fact]
@@ -188,6 +228,14 @@ namespace Extinction.Tests
             Assert.Equal(706f, bar.Y, 3);
             Assert.Equal(bar.X + bar.Width / 2f, bar.LabelX, 3);
             Assert.True(bar.Y + bar.Height <= 720f);
+        }
+
+        [Fact]
+        public void FuelBarRespectsSafeZoneInsets()
+        {
+            var bar = HudPolicy.FuelBarLayout(1f, 0f, 0f, "IconOnlyRight", 720f, 86f, 36f);
+            Assert.Equal(106f, bar.X, 3);
+            Assert.Equal(670f, bar.Y, 3);
         }
 
         [Fact]

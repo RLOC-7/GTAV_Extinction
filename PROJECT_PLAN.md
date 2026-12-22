@@ -15,7 +15,7 @@
 
  O jogador deverá sobreviver em uma Los Santos devastada por uma epidemia, enfrentando:
 
- - hordas de infectados;
+- hordas de infectados;
 - escassez de recursos;
 - fome e sede;
 - falta de munição;
@@ -84,7 +84,7 @@ AttackDamage=15
 
  Portanto:
 
- - não criar entidades desnecessariamente;
+- não criar entidades desnecessariamente;
 - limitar quantidade de NPCs;
 - utilizar pooling quando apropriado;
 - atualizar IA em intervalos diferentes;
@@ -126,7 +126,7 @@ Death
 
  Funcionalidades:
 
- - carregamento do mod;
+- carregamento do mod;
 - configuração;
 - logging;
 - identificação do jogador;
