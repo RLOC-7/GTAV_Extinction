@@ -146,7 +146,14 @@ namespace Extinction.Zombies.Infection
 
             var nowMs = (long)Environment.TickCount;
 
-            if (!_config.TotalInfection) ApplyDensityMultiplier();
+            if (_config.TotalInfection)
+            {
+                ApplyTotalInfectionDensity();
+            }
+            else
+            {
+                ApplyDensityMultiplier();
+            }
 
             if (Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) < _config.IntervalMs)
             {
@@ -344,6 +351,27 @@ namespace Extinction.Zombies.Infection
             catch (Exception ex)
             {
                 Logger.Debug("Failed to apply ped density multiplier: {0}", ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Suppresses ambient pedestrians and traffic while total infection is
+        /// active. These native multipliers are frame-scoped and must be applied
+        /// continuously, before the slower conversion/cleanup cadence checks.
+        /// </summary>
+        private void ApplyTotalInfectionDensity()
+        {
+            try
+            {
+                Function.Call(Hash.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+                Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+                Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
+                Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
+                Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Failed to suppress ambient world density: {0}", ex.Message);
             }
         }
 
