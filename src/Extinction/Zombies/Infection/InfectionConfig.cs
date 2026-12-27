@@ -66,7 +66,7 @@ namespace Extinction.Zombies.Infection
         /// </summary>
         public bool DeleteTrafficVehicles = true;
 
-        /// <summary>Whether nearby cops are cleared while total infection is on.</summary>
+        /// <summary>Whether ambient police creation and dispatch are suppressed while total infection is on.</summary>
         public bool ClearCops = true;
 
         /// <summary>Wanted-level cap applied every frame while total infection is on.</summary>
