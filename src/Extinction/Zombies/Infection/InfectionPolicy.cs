@@ -90,6 +90,20 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
+        /// Vehicle density applied on a frame. Total infection suppresses
+        /// ambient traffic; otherwise the native density remains untouched.
+        /// </summary>
+        public static float EffectiveVehicleDensity(InfectionConfig config)
+        {
+            if (config == null || !config.Enabled)
+            {
+                return 1f;
+            }
+
+            return config.TotalInfection ? 0f : 1f;
+        }
+
+        /// <summary>
         /// Whether a traffic vehicle must go: it has a driver that is neither
         /// the player nor a mission-critical ped.
         /// </summary>
