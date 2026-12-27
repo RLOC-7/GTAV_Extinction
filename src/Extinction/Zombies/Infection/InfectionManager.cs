@@ -105,7 +105,8 @@ namespace Extinction.Zombies.Infection
                 DeleteTrafficVehicles = config.GetBool("Infection", "DeleteTrafficVehicles", true),
                 ClearCops = config.GetBool("Infection", "ClearCops", true),
                 WantedLevel = Math.Max(0, config.GetInt("Infection", "WantedLevel", 0)),
-                CleanupRadius = Math.Max(10f, ReadFloat(config, "Infection", "CleanupRadius", 80f)),
+                CleanupRadius = Math.Max(10f, ReadFloat(config, "Infection", "CleanupRadius", 200f)),
+                MinimumTrafficCleanupDistance = Math.Max(0f, ReadFloat(config, "Infection", "MinimumTrafficCleanupDistance", 120f)),
                 CleanupIntervalMs = Math.Max(250, config.GetInt("Infection", "CleanupIntervalMs", 1000)),
                 BiteTurnEnabled = config.GetBool("Infection", "BiteTurnEnabled", true),
                 BiteTurnThreshold = Math.Max(0f, ReadFloat(config, "Infection", "BiteTurnThreshold", 0.25f))
@@ -407,6 +408,22 @@ namespace Extinction.Zombies.Infection
                     var driverIsPlayer = driverExists && driverHandle == player.Handle;
                     var driverIsMission = driverExists
                         && Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, driverHandle);
+                    var driver = driverExists ? Entity.FromHandle(driverHandle) as Ped : null;
+                    if (driver == null || !driver.Exists())
+                    {
+                        continue;
+                    }
+
+                    var driverIsPolice = driver.IsInPoliceVehicle;
+                    var driverIsFleeing = Function.Call<bool>(Hash.IS_PED_FLEEING, driverHandle);
+                    var vehicleSirenActive = Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, vehicle);
+                    var distanceFromPlayer = vehicle.Position.DistanceTo(player.Position);
+
+                    if (!InfectionPolicy.IsBeyondTrafficCleanupDistance(
+                            distanceFromPlayer, _config.MinimumTrafficCleanupDistance))
+                    {
+                        continue;
+                    }
 
                     if (!InfectionPolicy.ShouldDeleteTrafficVehicle(
                             _config.Enabled,
@@ -416,7 +433,10 @@ namespace Extinction.Zombies.Infection
                             driverIsPlayer,
                             driverIsMission,
                             vehicleHasPlayer,
-                            vehicleIsMission))
+                            vehicleIsMission,
+                            driverIsPolice,
+                            driverIsFleeing,
+                            vehicleSirenActive))
                     {
                         continue;
                     }
@@ -436,12 +456,6 @@ namespace Extinction.Zombies.Infection
 
                     if (!InfectionPolicy.ShouldDeleteOffScreenVehicle(true, vehicleOnScreen)
                         || driverOnScreen)
-                    {
-                        continue;
-                    }
-
-                    var driver = Entity.FromHandle(driverHandle) as Ped;
-                    if (driver == null || !driver.Exists())
                     {
                         continue;
                     }
@@ -499,6 +513,19 @@ namespace Extinction.Zombies.Infection
                 Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
                 Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
                 Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
+
+                if (InfectionPolicy.ShouldClearCops(_config))
+                {
+                    try
+                    {
+                        Function.Call(Hash.SET_CREATE_RANDOM_COPS, false);
+                        Function.Call(Hash.SET_DISPATCH_COPS_FOR_PLAYER, Game.Player.Handle, false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Debug("Failed to suppress ambient police dispatch: {0}", ex.Message);
+                    }
+                }
             }
             catch (Exception ex)
             {
