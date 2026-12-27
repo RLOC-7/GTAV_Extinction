@@ -16,8 +16,8 @@ namespace Extinction.Zombies.Infection
     /// convert (sparse areas), it seeds fresh zombies via the spawn ring so the
     /// world is never stuck empty. With <c>TotalInfection</c> on, the adapter
     /// instead owns the whole world: densities are zeroed every frame and
-    /// cops/traffic/leftover civilians are swept away, so only the infected
-    /// remain.
+    /// ambient police dispatch is suppressed, distant civilian traffic is cleaned up,
+    /// and leftover civilians are swept away, so only the infected remain.
     /// </summary>
     public sealed class InfectionManager : IGameSystem, IFrequencyTickable
     {
