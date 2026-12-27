@@ -73,8 +73,8 @@ namespace Extinction.Zombies.Infection
         public int WantedLevel = 0;
 
         /// <summary>
-        /// Radius (meters) around the player covered by the cop/traffic cleanup
-        /// passes. Should be wider than <see cref="Radius"/>.
+        /// Radius (meters) around the player covered by the ambient traffic cleanup pass.
+        /// Should be wider than <see cref="Radius"/>.
         /// </summary>
         public float CleanupRadius = 200f;
 
