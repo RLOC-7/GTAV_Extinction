@@ -440,7 +440,13 @@ namespace Extinction.Zombies.Infection
                         continue;
                     }
 
-                    new Ped(driverHandle).Delete();
+                    var driver = Entity.FromHandle(driverHandle) as Ped;
+                    if (driver == null || !driver.Exists())
+                    {
+                        continue;
+                    }
+
+                    driver.Delete();
                     if (vehicle.Exists())
                     {
                         vehicle.Delete();
