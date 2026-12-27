@@ -185,6 +185,29 @@ namespace Extinction.Tests
             Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(config, true, false, true));
         }
 
+        [Theory]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, true)]
+        public void ShouldDeleteTrafficVehiclePreservesPoliceAndPursuit(
+            bool driverIsPolice, bool driverIsFleeing, bool vehicleSirenActive)
+        {
+            Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(
+                true, true, true, true, false, false, false, false,
+                driverIsPolice, driverIsFleeing, vehicleSirenActive));
+        }
+
+        [Theory]
+        [InlineData(20f, 120f, false)]
+        [InlineData(119.9f, 120f, false)]
+        [InlineData(120f, 120f, true)]
+        [InlineData(250f, 120f, true)]
+        [InlineData(250f, 0f, true)]
+        public void TrafficCleanupRequiresMinimumDistance(float distance, float minimumDistance, bool expected)
+        {
+            Assert.Equal(expected, InfectionPolicy.IsBeyondTrafficCleanupDistance(distance, minimumDistance));
+        }
+
         [Fact]
         public void ShouldDeleteTrafficVehicleIsFalseWhenModeOff()
         {
