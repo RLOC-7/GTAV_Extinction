@@ -104,6 +104,15 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
+        /// Deletes a vehicle only when its visibility check succeeded and it
+        /// is confirmed to be outside the player's view.
+        /// </summary>
+        public static bool ShouldDeleteOffScreenVehicle(bool visibilityQuerySucceeded, bool isOnScreen)
+        {
+            return visibilityQuerySucceeded && !isOnScreen;
+        }
+
+        /// <summary>
         /// Whether a traffic vehicle must go: it has a driver that is neither
         /// the player nor a mission-critical ped.
         /// </summary>
