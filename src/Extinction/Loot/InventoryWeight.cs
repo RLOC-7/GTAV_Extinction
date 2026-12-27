@@ -10,8 +10,20 @@ namespace Extinction.Loot
     /// </summary>
     public static class InventoryWeight
     {
-        /// <summary>Base capacity in kg before backpack bonuses.</summary>
+        /// <summary>Base capacity in kg before backpack/strength bonuses.</summary>
         public const double BaseCapacityKg = 30.0;
+
+        /// <summary>Extra kg when a backpack is equipped in the character slot (30 + 30 = 60 kg).</summary>
+        public const double BackpackEquippedKg = 30.0;
+
+        /// <summary>Extra kg at max Strength (Combat skill level 10 -> +90 kg, reaching 150 kg with backpack).</summary>
+        public const double MaxStrengthBonusKg = 90.0;
+
+        /// <summary>Hard cap on carry capacity in kg.</summary>
+        public const double MaxCapacityKg = 150.0;
+
+        /// <summary>Extra per-item stack slots when a backpack is equipped.</summary>
+        public const int BackpackEquippedBonusSlots = 50;
 
         /// <summary>Extra kg per backpack bonus point (bonus goes to 200).</summary>
         public const double KgPerBonusPoint = 0.1;
@@ -23,7 +35,21 @@ namespace Extinction.Loot
         public static double UnitKg(string id)
         {
             if (string.IsNullOrEmpty(id)) return 0.0;
-            if (id.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase)) return 0.02;
+            if (id.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (Core.AmmoCaliberPolicy.NormalizeAmmoId(id).ToUpperInvariant())
+                {
+                    case Core.AmmoCaliberPolicy.Caliber9mm: return 0.02;
+                    case Core.AmmoCaliberPolicy.Caliber45Acp: return 0.02;
+                    case Core.AmmoCaliberPolicy.Caliber50Cal: return 0.03;
+                    case Core.AmmoCaliberPolicy.Caliber556: return 0.025;
+                    case Core.AmmoCaliberPolicy.Caliber762: return 0.03;
+                    case Core.AmmoCaliberPolicy.Caliber12g: return 0.04;
+                    case Core.AmmoCaliberPolicy.CaliberSniper: return 0.04;
+                    case Core.AmmoCaliberPolicy.CaliberHeavy: return 0.15;
+                    default: return 0.02;
+                }
+            }
             if (id.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)) return 3.0;
             switch (id.ToUpperInvariant())
             {
@@ -56,6 +82,7 @@ namespace Extinction.Loot
                 case "PARKMETER": return 4.0;
                 case "LOCKPICK": return 0.2;
                 case "JERRYCAN": return 1.5;
+                case "EMPTYJERRYCAN": return 0.5;
                 case "NAILS": return 0.05;
                 case "BARBEDWIRE": return 0.6;
                 default:
@@ -86,10 +113,41 @@ namespace Extinction.Loot
             return total;
         }
 
-        /// <summary>Capacity in kg for the given backpack bonus.</summary>
+        /// <summary>Capacity in kg for the given backpack bonus (without equipped backpack).</summary>
         public static double CapacityKg(int backpackBonus)
         {
-            return BaseCapacityKg + Math.Max(0, backpackBonus) * KgPerBonusPoint;
+            return CapacityKg(backpackBonus, false);
+        }
+
+        /// <summary>Extra carry capacity in kg from Strength/Combat skill bonus (0..0.5 -> 0..90 kg).</summary>
+        public static double StrengthBonusKg(double strengthSkillBonus)
+        {
+            if (strengthSkillBonus <= 0) return 0.0;
+            double fraction = Math.Min(1.0, strengthSkillBonus / 0.5);
+            return fraction * MaxStrengthBonusKg;
+        }
+
+        /// <summary>Capacity in kg for the given backpack bonus and equipped backpack slot.</summary>
+        public static double CapacityKg(int backpackBonus, bool backpackEquipped)
+        {
+            return CapacityKg(backpackBonus, backpackEquipped, 0.0);
+        }
+
+        /// <summary>Capacity in kg including Strength skill bonus, capped at 150 kg.</summary>
+        public static double CapacityKg(int backpackBonus, bool backpackEquipped, double strengthSkillBonus)
+        {
+            double total = BaseCapacityKg
+                + (backpackEquipped ? BackpackEquippedKg : 0.0)
+                + Math.Max(0, backpackBonus) * KgPerBonusPoint
+                + StrengthBonusKg(strengthSkillBonus);
+            return Math.Min(MaxCapacityKg, total);
+        }
+
+        /// <summary>Per-item stack limit based on equipped backpack and bonus.</summary>
+        public static int MaxPerItem(int baseMaxPerItem, int backpackBonus, bool backpackEquipped)
+        {
+            return Math.Max(1, baseMaxPerItem + Math.Max(0, backpackBonus)
+                + (backpackEquipped ? BackpackEquippedBonusSlots : 0));
         }
 
         /// <summary>Load fraction 0..1 (may exceed 1 when overloaded).</summary>

@@ -71,9 +71,13 @@ namespace Extinction.Loot
         public static bool CanFitResult(Inventory inventory, Recipe recipe)
         {
             if (inventory == null || recipe == null) return false;
-            if (recipe.Result.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
-                || recipe.Result.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
+            if (recipe.Result.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase))
                 return true;
+            if (recipe.Result.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
+            {
+                // Munição empilha até MaxPerItem; respeita o limite real do inventário.
+                return (long)inventory.Get(recipe.Result) + recipe.Count <= inventory.MaxPerItem;
+            }
             return (long)inventory.Get(recipe.Result) + recipe.Count <= inventory.MaxPerItem;
         }
 

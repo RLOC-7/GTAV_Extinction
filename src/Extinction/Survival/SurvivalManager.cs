@@ -11,7 +11,7 @@ namespace Extinction.Survival
 {
     public sealed class SurvivalManager : IGameSystem, IFrequencyTickable
     {
-        private const int MaxStoredWeaponAmmo = 9999;
+        public const int MaxStoredWeaponAmmo = 9999;
         private static readonly WeaponHash[] PlayerWeaponHashes = (WeaponHash[])Enum.GetValues(typeof(WeaponHash));
 
         private readonly GameContext _context;
@@ -28,6 +28,9 @@ namespace Extinction.Survival
 
         public Loot.Inventory Inventory => _inventory;
         public IReadOnlyList<EquipmentSlot> EquipmentSlots => _equipmentSlots.Slots;
+
+        /// <summary>Expõe a instância mutável de EquipmentSlots para sistemas que precisam equipar/desequipar itens (ex.: inventario de veiculo).</summary>
+        public EquipmentSlots EquipmentSlotsInstance => _equipmentSlots;
 
         public string GetQuickSlotItemId(int slotIndex) => _quickSlots.Get(slotIndex);
 
@@ -54,9 +57,7 @@ namespace Extinction.Survival
                 return UseAmmo(id);
             if (id.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase))
                 return TryEquipItem(id);
-            if (IsEquipmentItem(id)
-                && !id.Equals("BACKPACK", StringComparison.OrdinalIgnoreCase)
-                && !id.Equals("VEST", StringComparison.OrdinalIgnoreCase))
+            if (IsEquipmentItem(id))
                 return TryEquipItem(id);
 
             switch (id.ToUpperInvariant())
@@ -83,7 +84,14 @@ namespace Extinction.Survival
             }
         }
 
+        private string _baseSavePath;
         private string _savePath;
+        private string _activeCharacterKey = Core.CharacterProfilePolicy.DefaultKey;
+        private bool _profileLoaded;
+        private Ped _activePed;
+        private int _activePedHandle = -1;
+        private Dictionary<string, int> _lastArsenalSnapshot = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private int _lastArmorSnapshot = -1;
         private long _lastSaveMs;
         private int _savedInventoryVersion = -1;
         private string _savedVitals = string.Empty;
@@ -148,35 +156,44 @@ namespace Extinction.Survival
                 RespawnRandom = cfg.GetBool("Survival", "RespawnRandom", true)
             };
 
+            _backpackVisualEnabled = cfg.GetBool("Survival", "BackpackVisualEnabled", true);
+            _backpackParachuteTint = cfg.GetInt("Survival", "BackpackParachuteTint", -1);
+            _backpackVisualComponent = cfg.GetInt("Survival", "BackpackVisualComponent", -1);
+            _backpackVisualDrawable = cfg.GetInt("Survival", "BackpackVisualDrawable", -1);
+            _backpackVisualTexture = Math.Max(0, cfg.GetInt("Survival", "BackpackVisualTexture", 0));
+            _vestVisualEnabled = cfg.GetBool("Survival", "VestVisualEnabled", true);
+            _vestVisualComponent = cfg.GetInt("Survival", "VestVisualComponent", -1);
+            _vestVisualDrawable = cfg.GetInt("Survival", "VestVisualDrawable", -1);
+            _vestVisualTexture = Math.Max(0, cfg.GetInt("Survival", "VestVisualTexture", 0));
+
             _baseMaxPerItem = cfg.GetInt("Loot", "MaxPerItem", 99);
-            _inventory.MaxPerItem = _baseMaxPerItem + _backpackBonus;
+            RefreshBackpackCapacity();
 
             _safeHealPerSec = Math.Max(0, cfg.GetDouble("SafeArea", "HealPerSec", 1.4));
             _safeCombatGraceMs = Math.Max(0, cfg.GetInt("SafeArea", "CombatGraceMs", 10000));
 
             var configPath = cfg.FilePath;
-            _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_save.ini") : null;
-            _stats = new SurvivalStats
+            _baseSavePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_save.ini") : null;
+            _savePath = _baseSavePath;
+            ResetStatsToDefaults();
+            var initialPlayer = GamePlayer.TryGetPed();
+            if (initialPlayer != null && initialPlayer.Exists() && !GamePlayer.IsSwitchInProgress())
             {
-                Hunger = Clamp01(cfg.GetDouble("Survival", "InitialHunger", 100.0)),
-                Thirst = Clamp01(cfg.GetDouble("Survival", "InitialThirst", 100.0)),
-                Fatigue = Clamp01(cfg.GetDouble("Survival", "InitialFatigue", 0.0))
-            };
-            bool hadSave = LoadSave();
-            if (!hadSave)
-            {
-                _inventory.Add("Bandage", _config.InitialBandages);
-                _inventory.Add("Antibiotic", _config.InitialAntibiotics);
+                EnsureCharacterProfile(initialPlayer, System.Environment.TickCount, isLiveSwitch: false);
             }
-            MarkSaved((long)System.Environment.TickCount);
+            else
+            {
+                MarkSaved((long)System.Environment.TickCount);
+            }
 
-            Logger.Info("Survival system initialized (enabled={0}, fatigue={1}, hunger={2:F3}/s, thirst={3:F3}/s, regenBoost={4:F1}).",
-                _config.Enabled, _config.FatigueMode, _config.HungerDrainPerSec, _config.ThirstDrainPerSec, _config.StaminaRegenBoost);
+            Logger.Info("Survival system initialized (char={0}, enabled={1}, fatigue={2}, hunger={3:F3}/s, thirst={4:F3}/s, regenBoost={5:F1}).",
+                _activeCharacterKey, _config.Enabled, _config.FatigueMode, _config.HungerDrainPerSec, _config.ThirstDrainPerSec, _config.StaminaRegenBoost);
         }
 
         public void Tick()
         {
             if (!_config.Enabled) return;
+            if (GamePlayer.IsSwitchInProgress()) return;
 
             var nowMs = (long)Environment.TickCount;
             bool firstTick = _firstTick;
@@ -188,6 +205,8 @@ namespace Extinction.Survival
 
             var player = GamePlayer.TryGetPed(_context.Logger);
             if (player == null || !player.Exists()) return;
+
+            EnsureCharacterProfile(player, nowMs, isLiveSwitch: _profileLoaded);
 
             try
             {
@@ -205,7 +224,7 @@ namespace Extinction.Survival
             _wasDead = false;
             if (!_arsenalMigrationInitialized)
             {
-                _pendingArsenal = MigrateUnequippedArsenal(SnapshotArsenal());
+                _pendingArsenal = MigrateUnequippedArsenal(SnapshotArsenal(player));
                 _savedArsenalFp = ArsenalFingerprint(_pendingArsenal);
                 _arsenalMigrationInitialized = true;
             }
@@ -225,13 +244,28 @@ namespace Extinction.Survival
                 _weaponAuditInitialized = true;
                 _lastWeaponAuditMs = nowMs;
                 ReconcilePlayerWeapons(player);
+                SyncBackpackVisual(player);
+                SyncVestVisual(player);
+                _lastArsenalSnapshot = SnapshotArsenal(player);
+                try { _lastArmorSnapshot = Math.Max(0, Math.Min(100, player.Armor)); } catch { }
             }
+            if (_pendingArmorRestore >= 0)
+            {
+                try
+                {
+                    player.Armor = Math.Max(0, Math.Min(100, _pendingArmorRestore));
+                    _lastArmorSnapshot = player.Armor;
+                }
+                catch { }
+                _pendingArmorRestore = -1;
+            }
+            TryAutoReloadIfEmpty(player);
             if (Core.GameClock.ElapsedMs(nowMs, _lastPosSaveMs) > 30000)
             {
                 _lastPosSaveMs = nowMs;
                 SaveSpawnPosition(player);
                 CaptureEquippedWeaponLoadouts(player);
-                if (ArsenalFingerprint(SnapshotArsenal()) != _savedArsenalFp
+                if (ArsenalFingerprint(SnapshotArsenal(player)) != _savedArsenalFp
                     || WeaponLoadoutsFingerprint(_weaponLoadouts) != _savedWeaponLoadoutsFp)
                     SaveNow(nowMs);
             }
@@ -255,8 +289,13 @@ namespace Extinction.Survival
 
             // Sobrecarga por peso: desacelera e cansa mais quando acima da capacidade.
             double weightKg = InventoryWeight.TotalKg(_inventory.Counts, _equipmentSlots.Slots);
-            double capacityKg = InventoryWeight.CapacityKg(_backpackBonus);
+            double capacityKg = EffectiveCapacityKg;
             bool overencumbered = capacityKg > 0 && weightKg > capacityKg;
+            if (overencumbered != _wasOverencumbered)
+            {
+                _wasOverencumbered = overencumbered;
+                Logger.Info("Encumbrance changed: over={0} weight={1:F1}/{2:F1}kg", overencumbered, weightKg, capacityKg);
+            }
             if (overencumbered)
             {
                 try { Function.Call(Hash.SET_PLAYER_SPRINT, Function.Call<int>(Hash.PLAYER_ID), false); } catch { }
@@ -266,19 +305,12 @@ namespace Extinction.Survival
             }
 
             double nativeStamina = double.NaN;
-            if (_config.FatigueMode == FatigueMode.Custom)
+            // Dreno de fome/sede/fadiga sempre pela política pura: respeita drainScale (sobrepeso)
+            // e aplica clamp 0-100, independentemente do modo de fadiga.
+            SurvivalPolicy.ApplyDrains(_stats, _config, deltaSec, isMoving, isSprinting, isWalking, isRunning, _stats.InfectionStage, drainScale);
+            if (!double.IsNaN(nativeStamina))
             {
-                SurvivalPolicy.ApplyDrains(_stats, _config, deltaSec, isMoving, isSprinting, isWalking, isRunning, _stats.InfectionStage, drainScale);
-            }
-            else
-            {
-                _stats.Hunger -= _config.HungerDrainPerSec * deltaSec * drainScale;
-                _stats.Thirst -= _config.ThirstDrainPerSec * deltaSec * drainScale;
-                _stats.Clamp();
-                if (!double.IsNaN(nativeStamina))
-                {
-                    _stats.Fatigue = SurvivalPolicy.ResolveFatigue(FatigueMode.Native, nativeStamina, _stats.Fatigue);
-                }
+                _stats.Fatigue = SurvivalPolicy.ResolveFatigue(FatigueMode.Native, nativeStamina, _stats.Fatigue);
             }
 
             if (_config.FatigueMode == FatigueMode.Native && !double.IsNaN(nativeStamina))
@@ -413,7 +445,20 @@ namespace Extinction.Survival
         public void ApplyBiteWithRolls(double bleedRoll, double infectRoll, double immunityRoll, long nowMs)
         {
             if (!_config.Enabled) return;
-            if (BleedPolicy.TryGrantBleed(bleedRoll, _config.BleedChance))
+            double bleedChance = _config.BleedChance;
+            double infectChance = _config.InfectionChance;
+            try
+            {
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (_progressionManager != null)
+                {
+                    bleedChance *= _progressionManager.BleedChanceScale;
+                    infectChance *= _progressionManager.InfectionChanceScale;
+                }
+            }
+            catch { }
+
+            if (BleedPolicy.TryGrantBleed(bleedRoll, bleedChance))
             {
                 if (BleedPolicy.AddStack(_stats.BleedExpiries, nowMs, _config.BleedDurationMs, _config.BleedMaxStacks))
                     Logger.Info("Bitten: bleeding (stacks={0}).", _stats.BleedStacks);
@@ -430,7 +475,7 @@ namespace Extinction.Survival
                 Notify.Show("Imune a infeccao!");
                 Logger.Info("Bitten: immune (infection resisted).");
             }
-            else if (PlayerInfectionPolicy.ShouldInfect(infectRoll, _config.InfectionChance, _stats.IsImmune, _stats.InfectionStage))
+            else if (PlayerInfectionPolicy.ShouldInfect(infectRoll, infectChance, _stats.IsImmune, _stats.InfectionStage))
             {
                 _stats.InfectionStage = InfectionStage.Exposed;
                 _stats.InfectionStageUntilMs = nowMs + _config.ExposedMs;
@@ -619,7 +664,285 @@ namespace Extinction.Survival
             catch { return 1.0; }
         }
 
+        public double StrengthSkillBonus()
+        {
+            try
+            {
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                return _progressionManager != null ? _progressionManager.SkillBonus(Progression.SkillId.Combat) : 0.0;
+            }
+            catch { return 0.0; }
+        }
+
         public int BackpackBonus => _backpackBonus;
+
+        /// <summary>True quando a mochila está equipada no slot do personagem.</summary>
+        public bool IsBackpackEquipped => _equipmentSlots.IsEquipped(EquipmentSlotType.Backpack);
+
+        /// <summary>Capacidade de peso efetiva (base + mochila equipada + bônus + Força até 150 kg).</summary>
+        public double EffectiveCapacityKg => InventoryWeight.CapacityKg(_backpackBonus, IsBackpackEquipped, StrengthSkillBonus());
+
+        /// <summary>True quando o colete está equipado no slot do personagem.</summary>
+        public bool IsVestEquipped => _equipmentSlots.IsEquipped(EquipmentSlotType.Vest);
+
+        private void RefreshBackpackCapacity()
+        {
+            _inventory.MaxPerItem = InventoryWeight.MaxPerItem(_baseMaxPerItem, _backpackBonus, IsBackpackEquipped);
+            try
+            {
+                var p = GamePlayer.TryGetPed();
+                SyncBackpackVisual(p);
+                SyncVestVisual(p);
+            }
+            catch { }
+        }
+
+        private const uint GadgetParachuteHash = 0xFBAB5776; // GADGET_PARACHUTE
+        private bool _backpackVisualEnabled = true;
+        private int _backpackParachuteTint = -1;
+        private int _backpackVisualComponent = -1;
+        private int _backpackVisualDrawable = -1;
+        private int _backpackVisualTexture;
+        private bool _parachuteBagGiven;
+        private int _backpackPedHandle = -1;
+        private bool _backpackComponentApplied;
+        private int _appliedBagComponent = -1;
+        private int _savedBagDrawable = -1;
+        private int _savedBagTexture;
+        private int _savedBagPalette;
+
+        private bool _vestVisualEnabled = true;
+        private int _vestVisualComponent = -1;
+        private int _vestVisualDrawable = -1;
+        private int _vestVisualTexture;
+        private bool _vestComponentApplied;
+        private int _appliedVestComponent = -1;
+        private int _vestPedHandle = -1;
+        private int _savedVestDrawable = -1;
+        private int _savedVestTexture;
+        private int _savedVestPalette;
+        private bool _vestMissingWarned;
+        private int _loggedVisualPedHandle = -1;
+        private int _pendingArmorRestore = -1;
+        private bool _wasOverencumbered;
+
+        private void LogPedVisualCapabilities(Ped player, PlayerPedKind kind)
+        {
+            if (player == null || !player.Exists() || _loggedVisualPedHandle == player.Handle) return;
+            _loggedVisualPedHandle = player.Handle;
+            try
+            {
+                int c5 = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, 5);
+                int c7 = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, 7);
+                int c8 = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, 8);
+                int c9 = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, 9);
+                int c11 = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, 11);
+                Logger.Info("Ped visual slots (kind={0}, hash={1}): comp5={2}, comp7={3}, comp8={4}, comp9={5}, comp11={6}.",
+                    kind, player.Model.Hash, c5, c7, c8, c9, c11);
+            }
+            catch { }
+        }
+
+        private void SyncBackpackVisual(Ped player)
+        {
+            if (!_backpackVisualEnabled || !IsBackpackEquipped || player == null || !player.Exists() || player.IsDead)
+            {
+                RemoveBackpackVisual(player);
+                return;
+            }
+
+            if (_backpackPedHandle != -1 && _backpackPedHandle != player.Handle)
+                RemoveBackpackVisual(null);
+
+            var kind = DetectPlayerPedKind(player);
+            LogPedVisualCapabilities(player, kind);
+            var sel = Core.PedVisualPolicy.ResolveBackpack(kind, _backpackVisualComponent, _backpackVisualDrawable, _backpackVisualTexture);
+
+            // Apply component-based bag visual (comp 5 on Freemode, comp 9 drawable 1 on Story Mode).
+            if (!_backpackComponentApplied && sel.IsValid)
+            {
+                try
+                {
+                    int count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, sel.Component);
+                    if (sel.Drawable < count
+                        && Function.Call<bool>(Hash.IS_PED_COMPONENT_VARIATION_VALID, player, sel.Component, sel.Drawable, sel.Texture, 0))
+                    {
+                        _savedBagDrawable = Function.Call<int>(Hash.GET_PED_DRAWABLE_VARIATION, player, sel.Component);
+                        _savedBagTexture = Function.Call<int>(Hash.GET_PED_TEXTURE_VARIATION, player, sel.Component);
+                        _savedBagPalette = Function.Call<int>(Hash.GET_PED_PALETTE_VARIATION, player, sel.Component);
+                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, sel.Component, sel.Drawable, sel.Texture, 0);
+                        _appliedBagComponent = sel.Component;
+                        _backpackComponentApplied = true;
+                        _backpackPedHandle = player.Handle;
+                    }
+                    else
+                    {
+                        Logger.Debug("Backpack component variation invalid (kind={0}, comp={1}, draw={2}, count={3}).",
+                            kind, sel.Component, sel.Drawable, count);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Backpack component variation failed: {0}", ex.Message);
+                }
+            }
+
+            // Also ensure the vanilla parachute gadget is equipped when using Freemode or tint.
+            if (kind == Core.PlayerPedKind.Freemode || _backpackParachuteTint >= 0)
+            {
+                try
+                {
+                    bool hasParachute = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)WeaponHash.Parachute, false);
+                    if (!hasParachute)
+                    {
+                        Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)WeaponHash.Parachute, 1, false, false);
+                        _parachuteBagGiven = true;
+                    }
+                    bool gadgetEquipped = false;
+                    try { gadgetEquipped = Function.Call<bool>(Hash.GET_IS_PED_GADGET_EQUIPPED, player, GadgetParachuteHash); } catch { }
+                    if (!gadgetEquipped)
+                        Function.Call(Hash.SET_PED_GADGET, player, GadgetParachuteHash, true);
+                    _backpackPedHandle = player.Handle;
+
+                    if (_backpackParachuteTint >= 0 && _backpackParachuteTint <= 13)
+                    {
+                        int playerId = Function.Call<int>(Hash.PLAYER_ID);
+                        Function.Call(Hash.SET_PLAYER_PARACHUTE_PACK_TINT_INDEX, playerId, _backpackParachuteTint);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Vanilla parachute bag apply failed: {0}", ex.Message);
+                }
+            }
+        }
+
+        private void RemoveBackpackVisual(Ped player)
+        {
+            if (_parachuteBagGiven)
+            {
+                try
+                {
+                    if (player != null && player.Exists())
+                    {
+                        try { Function.Call(Hash.SET_PED_GADGET, player, GadgetParachuteHash, false); } catch { }
+                        if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)WeaponHash.Parachute, false))
+                            Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)WeaponHash.Parachute);
+                    }
+                }
+                catch { }
+                _parachuteBagGiven = false;
+            }
+
+            if (_backpackComponentApplied)
+            {
+                try
+                {
+                    if (player != null && player.Exists() && _appliedBagComponent >= 0 && _savedBagDrawable >= 0)
+                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, _appliedBagComponent, _savedBagDrawable, _savedBagTexture, _savedBagPalette);
+                }
+                catch { }
+                _backpackComponentApplied = false;
+                _appliedBagComponent = -1;
+                _savedBagDrawable = -1;
+            }
+
+            _backpackPedHandle = -1;
+        }
+
+        private void SyncVestVisual(Ped player)
+        {
+            if (!_vestVisualEnabled || !IsVestEquipped || player == null || !player.Exists() || player.IsDead)
+            {
+                RemoveVestVisual(player);
+                return;
+            }
+
+            if (_vestPedHandle != -1 && _vestPedHandle != player.Handle)
+                RemoveVestVisual(null);
+
+            if (_vestComponentApplied) return;
+
+            var kind = DetectPlayerPedKind(player);
+            LogPedVisualCapabilities(player, kind);
+            var sel = Core.PedVisualPolicy.ResolveVest(kind, _vestVisualComponent, _vestVisualDrawable, _vestVisualTexture);
+            if (!sel.IsValid)
+            {
+                if (!_vestMissingWarned)
+                {
+                    _vestMissingWarned = true;
+                    Logger.Info("Vest visual skipped on {0} (auto mode avoids Story Mode bag slot 9). Set [Survival] VestVisualComponent/VestVisualDrawable in extinction.ini to customize.", kind);
+                }
+                return;
+            }
+
+            // Never overwrite an active backpack component on the same slot.
+            if (_backpackComponentApplied && _appliedBagComponent == sel.Component)
+            {
+                if (!_vestMissingWarned)
+                {
+                    _vestMissingWarned = true;
+                    Logger.Debug("Vest visual skipped because backpack already occupies component {0}.", sel.Component);
+                }
+                return;
+            }
+
+            try
+            {
+                int count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, sel.Component);
+                if (sel.Drawable >= count
+                    || !Function.Call<bool>(Hash.IS_PED_COMPONENT_VARIATION_VALID, player, sel.Component, sel.Drawable, sel.Texture, 0))
+                {
+                    if (!_vestMissingWarned)
+                    {
+                        _vestMissingWarned = true;
+                        Logger.Debug("Ped model has no valid vest drawable (kind={0}, comp={1}, draw={2}, count={3}).",
+                            kind, sel.Component, sel.Drawable, count);
+                    }
+                    return;
+                }
+
+                _savedVestDrawable = Function.Call<int>(Hash.GET_PED_DRAWABLE_VARIATION, player, sel.Component);
+                _savedVestTexture = Function.Call<int>(Hash.GET_PED_TEXTURE_VARIATION, player, sel.Component);
+                _savedVestPalette = Function.Call<int>(Hash.GET_PED_PALETTE_VARIATION, player, sel.Component);
+                Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, sel.Component, sel.Drawable, sel.Texture, 0);
+                _appliedVestComponent = sel.Component;
+                _vestComponentApplied = true;
+                _vestPedHandle = player.Handle;
+                _vestMissingWarned = false;
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Vest visual apply failed: {0}", ex.Message);
+            }
+        }
+
+        private void RemoveVestVisual(Ped player)
+        {
+            if (_vestComponentApplied)
+            {
+                try
+                {
+                    if (player != null && player.Exists() && _appliedVestComponent >= 0 && _savedVestDrawable >= 0)
+                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, _appliedVestComponent, _savedVestDrawable, _savedVestTexture, _savedVestPalette);
+                }
+                catch { }
+                _vestComponentApplied = false;
+                _appliedVestComponent = -1;
+                _savedVestDrawable = -1;
+            }
+            _vestPedHandle = -1;
+        }
+
+        private static Core.PlayerPedKind DetectPlayerPedKind(Ped player)
+        {
+            return GamePlayer.DetectPedKind(player);
+        }
+
+        private static bool IsFreemodeModel(Ped player)
+        {
+            return DetectPlayerPedKind(player) == Core.PlayerPedKind.Freemode;
+        }
 
         public bool IsEquipmentItem(string id)
         {
@@ -628,30 +951,38 @@ namespace Extinction.Survival
 
         public bool TryStoreWeaponAmmo(string weaponName, int ammo)
         {
-            if (ammo <= 0 || !TryParseWeapon(weaponName, out var hash)
-                || hash == WeaponHash.Unarmed || Core.WeaponPolicy.IsMeleeWeapon(hash))
-                return false;
-
-            string weaponId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
-            if (string.IsNullOrEmpty(weaponId)) return false;
-            string ammoId = "AMMO:" + weaponId;
+            if (ammo <= 0) return false;
+            string ammoId;
+            if (Core.AmmoCaliberPolicy.IsCanonicalCaliber(weaponName))
+            {
+                ammoId = Core.AmmoCaliberPolicy.NormalizeAmmoId(weaponName);
+            }
+            else
+            {
+                if (!TryParseWeapon(weaponName, out var hash)
+                    || !Core.WeaponPolicy.IsAmmoBearingWeapon(hash))
+                    return false;
+                string weaponId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
+                if (string.IsNullOrEmpty(weaponId)) return false;
+                ammoId = Core.AmmoCaliberPolicy.ResolveAmmoId(weaponId);
+            }
             int current = _inventory.Get(ammoId);
             if (ammo > MaxStoredWeaponAmmo - current) return false;
 
             double newWeight = InventoryWeight.TotalKg(_inventory.Counts, _equipmentSlots.Slots)
                 + ammo * InventoryWeight.UnitKg(ammoId);
-            if (newWeight > InventoryWeight.CapacityKg(_backpackBonus)) return false;
+            if (newWeight > EffectiveCapacityKg) return false;
             return _inventory.AddWithMaximum(ammoId, ammo, MaxStoredWeaponAmmo) == current + ammo;
         }
 
         public bool TryStoreWeaponLoot(string id, int ammo, out bool duplicate)
         {
             duplicate = false;
-            if (!TryParseWeapon(id, out var hash) || hash == WeaponHash.Unarmed) return false;
+            if (!TryParseWeapon(id, out var hash) || hash == WeaponHash.Unarmed || hash == WeaponHash.Parachute) return false;
 
             string weaponId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
             if (string.IsNullOrEmpty(weaponId)) return false;
-            if (Core.WeaponPolicy.IsMeleeWeapon(hash)) ammo = 0;
+            if (!Core.WeaponPolicy.IsAmmoBearingWeapon(hash)) ammo = 0;
             else ammo = Math.Max(0, ammo);
 
             var player = GamePlayer.TryGetPed();
@@ -674,7 +1005,7 @@ namespace Extinction.Survival
                 {
                     capturedLoadout = CaptureWeaponLoadout(player, hash, weaponId);
                     if (capturedLoadout == null) return false;
-                    if (!Core.WeaponPolicy.IsMeleeWeapon(hash))
+                    if (Core.WeaponPolicy.IsAmmoBearingWeapon(hash))
                     {
                         int pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
                         if (pedAmmo > int.MaxValue - ammo) return false;
@@ -689,10 +1020,10 @@ namespace Extinction.Survival
             }
 
             bool hasWeapon = trackedWeapon;
-            string ammoId = "AMMO:" + weaponId;
+            string ammoId = Core.AmmoCaliberPolicy.ResolveAmmoId(weaponId);
             int currentWeaponCount = _inventory.Get(weaponId);
             int currentAmmo = _inventory.Get(ammoId);
-            bool melee = Core.WeaponPolicy.IsMeleeWeapon(hash);
+            bool melee = !Core.WeaponPolicy.IsAmmoBearingWeapon(hash);
             double currentWeight = InventoryWeight.TotalKg(_inventory.Counts, _equipmentSlots.Slots);
             int ammoLimit = migratePedWeapon ? MaxStoredWeaponAmmo : _inventory.MaxPerItem;
             if (!WeaponLootPolicy.TryCreatePlan(
@@ -703,7 +1034,7 @@ namespace Extinction.Survival
                 ammo,
                 ammoLimit,
                 currentWeight,
-                migratePedWeapon ? double.MaxValue : InventoryWeight.CapacityKg(_backpackBonus),
+                migratePedWeapon ? double.MaxValue : EffectiveCapacityKg,
                 out var plan))
                 return false;
 
@@ -721,7 +1052,7 @@ namespace Extinction.Survival
             {
                 try
                 {
-                    Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                    RemovePedWeaponAndAmmo(player, hash);
                     if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
                     {
                         RollbackUnequipInventory(weaponId, ammoId, plan.AmmoToStore);
@@ -738,6 +1069,183 @@ namespace Extinction.Survival
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Remove a arma do ped e zera a munição apenas se nenhuma outra arma
+        /// ainda equipada no ped compartilhar o mesmo pool de munição da engine
+        /// GTA (evita zerar a munição de outra pistola/rifle/escopeta).
+        /// </summary>
+        public static void RemovePedWeaponAndAmmo(Ped player, WeaponHash hash)
+        {
+            if (player == null || !player.Exists()) return;
+            try
+            {
+                uint ammoType = 0;
+                try { ammoType = Function.Call<uint>(Hash.GET_PED_AMMO_TYPE_FROM_WEAPON, player, (uint)hash); } catch { }
+
+                Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+
+                bool sharedWithAnother = false;
+                if (ammoType != 0)
+                {
+                    foreach (WeaponHash other in PlayerWeaponHashes)
+                    {
+                        if (other == WeaponHash.Unarmed || other == hash || other == WeaponHash.Parachute) continue;
+                        try
+                        {
+                            if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)other, false)) continue;
+                            uint otherType = Function.Call<uint>(Hash.GET_PED_AMMO_TYPE_FROM_WEAPON, player, (uint)other);
+                            if (otherType == ammoType)
+                            {
+                                sharedWithAnother = true;
+                                break;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                if (!sharedWithAnother)
+                    Function.Call(Hash.SET_PED_AMMO, player, (uint)hash, 0);
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Move a munição de armas NÃO equipadas no ped para o inventário (AMMO:*),
+        /// usando SET_PED_AMMO para manter conservação. NUNCA toca em armas
+        /// equipadas nos slots do personagem (isso descarregaria as armas ao abrir
+        /// o inventário do veículo).
+        /// </summary>
+        public void SyncPedAmmoToInventory()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return;
+
+            foreach (WeaponHash hash in PlayerWeaponHashes)
+            {
+                if (!Core.WeaponPolicy.IsAmmoBearingWeapon(hash)) continue;
+                try
+                {
+                    if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) continue;
+                    int pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                    if (pedAmmo <= 0) continue;
+
+                    string itemId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
+                    if (string.IsNullOrEmpty(itemId) || IsWeaponEquipped(itemId)) continue;
+
+                    string ammoId = Core.AmmoCaliberPolicy.ResolveAmmoId(itemId);
+                    int current = _inventory.Get(ammoId);
+                    int added = _inventory.AddWithMaximum(ammoId, pedAmmo, MaxStoredWeaponAmmo) - current;
+                    if (added > 0)
+                        Function.Call(Hash.SET_PED_AMMO, player, (uint)hash, pedAmmo - added);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Ammo sync failed for {0}: {1}", hash, ex.Message);
+                }
+            }
+        }
+
+        /// <summary>Total de munição do jogador para uma arma ou calibre (mochila + armas compatíveis no ped).</summary>
+        public int GetPlayerAmmoTotal(string ammoId)
+        {
+            if (string.IsNullOrEmpty(ammoId)) return 0;
+            string canonical = Core.AmmoCaliberPolicy.NormalizeAmmoId(ammoId);
+            int total = _inventory.Get(canonical);
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return total;
+            foreach (WeaponHash hash in PlayerWeaponHashes)
+            {
+                if (!Core.WeaponPolicy.IsAmmoBearingWeapon(hash)) continue;
+                string wId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
+                if (!Core.AmmoCaliberPolicy.MatchesCaliber(canonical, wId)) continue;
+                try
+                {
+                    if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                        total += Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                }
+                catch { }
+            }
+            return total;
+        }
+
+        /// <summary>
+        /// Consome munição do jogador ao guardar no veículo: primeiro da mochila
+        /// (AMMO:*) e, se ainda faltar, subtrai das armas compatíveis com o
+        /// calibre no ped via SET_PED_AMMO.
+        /// </summary>
+        public int ConsumeAmmoFromPlayer(string ammoId, int count)
+        {
+            if (string.IsNullOrEmpty(ammoId) || count <= 0) return 0;
+            string canonical = Core.AmmoCaliberPolicy.NormalizeAmmoId(ammoId);
+            int consumed = Math.Min(count, _inventory.Get(canonical));
+            if (consumed > 0) _inventory.Consume(canonical, consumed);
+
+            int remaining = count - consumed;
+            if (remaining <= 0) return consumed;
+
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return consumed;
+
+            foreach (WeaponHash hash in PlayerWeaponHashes)
+            {
+                if (remaining <= 0) break;
+                if (!Core.WeaponPolicy.IsAmmoBearingWeapon(hash)) continue;
+                string wId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
+                if (!Core.AmmoCaliberPolicy.MatchesCaliber(canonical, wId)) continue;
+                try
+                {
+                    if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                    {
+                        int pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                        int fromPed = Math.Min(remaining, pedAmmo);
+                        if (fromPed > 0)
+                        {
+                            Function.Call(Hash.SET_PED_AMMO, player, (uint)hash, pedAmmo - fromPed);
+                            consumed += fromPed;
+                            remaining -= fromPed;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Could not subtract ammo from ped for {0}: {1}", canonical, ex.Message);
+                }
+            }
+            return consumed;
+        }
+
+        /// <summary>
+        /// Retorna uma cópia do último loadout salvo (pintura + acessórios)
+        /// de uma arma, para preservar modificações ao mover entre mochila e veículo.
+        /// </summary>
+        public WeaponLoadoutSaveData GetWeaponLoadout(string weaponId)
+        {
+            if (string.IsNullOrEmpty(weaponId)) return null;
+            if (!_weaponLoadouts.TryGetValue(weaponId, out var existing) || existing == null) return null;
+            return new WeaponLoadoutSaveData
+            {
+                TintIndex = existing.TintIndex,
+                Components = new List<uint>(existing.Components)
+            };
+        }
+
+        /// <summary>
+        /// Registra tint/acessórios de uma arma recuperada do veículo para que
+        /// sejam aplicados quando o jogador equipá-la a partir da mochila.
+        /// </summary>
+        public void RestoreWeaponLoadout(string weaponId, int tintIndex, IReadOnlyList<uint> components)
+        {
+            if (string.IsNullOrEmpty(weaponId)) return;
+            var loadout = new WeaponLoadoutSaveData { TintIndex = tintIndex };
+            if (components != null)
+                foreach (uint c in components)
+                    if (c != 0 && !loadout.Components.Contains(c))
+                        loadout.Components.Add(c);
+            _weaponLoadouts[weaponId] = loadout;
+            SaveNow(Environment.TickCount);
         }
 
         public bool TryEquipItem(string id)
@@ -772,8 +1280,20 @@ namespace Extinction.Survival
 
             if (_inventory.Consume(id, 1))
             {
-                if (ammoApplied > 0 && !_inventory.Consume("AMMO:" + id, ammoApplied))
+                if (ammoApplied > 0 && !_inventory.Consume(Core.AmmoCaliberPolicy.ResolveAmmoId(id), ammoApplied))
                     Logger.Warning("Could not consume applied ammo for {0}.", id);
+                if (id.Equals("VEST", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        var player = GamePlayer.TryGetPed();
+                        if (player != null && player.Exists() && !player.IsDead)
+                            player.Armor = 100;
+                    }
+                    catch { }
+                }
+                RefreshBackpackCapacity();
+                SaveNow(Environment.TickCount);
                 return true;
             }
 
@@ -783,7 +1303,7 @@ namespace Extinction.Survival
                 var player = GamePlayer.TryGetPed();
                 if (player != null && player.Exists())
                 {
-                    try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)weaponHash); }
+                    try { RemovePedWeaponAndAmmo(player, weaponHash); }
                     catch (Exception ex) { Logger.Warning("Could not roll back weapon equip for {0}: {1}", id, ex.Message); }
                 }
             }
@@ -803,7 +1323,21 @@ namespace Extinction.Survival
             _inventory.Add(itemId, 1);
             if (_inventory.Get(itemId) != current + 1) return false;
             if (string.Equals(_equipmentSlots.Unequip(slotIndex), itemId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (itemId.Equals("VEST", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        var player = GamePlayer.TryGetPed();
+                        if (player != null && player.Exists() && !player.IsDead)
+                            player.Armor = 0;
+                    }
+                    catch { }
+                }
+                RefreshBackpackCapacity();
+                SaveNow(Environment.TickCount);
                 return true;
+            }
 
             _inventory.Consume(itemId, 1);
             return false;
@@ -816,7 +1350,7 @@ namespace Extinction.Survival
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return false;
 
-            string ammoId = "AMMO:" + itemId;
+            string ammoId = Core.AmmoCaliberPolicy.ResolveAmmoId(itemId);
             int storedAmmo = _inventory.Get(ammoId);
             bool alreadyOwned = false;
             try
@@ -827,27 +1361,26 @@ namespace Extinction.Survival
                     ? Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash))
                     : 0;
 
-                if (alreadyOwned)
-                {
-                    if (storedAmmo > 0)
-                        Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, storedAmmo);
-                }
-                else
-                {
-                    Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, storedAmmo, false, true);
-                }
+                // Load only ONE magazine from the backpack reserve so reserve ammo
+                // stays visible in the inventory (AMMO:<calibre>).
+                int maxClip = GetMaxClipSize(player, hash, itemId);
+                int toLoad = Core.AmmoClipPolicy.LoadMagazineAmount(ammoBefore, maxClip, storedAmmo);
+
+                if (!alreadyOwned)
+                    Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, 0, false, true);
+                Function.Call(Hash.SET_PED_AMMO, player, (uint)hash, ammoBefore + toLoad);
 
                 if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
                 {
                     if (newlyGiven)
-                        Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                        RemovePedWeaponAndAmmo(player, hash);
                     newlyGiven = false;
                     return false;
                 }
 
                 ApplyWeaponLoadout(player, hash, itemId);
                 int ammoAfter = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
-                ammoApplied = Math.Min(storedAmmo, Math.Max(0, ammoAfter - ammoBefore));
+                ammoApplied = Math.Max(0, Math.Min(toLoad, ammoAfter - ammoBefore));
                 try { Function.Call(Hash.SET_CURRENT_PED_WEAPON, player, (uint)hash, true); }
                 catch (Exception ex) { Logger.Warning("Could not select equipped weapon {0}: {1}", itemId, ex.Message); }
                 return true;
@@ -856,7 +1389,7 @@ namespace Extinction.Survival
             {
                 if (newlyGiven)
                 {
-                    try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash); }
+                    try { RemovePedWeaponAndAmmo(player, hash); }
                     catch (Exception rollbackEx) { Logger.Warning("Could not roll back failed weapon equip {0}: {1}", itemId, rollbackEx.Message); }
                 }
                 newlyGiven = false;
@@ -869,8 +1402,14 @@ namespace Extinction.Survival
         {
             try
             {
+                int tint = -1;
+                try { tint = Function.Call<int>(Hash.GET_PED_WEAPON_TINT_INDEX, player, (uint)hash); } catch { }
+                var loadout = new WeaponLoadoutSaveData { TintIndex = tint };
                 var weapon = player.Weapons[hash];
-                var loadout = new WeaponLoadoutSaveData { TintIndex = (int)weapon.Tint };
+                if (tint < 0)
+                {
+                    try { loadout.TintIndex = (int)weapon.Tint; } catch { }
+                }
                 var components = weapon.Components;
                 for (int i = 0; i < components.Count; i++)
                 {
@@ -900,33 +1439,17 @@ namespace Extinction.Survival
         private void ApplyWeaponLoadout(Ped player, WeaponHash hash, string itemId, WeaponLoadoutSaveData loadout)
         {
             if (loadout == null) return;
-            Weapon weapon;
-            try
-            {
-                weapon = player.Weapons[hash];
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning("Could not access weapon {0} to restore its attachments: {1}", itemId, ex.Message);
-                return;
-            }
-
             if (loadout.TintIndex >= 0)
             {
-                try { weapon.Tint = (WeaponTint)loadout.TintIndex; }
+                try { Function.Call(Hash.SET_PED_WEAPON_TINT_INDEX, player, (uint)hash, loadout.TintIndex); }
                 catch (Exception ex) { Logger.Warning("Could not restore finish for {0}: {1}", itemId, ex.Message); }
             }
             foreach (uint componentHash in loadout.Components)
             {
+                if (componentHash == 0) continue;
                 try
                 {
-                    var component = weapon.Components[(WeaponComponentHash)componentHash];
-                    if ((uint)component.ComponentHash != componentHash)
-                    {
-                        Logger.Warning("Saved attachment {0} is not compatible with {1}.", componentHash, itemId);
-                        continue;
-                    }
-                    component.Active = true;
+                    Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, player, (uint)hash, componentHash);
                 }
                 catch (Exception ex)
                 {
@@ -962,7 +1485,7 @@ namespace Extinction.Survival
             if (player == null || !player.Exists()) return;
             foreach (WeaponHash hash in PlayerWeaponHashes)
             {
-                if (hash == WeaponHash.Unarmed) continue;
+                if (hash == WeaponHash.Unarmed || hash == WeaponHash.Parachute) continue;
                 string itemId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
                 if (string.IsNullOrEmpty(itemId) || IsWeaponEquipped(itemId)) continue;
                 if (hash == WeaponHash.PipeBomb && _temporaryPipeBombActive)
@@ -970,7 +1493,7 @@ namespace Extinction.Survival
                     try
                     {
                         if (Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash) > 0) continue;
-                        Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                        RemovePedWeaponAndAmmo(player, hash);
                         _temporaryPipeBombActive = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
                     }
                     catch (Exception ex)
@@ -1026,7 +1549,7 @@ namespace Extinction.Survival
                 return false;
             }
 
-            string ammoId = "AMMO:" + itemId;
+            string ammoId = Core.AmmoCaliberPolicy.ResolveAmmoId(itemId);
             int currentWeaponCount = _inventory.Get(itemId);
             int currentAmmoCount = _inventory.Get(ammoId);
             if (currentWeaponCount >= _inventory.MaxPerItem
@@ -1045,7 +1568,7 @@ namespace Extinction.Survival
             {
                 try
                 {
-                    Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                    RemovePedWeaponAndAmmo(player, hash);
                     if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
                     {
                         RollbackUnequipInventory(itemId, ammoId, pedAmmo);
@@ -1064,6 +1587,7 @@ namespace Extinction.Survival
             {
                 if (capturedLoadout != null) _weaponLoadouts[itemId] = capturedLoadout;
                 if (_pendingArsenal != null) _pendingArsenal.Remove(itemId);
+                SaveNow(Environment.TickCount);
                 return true;
             }
 
@@ -1098,7 +1622,7 @@ namespace Extinction.Survival
 
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return false;
-            string ammoId = "AMMO:" + itemId;
+            string ammoId = Core.AmmoCaliberPolicy.ResolveAmmoId(itemId);
             bool owned;
             int pedAmmo = 0;
             int storedAmmo = _inventory.Get(ammoId);
@@ -1124,7 +1648,7 @@ namespace Extinction.Survival
             {
                 try
                 {
-                    Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                    RemovePedWeaponAndAmmo(player, hash);
                     if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
                         return false;
                 }
@@ -1197,12 +1721,7 @@ namespace Extinction.Survival
 
         public bool UseBackpack()
         {
-            if (_backpackBonus >= 200) return false;
-            if (!_inventory.Consume("Backpack")) return false;
-            _backpackBonus += 50;
-            _inventory.MaxPerItem = _baseMaxPerItem + _backpackBonus;
-            Logger.Info("Backpack used (cap={0}).", _inventory.MaxPerItem);
-            return true;
+            return TryEquipItem("BACKPACK");
         }
 
         private bool WorldInfectionOn()
@@ -1326,39 +1845,166 @@ namespace Extinction.Survival
             return true;
         }
 
+        private int GetMaxClipSize(Ped player, WeaponHash hash, string weaponId)
+        {
+            try
+            {
+                int nativeClip = Function.Call<int>(Hash.GET_MAX_AMMO_IN_CLIP, player, (uint)hash, true);
+                if (nativeClip > 0) return nativeClip;
+            }
+            catch { }
+            return Core.AmmoClipPolicy.FallbackClipSize(weaponId);
+        }
+
+        private void TryAutoReloadIfEmpty(Ped player)
+        {
+            if (player == null || !player.Exists() || player.IsDead) return;
+            try
+            {
+                var arg = new OutputArgument();
+                Function.Call(Hash.GET_CURRENT_PED_WEAPON, player, arg, true);
+                var held = (WeaponHash)arg.GetResult<uint>();
+                if (!Core.WeaponPolicy.IsAmmoBearingWeapon(held)) return;
+                int pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)held));
+                if (pedAmmo > 0) return;
+                TryReloadHeldWeapon();
+            }
+            catch { }
+        }
+
         /// <summary>
-        /// Applies inventoried ammo (AMMO:WEAPON_*) to an owned, non-melee
-        /// weapon. Makes crafted/stored ammo actually reload guns.
+        /// Draws up to one magazine from the backpack reserve (AMMO:&lt;calibre&gt;)
+        /// into the weapon currently held by the player and plays reload.
+        /// Reserve ammo stays visible in the inventory.
+        /// </summary>
+        public bool TryReloadHeldWeapon()
+        {
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            try
+            {
+                var arg = new OutputArgument();
+                Function.Call(Hash.GET_CURRENT_PED_WEAPON, player, arg, true);
+                var held = (WeaponHash)arg.GetResult<uint>();
+                if (!Core.WeaponPolicy.IsAmmoBearingWeapon(held)) return false;
+
+                string weaponId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), held));
+                if (string.IsNullOrEmpty(weaponId)) return false;
+                string ammoId = Core.AmmoCaliberPolicy.ResolveAmmoId(weaponId);
+                int reserve = _inventory.Get(ammoId);
+                if (reserve <= 0) return false;
+
+                int pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)held));
+                int maxClip = GetMaxClipSize(player, held, weaponId);
+                int toLoad = Core.AmmoClipPolicy.LoadMagazineAmount(pedAmmo, maxClip, reserve);
+                if (toLoad <= 0) return false;
+
+                Function.Call(Hash.SET_PED_AMMO, player, (uint)held, pedAmmo + toLoad);
+                int ammoAfter = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)held));
+                int applied = Math.Max(0, Math.Min(toLoad, ammoAfter - pedAmmo));
+                if (applied <= 0) return false;
+
+                if (!_inventory.Consume(ammoId, applied))
+                {
+                    Logger.Warning("Reload applied to {0}, but inventory could not consume {1}.", weaponId, ammoId);
+                    return false;
+                }
+
+                try { Function.Call(Hash.MAKE_PED_RELOAD, player); } catch { }
+                Logger.Debug("Reloaded +{0} {1} into {2} (reserve={3}).", applied, ammoId, weaponId, _inventory.Get(ammoId));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Reload held weapon failed: {0}", ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Applies up to one magazine from inventoried ammo (AMMO:9MM, etc.)
+        /// to a matching owned firearm (preferring the weapon held in hand).
+        /// Remaining reserve stays visible in the backpack.
         /// </summary>
         public bool UseAmmo(string ammoId)
         {
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return false;
             if (string.IsNullOrEmpty(ammoId)) return false;
-            string weaponName = ammoId.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase)
-                ? ammoId.Substring(5).Trim()
-                : ammoId.Trim();
-            if (!TryParseWeapon(weaponName, out var hash)) return false;
-            if (Core.WeaponPolicy.IsMeleeWeapon(hash)) return false;
+
+            string canonicalAmmoId = Core.AmmoCaliberPolicy.NormalizeAmmoId(ammoId);
+            int have = 0;
+            try { have = _inventory.Get(canonicalAmmoId); } catch { return false; }
+            if (have <= 0)
+            {
+                try { have = _inventory.Get(ammoId); } catch { return false; }
+                if (have <= 0) return false;
+                canonicalAmmoId = ammoId;
+            }
+
+            WeaponHash targetHash = WeaponHash.Unarmed;
+            string targetWeaponId = null;
+            bool found = false;
+
             try
             {
-                if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                var arg = new OutputArgument();
+                Function.Call(Hash.GET_CURRENT_PED_WEAPON, player, arg, true);
+                var held = (WeaponHash)arg.GetResult<uint>();
+                if (Core.WeaponPolicy.IsAmmoBearingWeapon(held))
                 {
-                    Notify.Show("Equipe a arma correspondente antes de usar a municao.");
-                    return false;
+                    string heldId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), held));
+                    if (Core.AmmoCaliberPolicy.MatchesCaliber(canonicalAmmoId, heldId))
+                    {
+                        targetHash = held;
+                        targetWeaponId = heldId;
+                        found = true;
+                    }
                 }
             }
-            catch { return false; }
-            int have = 0;
-            try { have = _inventory.Get(ammoId); } catch { return false; }
-            if (have <= 0) return false;
+            catch { }
+
+            if (!found)
+            {
+                foreach (WeaponHash hash in PlayerWeaponHashes)
+                {
+                    if (!Core.WeaponPolicy.IsAmmoBearingWeapon(hash)) continue;
+                    string wId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
+                    if (!Core.AmmoCaliberPolicy.MatchesCaliber(canonicalAmmoId, wId)) continue;
+                    try
+                    {
+                        if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                        {
+                            targetHash = hash;
+                            targetWeaponId = wId;
+                            found = true;
+                            break;
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            if (!found)
+            {
+                Notify.Show("Equipe uma arma compativel (" + InventoryLabels.DisplayName(canonicalAmmoId) + ") antes de usar a municao.");
+                return false;
+            }
+
             int before;
             int after;
             try
             {
-                before = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
-                Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, have);
-                after = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                before = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)targetHash));
+                int maxClip = GetMaxClipSize(player, targetHash, targetWeaponId);
+                int toLoad = Core.AmmoClipPolicy.LoadMagazineAmount(before, maxClip, have);
+                if (toLoad <= 0)
+                {
+                    Notify.Show("Pente ja esta cheio!");
+                    return false;
+                }
+                Function.Call(Hash.SET_PED_AMMO, player, (uint)targetHash, before + toLoad);
+                after = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)targetHash));
             }
             catch { return false; }
 
@@ -1368,19 +2014,26 @@ namespace Extinction.Survival
                 Notify.Show("A arma ja esta no limite de municao.");
                 return false;
             }
-            if (!_inventory.Consume(ammoId, applied))
+            if (!_inventory.Consume(canonicalAmmoId, applied))
             {
-                Logger.Warning("Ammo was applied to {0}, but inventory could not be updated.", weaponName);
+                Logger.Warning("Ammo was applied to {0}, but inventory could not be updated.", targetHash);
                 return false;
             }
-            Logger.Info("Ammo applied: +{0} {1}.", applied, weaponName);
-            Notify.Show("+" + applied + " balas!");
+            try { Function.Call(Hash.MAKE_PED_RELOAD, player); } catch { }
+            Logger.Info("Magazine reloaded: +{0} {1} -> {2} (reserve={3}).", applied, canonicalAmmoId, targetHash, _inventory.Get(canonicalAmmoId));
+            Notify.Show("+" + applied + " no pente (restam " + _inventory.Get(canonicalAmmoId) + ")");
             return true;
         }
 
-        private static bool TryParseWeapon(string name, out WeaponHash hash)
+        public static bool TryParseWeapon(string name, out WeaponHash hash)
         {
-            if (Enum.TryParse<WeaponHash>(Core.WeaponNames.Normalize(name), true, out hash)) return true;
+            string normalized = Core.WeaponNames.Normalize(name);
+            if (normalized.Equals("SHOTGUN", StringComparison.OrdinalIgnoreCase))
+            {
+                hash = WeaponHash.PumpShotgun; // WEAPON_SHOTGUN (0x1D073A89) no SHVDN3
+                return true;
+            }
+            if (Enum.TryParse<WeaponHash>(normalized, true, out hash)) return true;
             if (uint.TryParse(name, out var raw)) { hash = (WeaponHash)raw; return true; }
             hash = default;
             return false;
@@ -1464,17 +2117,7 @@ namespace Extinction.Survival
 
         public bool UseVest()
         {
-            var player = GamePlayer.TryGetPed();
-            if (player == null || !player.Exists() || player.IsDead) return false;
-            try
-            {
-                if (player.Armor >= 100) return false;
-                if (!_inventory.Consume("Vest")) return false;
-                player.Armor = 100;
-            }
-            catch { return false; }
-            Logger.Info("Vest equipped (armor 100).");
-            return true;
+            return TryEquipItem("VEST");
         }
 
         public void CureAll()
@@ -1564,22 +2207,24 @@ namespace Extinction.Survival
             catch { }
         }
 
-        private Dictionary<string, int> SnapshotArsenal()
+        private Dictionary<string, int> SnapshotArsenal(Ped targetPed = null)
         {
             var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                var player = GamePlayer.TryGetPed();
+                var player = targetPed ?? GamePlayer.TryGetPed();
                 if (player == null || !player.Exists()) return result;
                 foreach (WeaponHash hash in Enum.GetValues(typeof(WeaponHash)))
                 {
                     try
                     {
-                        if (hash == WeaponHash.Unarmed) continue;
+                        if (hash == WeaponHash.Unarmed || hash == WeaponHash.Parachute) continue;
                         if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) continue;
                         int ammo = 0;
                         try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash); } catch { }
-                        result[hash.ToString().ToUpperInvariant()] = Math.Max(0, ammo);
+                        string weaponId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
+                        if (!string.IsNullOrEmpty(weaponId))
+                            result[weaponId] = Math.Max(0, ammo);
                     }
                     catch { }
                 }
@@ -1628,7 +2273,11 @@ namespace Extinction.Survival
                 {
                     if (!TryParseWeapon(kv.Key, out var hash)) continue;
                     bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                    if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(0, kv.Value), false, false);
+                    if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, 0, false, false);
+                    // Negative sentinel means "preserve the live ped's current ammo"
+                    // (e.g. old save whose [Arsenal] lacked WEAPON_ prefixes).
+                    if (kv.Value >= 0)
+                        Function.Call(Hash.SET_PED_AMMO, player, (uint)hash, kv.Value);
                     string itemId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
                     ApplyWeaponLoadout(player, hash, itemId);
                     restored++;
@@ -1660,7 +2309,7 @@ namespace Extinction.Survival
 
         private void SaveIfDirty(long nowMs)
         {
-            if (string.IsNullOrEmpty(_savePath)) return;
+            if (!_profileLoaded || string.IsNullOrEmpty(_savePath)) return;
             if (Core.GameClock.ElapsedMs(nowMs, _lastSaveMs) < 5000) return;
             if (_inventory.Version == _savedInventoryVersion && VitalsSnapshot() == _savedVitals) return;
             SaveNow(nowMs);
@@ -1668,7 +2317,13 @@ namespace Extinction.Survival
 
         private void SaveNow(long nowMs)
         {
-            if (string.IsNullOrEmpty(_savePath)) return;
+            var player = _activePed != null && _activePed.Exists() ? _activePed : GamePlayer.TryGetPed();
+            SaveNow(nowMs, player);
+        }
+
+        private void SaveNow(long nowMs, Ped pedForSnapshot)
+        {
+            if (!_profileLoaded || string.IsNullOrEmpty(_savePath)) return;
             try
             {
                 float sx = 0f, sy = 0f, sz = 0f;
@@ -1679,12 +2334,25 @@ namespace Extinction.Survival
                     sy = _spawn.Value.Y;
                     sz = _spawn.Value.Z;
                 }
-                var player = GamePlayer.TryGetPed();
-                CaptureEquippedWeaponLoadouts(player);
-                var arsenal = SnapshotArsenal();
+                if (pedForSnapshot != null && pedForSnapshot.Exists())
+                    CaptureEquippedWeaponLoadouts(pedForSnapshot);
+
+                var arsenal = _pendingArsenal != null
+                    ? new Dictionary<string, int>(_pendingArsenal, StringComparer.OrdinalIgnoreCase)
+                    : (pedForSnapshot != null && pedForSnapshot.Exists()
+                        ? SnapshotArsenal(pedForSnapshot)
+                        : new Dictionary<string, int>(_lastArsenalSnapshot, StringComparer.OrdinalIgnoreCase));
+
                 long infectionLeft = _stats.InfectionStage == InfectionStage.None || _stats.InfectionStage == InfectionStage.Critical
                     ? -1
                     : Math.Max(0, -Core.GameClock.ElapsedMs(nowMs, _stats.InfectionStageUntilMs));
+                int currentArmor = _pendingArmorRestore >= 0 ? _pendingArmorRestore : _lastArmorSnapshot;
+                try
+                {
+                    if (pedForSnapshot != null && pedForSnapshot.Exists() && !pedForSnapshot.IsDead)
+                        currentArmor = Math.Max(0, Math.Min(100, pedForSnapshot.Armor));
+                }
+                catch { }
                 Core.SaveFiles.WriteAtomic(_savePath, SurvivalSave.Serialize(
                     _stats,
                     _inventory.Counts,
@@ -1697,7 +2365,10 @@ namespace Extinction.Survival
                     infectionLeft,
                     _equipmentSlots.Snapshot(),
                     _quickSlots.Snapshot(),
-                    _weaponLoadouts));
+                    _weaponLoadouts,
+                    currentArmor));
+                _lastArsenalSnapshot = arsenal;
+                _lastArmorSnapshot = currentArmor;
                 _savedArsenalFp = ArsenalFingerprint(arsenal);
                 _savedWeaponLoadoutsFp = WeaponLoadoutsFingerprint(_weaponLoadouts);
                 MarkSaved(nowMs);
@@ -1705,11 +2376,158 @@ namespace Extinction.Survival
             catch (Exception ex) { Logger.Debug("Save failed: {0}", ex.Message); }
         }
 
+        private void ResetStatsToDefaults()
+        {
+            var cfg = _context.Configuration;
+            _stats = new SurvivalStats
+            {
+                Hunger = Clamp01(cfg.GetDouble("Survival", "InitialHunger", 100.0)),
+                Thirst = Clamp01(cfg.GetDouble("Survival", "InitialThirst", 100.0)),
+                Fatigue = Clamp01(cfg.GetDouble("Survival", "InitialFatigue", 0.0))
+            };
+        }
+
+        private void ResetProfileState(bool skipInitialSpawnTeleport)
+        {
+            _inventory.Clear();
+            _equipmentSlots.Restore(null);
+            _quickSlots.Restore(null);
+            _weaponLoadouts.Clear();
+            _pendingWeaponRemovals.Clear();
+            _weaponAuditWarnings.Clear();
+            _scentTrail.Clear();
+            _lastArsenalSnapshot.Clear();
+            _lastArmorSnapshot = -1;
+            _backpackBonus = 0;
+            _spawn = null;
+            _pendingArsenal = null;
+            _pendingArmorRestore = -1;
+            _arsenalMigrationInitialized = false;
+            _weaponAuditInitialized = false;
+            _spawnRestored = skipInitialSpawnTeleport;
+            _wasDead = false;
+            _ironUntilMs = 0;
+            _ironNextTickMs = 0;
+            _ivTargetBlood = -1;
+            _vitUntilMs = 0;
+            _grabLockUntilMs = 0;
+            _damageCarry = 0;
+            _lastPlayerHealth = -1f;
+            _lastCombatMs = 0;
+            _savedArsenalFp = string.Empty;
+            _savedWeaponLoadoutsFp = string.Empty;
+            _wasOverencumbered = false;
+            _vestMissingWarned = false;
+            ResetStatsToDefaults();
+        }
+
+        private void EnsureCharacterProfile(Ped player, long nowMs, bool isLiveSwitch)
+        {
+            if (player == null || !player.Exists()) return;
+            string key = Core.CharacterProfilePolicy.KeyFor(GamePlayer.DetectPedKind(player));
+            if (!_profileLoaded)
+            {
+                _activeCharacterKey = key;
+                _activePed = player;
+                _activePedHandle = player.Handle;
+                _savePath = Core.CharacterProfilePolicy.ResolveSavePath(_baseSavePath, key);
+                LoadProfileForCurrentCharacter(nowMs, isLiveSwitch: false);
+                _profileLoaded = true;
+                return;
+            }
+
+            if (string.Equals(_activeCharacterKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                _activePed = player;
+                _activePedHandle = player.Handle;
+                return;
+            }
+
+            Ped outgoingPed = (_activePed != null && _activePed.Exists() && _activePed.Handle != player.Handle)
+                ? _activePed
+                : null;
+            if (outgoingPed != null)
+            {
+                try { RemoveBackpackVisual(outgoingPed); } catch { }
+                try { RemoveVestVisual(outgoingPed); } catch { }
+            }
+            else
+            {
+                _parachuteBagGiven = false;
+                _backpackComponentApplied = false;
+                _appliedBagComponent = -1;
+                _savedBagDrawable = -1;
+                _backpackPedHandle = -1;
+                _vestComponentApplied = false;
+                _appliedVestComponent = -1;
+                _savedVestDrawable = -1;
+                _vestPedHandle = -1;
+            }
+
+            SaveNow(nowMs, outgoingPed);
+
+            ResetProfileState(skipInitialSpawnTeleport: true);
+            _activeCharacterKey = key;
+            _activePed = player;
+            _activePedHandle = player.Handle;
+            _savePath = Core.CharacterProfilePolicy.ResolveSavePath(_baseSavePath, key);
+
+            LoadProfileForCurrentCharacter(nowMs, isLiveSwitch: isLiveSwitch);
+
+            Logger.Info("Survival switched to character '{0}' (save={1}).", key, _savePath ?? "(none)");
+            try { Notify.Show("Perfil: " + Core.CharacterProfilePolicy.DisplayName(key)); } catch { }
+        }
+
+        private void LoadProfileForCurrentCharacter(long nowMs, bool isLiveSwitch)
+        {
+            bool hadSave = LoadSave();
+            bool migratedFromLegacy = false;
+            if (!hadSave && !string.IsNullOrEmpty(_baseSavePath)
+                && !string.Equals(_savePath, _baseSavePath, StringComparison.OrdinalIgnoreCase))
+            {
+                bool targetExists = !string.IsNullOrEmpty(_savePath)
+                    && (System.IO.File.Exists(_savePath) || System.IO.File.Exists(SaveFiles.BackupPath(_savePath)));
+                bool legacyExists = System.IO.File.Exists(_baseSavePath)
+                    || System.IO.File.Exists(SaveFiles.BackupPath(_baseSavePath));
+                bool anyNamed = Core.CharacterProfilePolicy.AnyNamedProfileExists(_baseSavePath, System.IO.File.Exists);
+                if (Core.CharacterProfilePolicy.ShouldFallbackToLegacy(targetExists, legacyExists, anyNamed))
+                {
+                    hadSave = LoadFromPath(_baseSavePath);
+                    if (hadSave)
+                    {
+                        migratedFromLegacy = true;
+                        Logger.Info("Migrated legacy survival save to character '{0}'.", _activeCharacterKey);
+                    }
+                }
+            }
+
+            if (!hadSave)
+            {
+                _inventory.Add("Bandage", _config.InitialBandages);
+                _inventory.Add("Antibiotic", _config.InitialAntibiotics);
+                RefreshBackpackCapacity();
+            }
+
+            if (isLiveSwitch)
+                _spawnRestored = true;
+
+            _profileLoaded = true;
+            if (migratedFromLegacy)
+                SaveNow(nowMs, null);
+            MarkSaved(nowMs);
+        }
+
         private bool LoadSave()
         {
             if (string.IsNullOrEmpty(_savePath)) return false;
-            if (Core.SaveFiles.TryReadText(_savePath, out var text) && TryLoadText(text)) return true;
-            if (Core.SaveFiles.TryReadBackupText(_savePath, out var backup) && TryLoadText(backup))
+            return LoadFromPath(_savePath);
+        }
+
+        private bool LoadFromPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            if (Core.SaveFiles.TryReadText(path, out var text) && TryLoadText(text)) return true;
+            if (Core.SaveFiles.TryReadBackupText(path, out var backup) && TryLoadText(backup))
             {
                 Logger.Warning("Save file corrupt; loaded backup.");
                 return true;
@@ -1734,7 +2552,11 @@ namespace Extinction.Survival
             _stats.Blood = SurvivalStats.Clamp01(data.Blood);
             _stats.IsImmune = data.IsImmune;
             _backpackBonus = Math.Max(0, Math.Min(200, data.BackpackBonus));
-            _inventory.MaxPerItem = _baseMaxPerItem + _backpackBonus;
+            if (data.Armor >= 0) _pendingArmorRestore = data.Armor;
+            // Restaura equipamentos ANTES de calcular capacidade/carregar itens:
+            // a mochila equipada no slot libera +30 kg e +50 slots por item.
+            _equipmentSlots.Restore(data.Equipment);
+            RefreshBackpackCapacity();
             _stats.BleedExpiries.Clear();
             for (int i = 0; i < Math.Min(99, data.BleedStacks); i++)
                 _stats.BleedExpiries.Add(nowMs + _config.BleedDurationMs);
@@ -1746,20 +2568,20 @@ namespace Extinction.Survival
             foreach (var kv in data.Items)
             {
                 bool isAmmo = kv.Key.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase);
+                string itemKey = isAmmo ? Core.AmmoCaliberPolicy.NormalizeAmmoId(kv.Key) : kv.Key;
                 int maximum = isAmmo ? MaxStoredWeaponAmmo : _inventory.MaxPerItem;
                 int clamped = Math.Max(0, Math.Min(kv.Value, maximum));
                 if (clamped > 0)
                 {
-                    if (isAmmo) _inventory.AddWithMaximum(kv.Key, clamped, maximum);
-                    else _inventory.Add(kv.Key, clamped);
+                    if (isAmmo) _inventory.AddWithMaximum(itemKey, clamped, maximum);
+                    else _inventory.Add(itemKey, clamped);
                 }
-                if (clamped != kv.Value) Logger.Debug("Save item clamped: {0} {1}->{2}.", kv.Key, kv.Value, clamped);
+                if (clamped != kv.Value) Logger.Debug("Save item clamped: {0} {1}->{2}.", itemKey, kv.Value, clamped);
             }
             _weaponLoadouts.Clear();
             foreach (var kv in data.WeaponLoadouts)
                 _weaponLoadouts[kv.Key] = kv.Value;
             _quickSlots.Restore(data.QuickSlots);
-            _equipmentSlots.Restore(data.Equipment);
             MigrateLegacyConsumableEquipment();
             if (data.HasSpawn) _spawn = new WorldPosition(data.SpawnX, data.SpawnY, data.SpawnZ);
             _pendingArsenal = MigrateUnequippedArsenal(data.Arsenal);
@@ -1800,9 +2622,9 @@ namespace Extinction.Survival
                     }
 
                     int existingWeaponCount = _inventory.Get(itemId);
-                    string ammoId = "AMMO:" + itemId;
+                    string ammoId = Core.AmmoCaliberPolicy.ResolveAmmoId(itemId);
                     int existingAmmo = _inventory.Get(ammoId);
-                    int ammoToStore = Core.WeaponPolicy.IsMeleeWeapon(hash) ? 0 : Math.Max(0, weapon.Value);
+                    int ammoToStore = Core.WeaponPolicy.IsAmmoBearingWeapon(hash) ? Math.Max(0, weapon.Value) : 0;
                     if ((existingWeaponCount == 0 && _inventory.MaxPerItem < 1)
                         || ammoToStore > MaxStoredWeaponAmmo - existingAmmo)
                     {
@@ -1834,8 +2656,10 @@ namespace Extinction.Survival
             {
                 if (slot.IsEmpty || !slot.ItemId.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase))
                     continue;
+                // Keep live ped ammo (-1 sentinel) when no saved [Arsenal] entry exists,
+                // so reloading never wipes bullets down to 0.
                 if (!restore.ContainsKey(slot.ItemId))
-                    restore[slot.ItemId] = 0;
+                    restore[slot.ItemId] = -1;
             }
 
             return restore;
@@ -1856,7 +2680,7 @@ namespace Extinction.Survival
                 try
                 {
                     if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
-                        Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                        RemovePedWeaponAndAmmo(player, hash);
                     if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
                         _pendingWeaponRemovals.RemoveAt(i);
                 }
@@ -1869,20 +2693,14 @@ namespace Extinction.Survival
 
         private void MigrateLegacyConsumableEquipment()
         {
-            int[] legacySlots = { (int)EquipmentSlotType.Vest, (int)EquipmentSlotType.Backpack };
-            foreach (int slotIndex in legacySlots)
-            {
-                string itemId = _equipmentSlots.GetEquipped(slotIndex);
-                if (string.IsNullOrEmpty(itemId)) continue;
-                if (TryUnequipItem(slotIndex))
-                    Logger.Info("Migrated legacy equipped item '{0}' back to inventory.", itemId);
-                else
-                    Logger.Warning("Could not migrate legacy equipped item '{0}' back to inventory.", itemId);
-            }
+            // Both Backpack and Vest are now persistent equippable slots
+            // (granting capacity/armor + visual equipment on the player).
         }
 
         public void Shutdown()
         {
+            try { RemoveBackpackVisual(GamePlayer.TryGetPed()); } catch { }
+            try { RemoveVestVisual(GamePlayer.TryGetPed()); } catch { }
             try { SaveNow((long)System.Environment.TickCount); } catch { }
             try { TrySetSprintEnabled(true); } catch { }
             Logger.Debug("Survival system shut down (H={0:F0} T={1:F0} F={2:F0}).", _stats.Hunger, _stats.Thirst, _stats.Fatigue);

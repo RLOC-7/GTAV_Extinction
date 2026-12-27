@@ -254,6 +254,10 @@ namespace Extinction
                     ctx => new Loot.InventoryHud(ctx),
                     new[] { typeof(Loot.InventoryHud) }),
                 new SystemDescriptor(
+                    "VehicleStorageHud",
+                    ctx => new Loot.VehicleStorageHud(ctx),
+                    new[] { typeof(Loot.VehicleStorageHud) }),
+                new SystemDescriptor(
                     "SurvivalHud",
                     ctx => new SurvivalHud(ctx),
                     new[] { typeof(SurvivalHud) }),
@@ -277,6 +281,10 @@ namespace Extinction
                     "Animals",
                     ctx => new World.AnimalSpawner(ctx),
                     new[] { typeof(World.AnimalSpawner) }),
+                new SystemDescriptor(
+                    "VehicleStorage",
+                    ctx => new Vehicles.VehicleStorageManager(ctx),
+                    new[] { typeof(Vehicles.VehicleStorageManager) }),
                 new SystemDescriptor(
                     "Garage",
                     ctx => new World.VehicleGarage(ctx),

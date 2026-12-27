@@ -47,9 +47,11 @@ namespace Extinction.World.Events.Adapters
 
         public Ped SpawnRaider(WorldPosition pos, float heading, int loadoutIndex)
         {
-            string[] models = Raiders.Models.Length > 0 ? Raiders.Models : new[] { "S_M_M_SECURITY_01" };
-            foreach (var model in models)
+            string[] models = Raiders.Models.Length > 0 ? Raiders.Models : HostileLoadoutPolicy.EliteSkins;
+            int start = _manager._rng.Next(models.Length);
+            for (int i = 0; i < models.Length; i++)
             {
+                var model = models[(start + i) % models.Length];
                 try
                 {
                     var ped = _manager.SpawnPed(model, pos, heading);
@@ -59,7 +61,21 @@ namespace Extinction.World.Events.Adapters
                     try
                     {
                         var gun = _manager._raiderGuns[loadoutIndex % _manager._raiderGuns.Length];
-                        Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)gun, Raiders.Ammo, false, false);
+                        Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)gun, Raiders.Ammo, false, true);
+                        var stats = HostileLoadoutPolicy.RollStats(_manager._rng.NextDouble(), true);
+                        ped.MaxHealth = 220;
+                        ped.Health = 220;
+                        ped.Armor = stats.Armor;
+                        ped.Accuracy = stats.Accuracy;
+                        Function.Call(Hash.SET_PED_SHOOT_RATE, ped, stats.ShootRate);
+                        Function.Call(Hash.SET_PED_COMBAT_ABILITY, ped, stats.CombatAbility);
+                        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 5, true);
+                        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 46, true);
+                        try { Function.Call(Hash.SET_PED_WEAPON_TINT_INDEX, ped, (uint)gun, stats.TintIndex); } catch { }
+                        foreach (uint comp in HostileLoadoutPolicy.GetAttachmentsFor(gun))
+                        {
+                            try { Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, ped, (uint)gun, comp); } catch { }
+                        }
                     }
                     catch (Exception ex) { Logger.Debug("Raider arm failed: {0}", ex.Message); }
                     return ped;

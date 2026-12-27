@@ -81,9 +81,21 @@ namespace Extinction.Zombies
             catch { return false; }
         }
 
-        private void UpdateHunterBlip(ZombieStatus status, Ped ped)
+        private void UpdateHunterBlip(ZombieStatus status, Ped ped, WorldPosition playerPos)
         {
-            bool hunting = ZombieBlipPolicy.ShouldShowHunterBlip(_hunterBlipEnabled,
+            float senseRadius = 0f;
+            try
+            {
+                if (_progressionManager == null) _progressionManager = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (_progressionManager != null) senseRadius = _progressionManager.SenseRevealRadius;
+            }
+            catch { }
+
+            bool sensed = senseRadius > 0f
+                && status.State != ZombieState.Dead
+                && status.Position.DistanceTo(playerPos) <= senseRadius;
+
+            bool hunting = sensed || ZombieBlipPolicy.ShouldShowHunterBlip(_hunterBlipEnabled,
                 PlayerHasMap() && (status.State == ZombieState.Chasing || status.State == ZombieState.Attacking || status.State == ZombieState.Searching));
             if (!_hunterBlips.TryGetValue(status.Id, out var blip) || blip == null)
             {
@@ -93,8 +105,9 @@ namespace Extinction.Zombies
                 {
                     var created = Function.Call<Blip>(Hash.ADD_BLIP_FOR_ENTITY, ped.Handle);
                     created.Sprite = BlipSprite.Standard;
-                    created.Color = BlipColor.Red;
+                    created.Color = sensed ? BlipColor.Orange : BlipColor.Red;
                     created.Name = "Zombie";
+                    created.Scale = sensed ? 0.65f : 0.85f;
                     _hunterBlips[status.Id] = created;
                 }
                 catch { }
@@ -485,7 +498,7 @@ namespace Extinction.Zombies
 
             var nowMs = (long)Environment.TickCount;
             var playerPos = ToWorld(player.Position);
-            if (IsSafePosition(playerPos)) return 0;
+            if (IsMapSafeZone(playerPos)) return 0;
             var spawned = 0;
 
             for (var i = 0; i < count; i++)
@@ -556,7 +569,7 @@ namespace Extinction.Zombies
 
             var nowMs = (long)Environment.TickCount;
             var playerPos = ToWorld(player.Position);
-            if (IsSafePosition(playerPos) || IsPlayerAirborne(player, playerPos))
+            if (IsMapSafeZone(playerPos) || IsPlayerAirborne(player, playerPos))
             {
                 return 0;
             }
@@ -611,12 +624,21 @@ namespace Extinction.Zombies
         /// hordes and events). The spawn is performed lazily through the model
         /// loading pipeline, so this never blocks the main thread.
         /// </summary>
-        private bool IsSafePosition(WorldPosition pos)
+        private bool IsMapSafeZone(WorldPosition pos)
         {
             try
             {
                 if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
-                if (_zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones)) return true;
+                return _zoneManager != null && Zones.ZonePolicy.IsSafePosition(pos, _zoneManager.Zones);
+            }
+            catch { return false; }
+        }
+
+        private bool IsSafePosition(WorldPosition pos)
+        {
+            if (IsMapSafeZone(pos)) return true;
+            try
+            {
                 if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
                 return _shelterManager != null && _shelterManager.IsInTentSafezone(pos);
             }
@@ -1054,7 +1076,7 @@ namespace Extinction.Zombies
                     try { onFire = entity.Ped != null && entity.Ped.IsOnFire; } catch { }
                     if (onFire) status.Health = 0;
                 }
-                UpdateHunterBlip(status, entity.Ped);
+                UpdateHunterBlip(status, entity.Ped, playerPos);
 
                 var target = _targetSelector.ResolveTarget(instance, player, nowMs);
                 var perception = BuildPerception(instance, target, nowMs);
@@ -1613,7 +1635,10 @@ namespace Extinction.Zombies
                 return;
             }
 
-            if (IsSafePosition(playerPos))
+            // Allow zombies to spawn around the player's base tent perimeter;
+            // only block spawning entirely inside map-level Threat=Safe zones.
+            // Candidate checks still keep spawns outside the tent radius.
+            if (IsMapSafeZone(playerPos))
             {
                 return;
             }

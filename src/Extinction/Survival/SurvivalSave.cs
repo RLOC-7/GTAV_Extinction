@@ -15,6 +15,7 @@ namespace Extinction.Survival
         public InfectionStage InfectionStage = InfectionStage.None;
         public bool IsImmune;
         public int BackpackBonus;
+        public int Armor = -1;
         public long InfectionStageLeftMs;
         public float SpawnX;
         public float SpawnY;
@@ -35,7 +36,7 @@ namespace Extinction.Survival
 
     public static class SurvivalSave
     {
-        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items, int backpackBonus = 0, float spawnX = 0, float spawnY = 0, float spawnZ = 0, bool hasSpawn = false, IReadOnlyDictionary<string, int> arsenal = null, long infectionLeftMs = -1, IReadOnlyDictionary<string, string> equipment = null, IReadOnlyDictionary<int, string> quickSlots = null, IReadOnlyDictionary<string, WeaponLoadoutSaveData> weaponLoadouts = null)
+        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items, int backpackBonus = 0, float spawnX = 0, float spawnY = 0, float spawnZ = 0, bool hasSpawn = false, IReadOnlyDictionary<string, int> arsenal = null, long infectionLeftMs = -1, IReadOnlyDictionary<string, string> equipment = null, IReadOnlyDictionary<int, string> quickSlots = null, IReadOnlyDictionary<string, WeaponLoadoutSaveData> weaponLoadouts = null, int armor = -1)
         {
             var sb = new StringBuilder();
             sb.AppendLine("SaveVersion=" + Core.SaveFiles.SaveVersion);
@@ -48,6 +49,7 @@ namespace Extinction.Survival
             sb.AppendLine("InfectionStage=" + stats.InfectionStage);
             sb.AppendLine("IsImmune=" + (stats.IsImmune ? "true" : "false"));
             sb.AppendLine("BackpackBonus=" + Math.Max(0, Math.Min(200, backpackBonus)));
+            if (armor >= 0) sb.AppendLine("Armor=" + Math.Max(0, Math.Min(100, armor)).ToString(CultureInfo.InvariantCulture));
             if (infectionLeftMs >= 0) sb.AppendLine("InfectionLeftMs=" + Math.Max(0, infectionLeftMs));
             if (hasSpawn)
             {
@@ -158,6 +160,12 @@ namespace Extinction.Survival
                         data.BackpackBonus = Math.Max(0, Math.Min(200, bonus));
                         recognized = true;
                     }
+                    else if (key.Equals("Armor", StringComparison.OrdinalIgnoreCase)
+                        && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var armor))
+                    {
+                        data.Armor = Math.Max(0, Math.Min(100, armor));
+                        recognized = true;
+                    }
                     else if (key.Equals("InfectionLeftMs", StringComparison.OrdinalIgnoreCase)
                         && long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var left))
                     {
@@ -187,11 +195,16 @@ namespace Extinction.Survival
                 }
                 else if (section.Equals("Arsenal", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (key.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
-                        && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ammo) && ammo >= 0)
+                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ammo) && ammo >= 0)
                     {
-                        data.Arsenal[key.ToUpperInvariant()] = Math.Min(9999, ammo);
-                        recognized = true;
+                        string normalizedWeapon = key.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
+                            ? key.ToUpperInvariant()
+                            : string.Empty;
+                        if (!string.IsNullOrEmpty(normalizedWeapon))
+                        {
+                            data.Arsenal[normalizedWeapon] = Math.Min(9999, ammo);
+                            recognized = true;
+                        }
                     }
                 }
                 else if (section.Equals("WeaponLoadouts", StringComparison.OrdinalIgnoreCase))

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows.Forms;
 using Extinction.Core;
 using Extinction.Horde;
+using Extinction.Loot;
 using Extinction.Noise;
 using Extinction.Survival;
 using Extinction.Zones;
@@ -53,6 +54,9 @@ namespace Extinction.Debug
         /// <summary>Key closing the inventory panel (default: Backspace, configurable).</summary>
         public Keys InventoryCloseKey { get; set; } = Keys.Back;
 
+        /// <summary>Key toggling the vehicle inventory (default: B, configurable).</summary>
+        public Keys VehicleStorageKey { get; set; } = Keys.B;
+
         private int _sunriseHour = 6;
         private int _sunsetHour = 18;
 
@@ -75,6 +79,7 @@ namespace Extinction.Debug
             FuelKey = ReadKey("Fuel", "FuelKey", FuelKey);
             InventoryKey = ReadKey("Loot", "InventoryKey", InventoryKey);
             InventoryCloseKey = ReadKey("Loot", "InventoryCloseKey", InventoryCloseKey);
+            VehicleStorageKey = ReadKey("Vehicles", "VehicleStorageKey", VehicleStorageKey);
 
             _sunriseHour = _context.Configuration.GetInt("Director", "SunriseHour", 6);
             _sunsetHour = _context.Configuration.GetInt("Director", "SunsetHour", 18);
@@ -158,6 +163,13 @@ namespace Extinction.Debug
                 return;
             }
 
+            // Quando o inventario do veiculo esta aberto, suas proprias teclas
+            // tem prioridade (navegacao, transferencia, fechamento).
+            if (HandleVehicleStorageKey(e.KeyCode, e.Shift))
+            {
+                return;
+            }
+
             if (HandleInventoryKey(e.KeyCode, e.Shift))
             {
                 return;
@@ -171,6 +183,12 @@ namespace Extinction.Debug
                 return;
             }
 
+            if (e.KeyCode == VehicleStorageKey)
+            {
+                TryOpenVehicleStorage();
+                return;
+            }
+
             if (e.KeyCode == Keys.K || e.KeyCode == Keys.U)
             {
                 OpenInventoryTab(Loot.InventoryHud.Tab.Skills, "Skills");
@@ -180,6 +198,12 @@ namespace Extinction.Debug
             if (e.KeyCode == Keys.L)
             {
                 OpenInventoryTab(Loot.InventoryHud.Tab.Achievements, "Achievements");
+                return;
+            }
+
+            if (e.KeyCode == Keys.R)
+            {
+                try { _survivalManager?.TryReloadHeldWeapon(); } catch { }
                 return;
             }
         }
@@ -288,6 +312,83 @@ namespace Extinction.Debug
             if (key == Keys.PageDown) { hud.ChangePage(1); Core.GameAudio.Move(_context.Configuration); return true; }
             if (key == Keys.Enter) { hud.UseSelected(); Core.GameAudio.Select(_context.Configuration); return true; }
             return false;
+        }
+
+        // ====================================================================
+        // Teclas do inventario do veiculo (B abre/fecha, Backspace/Esc fecha,
+        // PgUp/PgDn paginam, Enter confirma quantidade, Shift+Enter move 1).
+        // Navegacao e transferencia por mouse (drag-and-drop, igual a mochila).
+        // ====================================================================
+        private bool HandleVehicleStorageKey(Keys key, bool shift)
+        {
+            VehicleStorageHud hud = null;
+            try { hud = _context.Services.Resolve<Loot.VehicleStorageHud>(); } catch { }
+            if (hud == null || !hud.IsOpen) return false;
+
+            // Fechamento: B ou Esc.
+            if (key == VehicleStorageKey || key == Keys.Escape)
+            {
+                hud.Close();
+                Core.GameAudio.Back(_context.Configuration);
+                return true;
+            }
+
+            // Backspace: apaga digito na confirmacao; fora dela fecha o inventario.
+            if (key == Keys.Back)
+            {
+                if (hud.IsQtyAsking)
+                    hud.HandleQtyBackspace();
+                else
+                {
+                    hud.Close();
+                    Core.GameAudio.Back(_context.Configuration);
+                }
+                return true;
+            }
+
+            // Digitacao de quantidade.
+            var digit = KeyToDigit(key);
+            if (digit >= 0)
+            {
+                hud.HandleQtyKey((char)('0' + digit));
+                return true;
+            }
+
+            // Paginacao (setas nao navegam mais; usa-se o mouse como na mochila).
+            if (key == Keys.PageUp) { hud.ChangePage(-1); return true; }
+            if (key == Keys.PageDown) { hud.ChangePage(1); return true; }
+
+            // Confirmacao / transferencia.
+            if (key == Keys.Enter)
+            {
+                if (shift)
+                    hud.MoveOne();
+                else if (hud.IsQtyAsking)
+                    hud.ConfirmQty();
+                else
+                    hud.RequestQty();
+                return true;
+            }
+
+            return false;
+        }
+
+        private static int KeyToDigit(Keys key)
+        {
+            switch (key)
+            {
+                case Keys.D0: case Keys.NumPad0: return 0;
+                case Keys.D1: case Keys.NumPad1: return 1;
+                case Keys.D2: case Keys.NumPad2: return 2;
+                case Keys.D3: case Keys.NumPad3: return 3;
+                case Keys.D4: case Keys.NumPad4: return 4;
+                case Keys.D5: case Keys.NumPad5: return 5;
+                case Keys.D6: case Keys.NumPad6: return 6;
+                case Keys.D7: case Keys.NumPad7: return 7;
+                case Keys.D8: case Keys.NumPad8: return 8;
+                case Keys.D9: case Keys.NumPad9: return 9;
+                default: return -1;
+            }
         }
 
         private static int QuickSlotIndex(Keys key)
@@ -472,6 +573,63 @@ namespace Extinction.Debug
             catch (Exception ex)
             {
                 _context.Logger.Debug("Fuel hotkey failed: {0}", ex.Message);
+            }
+        }
+
+        private void TryOpenVehicleStorage()
+        {
+            try
+            {
+                var hud = _context.Services.Resolve<Loot.VehicleStorageHud>();
+                if (hud == null) return;
+                var storageManager = _context.Services.Resolve<Vehicles.VehicleStorageManager>();
+                if (storageManager == null) return;
+
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists()) return;
+
+                Vehicle veh = null;
+                if (player.IsInVehicle())
+                {
+                    veh = player.CurrentVehicle;
+                    if (veh != null && Vehicles.VehicleStorageManager.IsVehicleDestroyed(veh))
+                    {
+                        Notify("Veiculo destruido! Nao e possivel acessar o inventario.");
+                        return;
+                    }
+                }
+                else
+                {
+                    bool sawDestroyed = false;
+                    float bestDist = float.MaxValue;
+                    foreach (var candidate in GTA.World.GetNearbyVehicles(player.Position, 3.5f))
+                    {
+                        if (candidate == null || !candidate.Exists()) continue;
+                        if (Vehicles.VehicleStorageManager.IsVehicleDestroyed(candidate))
+                        {
+                            sawDestroyed = true;
+                            continue;
+                        }
+                        float d = player.Position.DistanceTo(candidate.Position);
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            veh = candidate;
+                        }
+                    }
+                    if (veh == null && sawDestroyed)
+                    {
+                        Notify("Veiculo destruido! Nao e possivel acessar o inventario.");
+                        return;
+                    }
+                }
+
+                if (veh == null || !veh.Exists()) return;
+                hud.OpenForVehicle(veh);
+            }
+            catch (Exception ex)
+            {
+                _context.Logger.Debug("Open vehicle storage failed: {0}", ex.Message);
             }
         }
 

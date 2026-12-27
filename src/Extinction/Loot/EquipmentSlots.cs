@@ -160,6 +160,14 @@ namespace Extinction.Loot
             return false;
         }
 
+        /// <summary>Verifica se há um item equipado no slot do tipo informado.</summary>
+        public bool IsEquipped(EquipmentSlotType type)
+        {
+            for (int i = 0; i < _slots.Length; i++)
+                if (_slots[i].Type == type && _slots[i].IsEquipped) return true;
+            return false;
+        }
+
         /// <summary>Tenta equipar o item no primeiro slot compatível disponível.</summary>
         /// <returns>Índice do slot onde foi equipado, ou -1 se nenhum slot aceita.</returns>
         public int Equip(string itemId)

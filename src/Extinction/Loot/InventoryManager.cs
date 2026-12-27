@@ -18,7 +18,10 @@ namespace Extinction.Loot
         public IReadOnlyList<EquipmentSlot> EquipmentSlots => Survival()?.EquipmentSlots ?? Array.Empty<EquipmentSlot>();
         public IReadOnlyList<InventorySlot> HotbarSlots => GetHotbarSlots();
         public double CurrentWeightKg => CalculateWeight();
-        public double CapacityKg => InventoryWeight.CapacityKg(BackpackBonus);
+        public double CapacityKg => InventoryWeight.CapacityKg(
+            BackpackBonus,
+            Survival()?.IsBackpackEquipped ?? false,
+            Survival()?.StrengthSkillBonus() ?? 0.0);
         public double WeightFraction => CapacityKg > 0 ? CurrentWeightKg / CapacityKg : 0;
         public bool IsOverEncumbered => CapacityKg > 0 && CurrentWeightKg > CapacityKg;
 
@@ -44,8 +47,14 @@ namespace Extinction.Loot
             Registrar("backpack", "Mochila", InventoryItemType.Equipment, 1.0, 1);
             Registrar("WEAPON_PISTOL", "Pistola", InventoryItemType.Weapon, 3.0, 1, "items/weapon_pistol.png");
             Registrar("WEAPON_CARBINERIFLE", "Carabina", InventoryItemType.Weapon, 4.0, 1, "items/weapon_carbinerifle.png");
-            Registrar("AMMO:WEAPON_PISTOL", "Municao 9mm", InventoryItemType.Ammo, 0.02, 500);
-            Registrar("AMMO:WEAPON_CARBINERIFLE", "Municao 5.56", InventoryItemType.Ammo, 0.03, 500);
+            Registrar(AmmoCaliberPolicy.Caliber9mm, "Balas 9mm", InventoryItemType.Ammo, 0.02, 500);
+            Registrar(AmmoCaliberPolicy.Caliber45Acp, "Balas .45 ACP", InventoryItemType.Ammo, 0.02, 500);
+            Registrar(AmmoCaliberPolicy.Caliber50Cal, "Balas .50", InventoryItemType.Ammo, 0.03, 500);
+            Registrar(AmmoCaliberPolicy.Caliber556, "Balas 5.56mm", InventoryItemType.Ammo, 0.025, 500);
+            Registrar(AmmoCaliberPolicy.Caliber762, "Balas 7.62mm", InventoryItemType.Ammo, 0.03, 500);
+            Registrar(AmmoCaliberPolicy.Caliber12g, "Balas 12g", InventoryItemType.Ammo, 0.04, 500);
+            Registrar(AmmoCaliberPolicy.CaliberSniper, "Balas Sniper", InventoryItemType.Ammo, 0.04, 500);
+            Registrar(AmmoCaliberPolicy.CaliberHeavy, "Balas Pesada", InventoryItemType.Ammo, 0.15, 200);
         }
 
         public void Registrar(string id, string displayName, InventoryItemType type, double unitKg, int maxStack = 99, string iconFile = null)

@@ -21,7 +21,10 @@ namespace Extinction.Progression
         private Survivors.SurvivorManager _survivorManager;
         private Shelter.ShelterManager _shelterManager;
 
+        private string _baseSavePath;
         private string _savePath;
+        private string _activeCharacterKey = Core.CharacterProfilePolicy.DefaultKey;
+        private bool _profileLoaded;
         private long _lastSaveMs;
         private string _savedSnapshot = string.Empty;
         private long _lastTickMs;
@@ -54,6 +57,58 @@ namespace Extinction.Progression
             return Math.Min(0.5, SkillPoints(SkillId.Engineering) * _config.SkillStep);
         }
 
+        public float SenseRevealRadius => VanillaStatsPolicy.SenseRevealRadius(SkillPoints(SkillId.Senses), _config.SkillMax);
+
+        public float LootSenseRadius => VanillaStatsPolicy.LootSenseRadius(SkillPoints(SkillId.Scavenging), _config.SkillMax);
+
+        public double InfectionChanceScale => VanillaStatsPolicy.InfectionChanceScale(SkillBonus(SkillId.Medical));
+
+        public double BleedChanceScale => VanillaStatsPolicy.BleedChanceScale(SkillBonus(SkillId.Medical));
+
+        private int _syncedVanillaPedHandle = -1;
+
+        private void SyncAllVanillaStats(Ped player)
+        {
+            if (player == null || !player.Exists()) return;
+            var kind = GamePlayer.DetectPedKind(player);
+            if (kind == PlayerPedKind.Other) return;
+            foreach (SkillId skill in Enum.GetValues(typeof(SkillId)))
+                ApplyVanillaStatForSkill(player, kind, skill);
+            _syncedVanillaPedHandle = player.Handle;
+        }
+
+        private void ApplyVanillaStatForSkill(Ped player, PlayerPedKind kind, SkillId skill)
+        {
+            var stat = VanillaStatsPolicy.StatFor(skill);
+            if (stat == VanillaStatType.None) return;
+            string statName = VanillaStatsPolicy.StatName(kind, stat);
+            if (string.IsNullOrEmpty(statName)) return;
+            int points = SkillPoints(skill);
+            if (points <= 0) return;
+
+            try
+            {
+                int hash = Game.GenerateHash(statName);
+                int target = VanillaStatsPolicy.TargetStatValue(points, _config.SkillMax);
+                int current = 0;
+                using (var outArg = new GTA.Native.OutputArgument())
+                {
+                    GTA.Native.Function.Call(GTA.Native.Hash.STAT_GET_INT, hash, outArg, -1);
+                    current = outArg.GetResult<int>();
+                }
+                int merged = VanillaStatsPolicy.MergeVanillaStat(current, target);
+                if (merged > current)
+                {
+                    GTA.Native.Function.Call(GTA.Native.Hash.STAT_SET_INT, hash, merged, true);
+                    Logger.Debug("Vanilla stat synced: {0} {1} -> {2}", statName, current, merged);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Vanilla stat sync failed for {0}: {1}", statName, ex.Message);
+            }
+        }
+
         private Logger Logger => _context.Logger;
 
         public void Initialize()
@@ -80,9 +135,17 @@ namespace Extinction.Progression
             };
 
             var configPath = cfg.FilePath;
-            _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_progression.ini") : null;
-            LoadSave();
-            MarkSaved((long)Environment.TickCount);
+            _baseSavePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_progression.ini") : null;
+            _savePath = _baseSavePath;
+            var initialPlayer = GamePlayer.TryGetPed();
+            if (initialPlayer != null && initialPlayer.Exists() && !GamePlayer.IsSwitchInProgress())
+            {
+                EnsureCharacterProfile(initialPlayer, Environment.TickCount);
+            }
+            else
+            {
+                MarkSaved((long)Environment.TickCount);
+            }
 
             try
             {
@@ -90,16 +153,19 @@ namespace Extinction.Progression
                 if (_zoneManager != null) _zoneManager.ZoneChanged += OnZoneChanged;
             }
             catch { }
-            Logger.Info("Progression initialized (level={0}, xp={1}).", _state.Level, _state.TotalXp);
+            Logger.Info("Progression initialized (char={0}, level={1}, xp={2}).", _activeCharacterKey, _state.Level, _state.TotalXp);
         }
 
         public void Tick()
         {
             if (!_context.Configuration.GetBool("Progression", "Enabled", true)) return;
+            if (GamePlayer.IsSwitchInProgress()) return;
             var player = GamePlayer.TryGetPed(_context.Logger);
             if (player == null || !player.Exists() || player.IsDead) return;
             long nowMs = Environment.TickCount;
-            if (_firstTick) { _firstTick = false; _lastTickMs = nowMs; return; }
+            EnsureCharacterProfile(player, nowMs);
+            if (_firstTick) { _firstTick = false; _lastTickMs = nowMs; SyncAllVanillaStats(player); return; }
+            if (_syncedVanillaPedHandle != player.Handle) SyncAllVanillaStats(player);
             double deltaSec = Math.Max(0, Core.GameClock.ElapsedMs(nowMs, _lastTickMs) / 1000.0);
             _lastTickMs = nowMs;
 
@@ -136,7 +202,16 @@ namespace Extinction.Progression
 
         public bool SpendSkillPoint(SkillId skill)
         {
-            return ProgressionPolicy.SpendPoint(_state, _config, skill);
+            if (!ProgressionPolicy.SpendPoint(_state, _config, skill)) return false;
+            try
+            {
+                var player = GamePlayer.TryGetPed();
+                if (player != null && player.Exists())
+                    ApplyVanillaStatForSkill(player, GamePlayer.DetectPedKind(player), skill);
+            }
+            catch { }
+            SaveNow(Environment.TickCount);
+            return true;
         }
 
         public bool AddDebugXp(int amount)
@@ -281,9 +356,63 @@ namespace Extinction.Progression
 
         private string Snapshot()
         {
-            return _state.TotalXp + "|" + _state.Level + "|" + _state.XpIntoLevel + "|" + _state.FreePoints
+            int skillSum = 0;
+            foreach (var kv in _state.Skills) skillSum += kv.Value;
+            return _activeCharacterKey + "|" + _state.TotalXp + "|" + _state.Level + "|" + _state.XpIntoLevel + "|" + _state.FreePoints
                 + "|" + _state.Kills + "|" + _state.Loots + "|" + _state.Crafts + "|" + _state.Rescues
-                + "|" + _state.Achievements.Count + "|" + _state.DiscoveredZones.Count;
+                + "|" + _state.Achievements.Count + "|" + _state.DiscoveredZones.Count
+                + "|" + _state.Skills.Count + "|" + skillSum;
+        }
+
+        private void EnsureCharacterProfile(Ped player, long nowMs)
+        {
+            if (player == null || !player.Exists()) return;
+            string key = CharacterProfilePolicy.KeyFor(GamePlayer.DetectPedKind(player));
+            if (!_profileLoaded)
+            {
+                _activeCharacterKey = key;
+                _savePath = CharacterProfilePolicy.ResolveSavePath(_baseSavePath, key);
+                LoadProfile(nowMs);
+                _profileLoaded = true;
+                SyncAllVanillaStats(player);
+                return;
+            }
+
+            if (string.Equals(_activeCharacterKey, key, StringComparison.OrdinalIgnoreCase)) return;
+
+            SaveNow(nowMs);
+            _state.Reset();
+            _survivalAccumSec = 0;
+            _syncedVanillaPedHandle = -1;
+            _activeCharacterKey = key;
+            _savePath = CharacterProfilePolicy.ResolveSavePath(_baseSavePath, key);
+            LoadProfile(nowMs);
+            SyncAllVanillaStats(player);
+            Logger.Info("Progression switched to character '{0}' (level={1}, xp={2}).", key, _state.Level, _state.TotalXp);
+        }
+
+        private void LoadProfile(long nowMs)
+        {
+            bool loaded = LoadSave();
+            if (!loaded && !string.IsNullOrEmpty(_baseSavePath)
+                && !string.Equals(_savePath, _baseSavePath, StringComparison.OrdinalIgnoreCase))
+            {
+                bool targetExists = !string.IsNullOrEmpty(_savePath)
+                    && (System.IO.File.Exists(_savePath) || System.IO.File.Exists(SaveFiles.BackupPath(_savePath)));
+                bool legacyExists = System.IO.File.Exists(_baseSavePath)
+                    || System.IO.File.Exists(SaveFiles.BackupPath(_baseSavePath));
+                bool anyNamed = CharacterProfilePolicy.AnyNamedProfileExists(_baseSavePath, System.IO.File.Exists);
+                if (CharacterProfilePolicy.ShouldFallbackToLegacy(targetExists, legacyExists, anyNamed))
+                {
+                    if (LoadFromPath(_baseSavePath))
+                    {
+                        Logger.Info("Migrated legacy progression save to character '{0}'.", _activeCharacterKey);
+                        SaveNow(nowMs);
+                        return;
+                    }
+                }
+            }
+            MarkSaved(nowMs);
         }
 
         private void MarkSaved(long nowMs)
@@ -294,7 +423,7 @@ namespace Extinction.Progression
 
         private void SaveIfDirty(long nowMs)
         {
-            if (string.IsNullOrEmpty(_savePath)) return;
+            if (!_profileLoaded || string.IsNullOrEmpty(_savePath)) return;
             if (Core.GameClock.ElapsedMs(nowMs, _lastSaveMs) < 5000) return;
             if (Snapshot() == _savedSnapshot) return;
             SaveNow(nowMs);
@@ -302,7 +431,7 @@ namespace Extinction.Progression
 
         private void SaveNow(long nowMs)
         {
-            if (string.IsNullOrEmpty(_savePath)) return;
+            if (!_profileLoaded || string.IsNullOrEmpty(_savePath)) return;
             try
             {
                 Core.SaveFiles.WriteAtomic(_savePath, ProgressionSave.Serialize(_state));
@@ -311,18 +440,26 @@ namespace Extinction.Progression
             catch (Exception ex) { Logger.Debug("Progression save failed: {0}", ex.Message); }
         }
 
-        private void LoadSave()
+        private bool LoadSave()
         {
-            if (string.IsNullOrEmpty(_savePath)) return;
-            if (Core.SaveFiles.TryReadText(_savePath, out var text) && TryLoadText(text)) return;
-            if (Core.SaveFiles.TryReadBackupText(_savePath, out var backup) && TryLoadText(backup))
+            if (string.IsNullOrEmpty(_savePath)) return false;
+            return LoadFromPath(_savePath);
+        }
+
+        private bool LoadFromPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            if (Core.SaveFiles.TryReadText(path, out var text) && TryLoadText(text)) return true;
+            if (Core.SaveFiles.TryReadBackupText(path, out var backup) && TryLoadText(backup))
             {
                 Logger.Warning("Progression save corrupt; loaded backup.");
+                return true;
             }
-            else if (text != null || backup != null)
+            if (text != null || backup != null)
             {
                 Logger.Warning("Progression save corrupt and no backup; starting fresh.");
             }
+            return false;
         }
 
         private bool TryLoadText(string text)

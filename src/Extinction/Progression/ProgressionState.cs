@@ -10,7 +10,12 @@ namespace Extinction.Progression
         Scavenging = 2,
         Medical = 3,
         Engineering = 4,
-        Stealth = 5
+        Stealth = 5,
+        Shooting = 6,
+        Driving = 7,
+        Flying = 8,
+        LungCapacity = 9,
+        Senses = 10
     }
 
     public sealed class ProgressionState
@@ -27,5 +32,21 @@ namespace Extinction.Progression
         public int Crafts;
         public int ZonesDiscovered;
         public int Rescues;
+
+        public void Reset()
+        {
+            TotalXp = 0;
+            Level = 1;
+            XpIntoLevel = 0;
+            FreePoints = 0;
+            Skills.Clear();
+            Achievements.Clear();
+            DiscoveredZones.Clear();
+            Kills = 0;
+            Loots = 0;
+            Crafts = 0;
+            ZonesDiscovered = 0;
+            Rescues = 0;
+        }
     }
 }

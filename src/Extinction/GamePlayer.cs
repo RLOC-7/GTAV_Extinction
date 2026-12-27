@@ -60,5 +60,29 @@ namespace Extinction
 
             return ped;
         }
+
+        /// <summary>True while GTA V is performing a Story Mode character switch animation.</summary>
+        public static bool IsSwitchInProgress()
+        {
+            try { return Function.Call<bool>(Hash.IS_PLAYER_SWITCH_IN_PROGRESS); }
+            catch { return false; }
+        }
+
+        public static PlayerPedKind DetectPedKind(Ped player)
+        {
+            if (player == null) return PlayerPedKind.Other;
+            try
+            {
+                if (!player.Exists()) return PlayerPedKind.Other;
+                int hash = player.Model.Hash;
+                if (hash == new Model("mp_m_freemode_01").Hash || hash == new Model("mp_f_freemode_01").Hash)
+                    return PlayerPedKind.Freemode;
+                if (hash == new Model("player_zero").Hash) return PlayerPedKind.Michael;
+                if (hash == new Model("player_one").Hash) return PlayerPedKind.Franklin;
+                if (hash == new Model("player_two").Hash) return PlayerPedKind.Trevor;
+            }
+            catch { }
+            return PlayerPedKind.Other;
+        }
     }
 }

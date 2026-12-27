@@ -91,6 +91,27 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void RoundTripPreservesArmorAndVestEquipment()
+        {
+            var equipment = new Dictionary<string, string>
+            {
+                { "Vest", "VEST" },
+                { "Backpack", "BACKPACK" }
+            };
+            string text = SurvivalSave.Serialize(
+                new SurvivalStats(),
+                new Dictionary<string, int>(),
+                equipment: equipment,
+                armor: 72);
+
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(text, data));
+            Assert.Equal(72, data.Armor);
+            Assert.Equal("VEST", data.Equipment["Vest"]);
+            Assert.Equal("BACKPACK", data.Equipment["Backpack"]);
+        }
+
+        [Fact]
         public void RoundTripPreservesQuickSlotAssignments()
         {
             var stats = new SurvivalStats();
@@ -111,7 +132,8 @@ namespace Extinction.Tests
         public void ArsenalSectionRejectsNonWeapons()
         {
             var data = new SurvivalSaveData();
-            Assert.True(SurvivalSave.TryParse("[Arsenal]\nWEAPON_PISTOL=60\nCannedFood=3\nWEAPON_X=-5\n", data));
+            Assert.True(SurvivalSave.TryParse(
+                "[Arsenal]\nWEAPON_PISTOL=60\nCannedFood=3\nWEAPON_X=-5\n", data));
             Assert.Equal(60, data.Arsenal["WEAPON_PISTOL"]);
             Assert.False(data.Arsenal.ContainsKey("CannedFood"));
             Assert.False(data.Arsenal.ContainsKey("WEAPON_X"));

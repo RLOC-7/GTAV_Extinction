@@ -50,6 +50,17 @@ namespace Extinction.Loot
             return true;
         }
 
+        public void Clear()
+        {
+            if (_counts.Count == 0)
+            {
+                Version++;
+                return;
+            }
+            _counts.Clear();
+            Version++;
+        }
+
         public IReadOnlyDictionary<string, int> Counts => _counts;
     }
 }

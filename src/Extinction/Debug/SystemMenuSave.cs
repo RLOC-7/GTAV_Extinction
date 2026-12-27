@@ -15,8 +15,21 @@ namespace Extinction.Debug
         /// </summary>
         public static bool TryParse(string text, bool defaultInfection, bool defaultBlackout, out bool infection, out bool blackout)
         {
+            return TryParse(text, defaultInfection, defaultBlackout, false, out infection, out blackout, out _);
+        }
+
+        public static bool TryParse(
+            string text,
+            bool defaultInfection,
+            bool defaultBlackout,
+            bool defaultBuildEditMode,
+            out bool infection,
+            out bool blackout,
+            out bool buildEditMode)
+        {
             infection = defaultInfection;
             blackout = defaultBlackout;
+            buildEditMode = defaultBuildEditMode;
             if (string.IsNullOrWhiteSpace(text)) return false;
 
             bool found = false;
@@ -46,6 +59,11 @@ namespace Extinction.Debug
                     blackout = ParseBool(value, blackout);
                     found = true;
                 }
+                else if (key.Equals("BuildEditMode", StringComparison.OrdinalIgnoreCase))
+                {
+                    buildEditMode = ParseBool(value, buildEditMode);
+                    found = true;
+                }
             }
 
             return found;
@@ -54,9 +72,15 @@ namespace Extinction.Debug
         /// <summary>Formats the sidecar text (caller prepends the save version).</summary>
         public static string Format(bool infection, bool blackout)
         {
+            return Format(infection, blackout, false);
+        }
+
+        public static string Format(bool infection, bool blackout, bool buildEditMode)
+        {
             return "[System]\r\n"
                 + "Infection=" + (infection ? "true" : "false") + "\r\n"
-                + "Blackout=" + (blackout ? "true" : "false") + "\r\n";
+                + "Blackout=" + (blackout ? "true" : "false") + "\r\n"
+                + "BuildEditMode=" + (buildEditMode ? "true" : "false") + "\r\n";
         }
 
         public static bool ParseBool(string raw, bool fallback)

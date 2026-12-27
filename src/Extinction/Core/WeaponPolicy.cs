@@ -9,6 +9,36 @@ namespace Extinction.Core
     /// </summary>
     public static class WeaponPolicy
     {
+        /// <summary>
+        /// Apenas armas de fogo possuem munição AMMO:* no inventário.
+        /// Exclui corpos a corpos, arremessáveis, PetroCan (galão de gasolina)
+        /// e itens sem munição, evitando entradas AMMO:WEAPON_PETROLCAN e
+        /// scans desperdiçados de munição que nunca é usada.
+        /// </summary>
+        public static bool IsAmmoBearingWeapon(WeaponHash hash)
+        {
+            if (hash == WeaponHash.Unarmed || IsMeleeWeapon(hash)) return false;
+            switch (hash)
+            {
+                case WeaponHash.PetrolCan:
+                case WeaponHash.FireExtinguisher:
+                case WeaponHash.Molotov:
+                case WeaponHash.Grenade:
+                case WeaponHash.StickyBomb:
+                case WeaponHash.PipeBomb:
+                case WeaponHash.Flare:
+                case WeaponHash.SmokeGrenade:
+                case WeaponHash.BZGas:
+                case WeaponHash.ProximityMine:
+                case WeaponHash.Snowball:
+                case WeaponHash.Ball:
+                case WeaponHash.Parachute:
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
         public static bool IsMeleeWeapon(WeaponHash hash)
         {
             switch (hash)

@@ -78,11 +78,16 @@ namespace Extinction.Loot
                 case "PARKMETER": return "Parquimetro";
                 case "LOCKPICK": return "Gazua";
                 case "JERRYCAN": return "Galao de gasolina";
+                case "EMPTYJERRYCAN": return "Galao vazio";
                 case "NAILS": return "Pregos";
                 case "BARBEDWIRE": return "Arame farpado";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
+            {
+                var caliberLabel = Core.AmmoCaliberPolicy.DisplayName(id);
+                if (!string.IsNullOrEmpty(caliberLabel)) return caliberLabel;
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));
+            }
             if (id.StartsWith("WEAPON_", System.StringComparison.OrdinalIgnoreCase))
                 return ShortWeapon(id);
             return id;
@@ -152,6 +157,7 @@ namespace Extinction.Loot
                 case "FLASHLIGHT": return "Lanterna";
                 case "GRENADE": return "Granada";
                 case "PIPEBOMB": return "Bomba caseira";
+                case "PETROLCAN": return "Galao de gasolina";
                 default:
                     return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(
                         name.Replace('_', ' ').ToLowerInvariant());

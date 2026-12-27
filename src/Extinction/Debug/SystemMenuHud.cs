@@ -24,6 +24,7 @@ namespace Extinction.Debug
         private NativeMenu _menu;
         private NativeCheckboxItem _infectionItem;
         private NativeCheckboxItem _blackoutItem;
+        private NativeCheckboxItem _buildEditItem;
         private NativeMenu _vehicleMenu;
         private readonly NativeItem[] _vehicleSlotItems = new NativeItem[World.VehicleGarage.MaxSlots];
         private NativeMenu _partyMenu;
@@ -99,6 +100,10 @@ namespace Extinction.Debug
             _blackoutItem.CheckboxChanged += (sender, e) => SetBlackout(!_blackout);
             _menu.Add(_blackoutItem);
 
+            _buildEditItem = new NativeCheckboxItem("Modo edicao construcao", false);
+            _buildEditItem.CheckboxChanged += (sender, e) => SetBuildEditMode(_buildEditItem.Checked);
+            _menu.Add(_buildEditItem);
+
             _vehicleMenu = new NativeMenu("Veiculos", "Garagem");
             _pool.Add(_vehicleMenu);
             MenuShell.WireSubmenu("Veiculos", _vehicleMenu, _shell, HideMain, SuppressRestore, RestoreMain);
@@ -164,6 +169,7 @@ namespace Extinction.Debug
 
             MenuShell.ApplyTheme(_infectionItem, _theme);
             MenuShell.ApplyTheme(_blackoutItem, _theme);
+            MenuShell.ApplyTheme(_buildEditItem, _theme);
 
             _infectionItem.Checked = CurrentInfection();
 
@@ -248,6 +254,12 @@ namespace Extinction.Debug
                     _infectionItem.Checked = infection.IsEnabled;
                 }
 
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                if (shelter != null && _buildEditItem != null && _buildEditItem.Checked != shelter.BuildEditMode)
+                {
+                    _buildEditItem.Checked = shelter.BuildEditMode;
+                }
+
                 var garage = _context.Services.Resolve<World.VehicleGarage>();
                 for (int i = 0; i < _vehicleSlotItems.Length; i++)
                 {
@@ -329,6 +341,22 @@ namespace Extinction.Debug
             );
         }
 
+        private bool _buildEditMode;
+
+        private void SetBuildEditMode(bool enabled)
+        {
+            _buildEditMode = enabled;
+            try
+            {
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                shelter?.SetBuildEditMode(enabled);
+            }
+            catch { }
+            SaveToggles();
+            Logger.Info("Build edit mode {0}.", enabled ? "ON" : "OFF");
+            Notification.Show("Modo edicao construcao " + (enabled ? "ON" : "OFF"));
+        }
+
         private static void ApplyBlackoutState(bool enabled)
         {
             // Single source of truth lives in BlackoutManager (city +
@@ -361,14 +389,22 @@ namespace Extinction.Debug
 
                 text = Core.SaveMigration.Migrate(text);
                 bool curInfection = CurrentInfection();
-                if (!SystemMenuSave.TryParse(text, curInfection, _blackout, out var infection, out var blackout)) return;
+                if (!SystemMenuSave.TryParse(text, curInfection, _blackout, _buildEditMode, out var infection, out var blackout, out var buildEditMode)) return;
 
                 var manager = _context.Services.Resolve<Zombies.Infection.InfectionManager>();
                 if (manager != null) manager.SetEnabled(infection);
                 if (_infectionItem != null) _infectionItem.Checked = infection;
                 if (_blackoutItem != null) _blackoutItem.Checked = blackout;
+                if (_buildEditItem != null) _buildEditItem.Checked = buildEditMode;
                 _blackout = blackout;
-                Logger.Info("System menu toggles restored (infection={0}, blackout={1}).", infection, blackout);
+                _buildEditMode = buildEditMode;
+                try
+                {
+                    var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                    shelter?.SetBuildEditMode(buildEditMode);
+                }
+                catch { }
+                Logger.Info("System menu toggles restored (infection={0}, blackout={1}, buildEditMode={2}).", infection, blackout, buildEditMode);
             }
             catch (Exception ex)
             {
@@ -382,7 +418,7 @@ namespace Extinction.Debug
             try
             {
                 string text = "SaveVersion=" + Core.SaveFiles.SaveVersion + "\r\n"
-                    + SystemMenuSave.Format(CurrentInfection(), _blackout);
+                    + SystemMenuSave.Format(CurrentInfection(), _blackout, _buildEditMode);
                 Core.SaveFiles.WriteAtomic(_savePath, text);
             }
             catch (Exception ex)

@@ -1151,8 +1151,16 @@ namespace Extinction.Survivors
             }
             if (modelName == null)
             {
-                if (config.PedModels.Length == 0) return null;
-                modelName = config.PedModels[_random.Next(config.PedModels.Length)];
+                if (hostile || type == SurvivorType.Bandit)
+                {
+                    bool elite = type == SurvivorType.Military;
+                    modelName = World.HostileLoadoutPolicy.PickSkin(_random.NextDouble(), elite);
+                }
+                else
+                {
+                    if (config.PedModels.Length == 0) return null;
+                    modelName = config.PedModels[_random.Next(config.PedModels.Length)];
+                }
             }
 
             Ped ped;
@@ -1204,7 +1212,7 @@ namespace Extinction.Survivors
             {
                 status.WeaponName = !string.IsNullOrEmpty(weaponOverride) ? weaponOverride : PickLoadoutWeapon();
                 ArmPed(ped, status.WeaponName, _random.Next(_loadoutAmmoMin, _loadoutAmmoMax + 1));
-                try { Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 5, true); } catch { }
+                ApplyHostileCombatSetup(ped, type == SurvivorType.Military, status.WeaponName);
             }
             else
             {
@@ -1242,6 +1250,32 @@ namespace Extinction.Survivors
         {
             if (_loadoutWeapons.Count == 0) return "WEAPON_PISTOL";
             return _loadoutWeapons[_random.Next(_loadoutWeapons.Count)];
+        }
+
+        private void ApplyHostileCombatSetup(Ped ped, bool elite, string weaponName)
+        {
+            if (ped == null || !ped.Exists()) return;
+            try
+            {
+                var stats = World.HostileLoadoutPolicy.RollStats(_random.NextDouble(), elite);
+                ped.Armor = stats.Armor;
+                ped.Accuracy = stats.Accuracy;
+                Function.Call(Hash.SET_PED_SHOOT_RATE, ped, stats.ShootRate);
+                Function.Call(Hash.SET_PED_COMBAT_ABILITY, ped, stats.CombatAbility);
+                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 5, true);
+                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 46, true);
+                Function.Call(Hash.SET_PED_RANDOM_COMPONENT_VARIATION, ped, 0);
+                Function.Call(Hash.SET_PED_RANDOM_PROPS, ped, 0);
+                if (TryParseWeapon(weaponName, out var hash))
+                {
+                    try { Function.Call(Hash.SET_PED_WEAPON_TINT_INDEX, ped, (uint)hash, stats.TintIndex); } catch { }
+                    foreach (uint comp in World.HostileLoadoutPolicy.GetAttachmentsFor(hash))
+                    {
+                        try { Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, ped, (uint)hash, comp); } catch { }
+                    }
+                }
+            }
+            catch (Exception ex) { Logger.Debug("Hostile combat setup failed: {0}", ex.Message); }
         }
 
         public bool ArmPedRandom(Ped ped)

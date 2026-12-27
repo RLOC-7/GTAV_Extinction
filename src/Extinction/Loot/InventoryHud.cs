@@ -13,7 +13,7 @@ using Font = GTA.UI.Font;
 
 namespace Extinction.Loot
 {
-    public sealed class InventoryHud : IGameSystem, IFrequencyTickable
+    public sealed class InventoryHud : FrontendHudBase, IGameSystem, IFrequencyTickable
     {
         private enum FrontendSlotKind
         {
@@ -23,7 +23,6 @@ namespace Extinction.Loot
             QuickSlot
         }
 
-        private readonly GameContext _context;
         private SurvivalManager _survivalManager;
         private InventoryManager _inventoryManager;
         public enum Tab
@@ -46,7 +45,7 @@ namespace Extinction.Loot
         private static readonly string[] NavigationLabels = { "MOCHILA", "SKILLS", "CRAFT", "CONQUISTAS" };
 
         private const int SkillCols = 2;
-        private const int SkillRows = 3;
+        private const int SkillRows = 6;
         private static readonly int SkillCount = Enum.GetValues(typeof(Progression.SkillId)).Length;
         private const int AchCols = 1;
         private const int AchRows = 8;
@@ -72,22 +71,13 @@ namespace Extinction.Loot
         private List<Recipe> _basicRecipes = new List<Recipe>();
         private readonly List<Progression.AchievementDef> _frontendAchievements = new List<Progression.AchievementDef>();
         private int _achievementFilter;
-        private MenuTheme _theme = MenuTheme.Default();
         private Tab _tab = Tab.Grid;
         private int _gridCols = 5;
         private int _gridRows = 3;
         private string _rankDir;
         private readonly ItemIconCache _icons = new ItemIconCache();
-        private readonly ItemIconCache _frontendIcons = new ItemIconCache();
 
         private const int CraftGridRows = CraftRows;
-        // Frontend uses a 1920x1080 virtual canvas; CustomSprite.ScaledDraw uses 1280x720.
-        private const float FrontendToSpriteScale = 1280f / 1920f;
-        private const float FrontendWidth = 1240f;
-        private const float FrontendHeight = 790f;
-        private const float FrontendLeftWidth = 860f;
-        private const float FrontendRightWidth = 360f;
-        private const float FrontendGap = 20f;
 
         private readonly RectangleF[] _frontendTabs = new RectangleF[4];
         private readonly RectangleF[] _frontendCategories = new RectangleF[6];
@@ -100,11 +90,6 @@ namespace Extinction.Loot
         private readonly RectangleF[] _frontendAchievementFilters = new RectangleF[3];
         private RectangleF _frontendSkillAction;
         private RectangleF _frontendCraftAction;
-        private float _frontendWidth = 1920f;
-        private float _frontendHeight = 1080f;
-        private float _frontendScale = 1f;
-        private float _frontendOriginX;
-        private float _frontendOriginY;
         private FrontendSlotKind _pressedSlotKind = FrontendSlotKind.None;
         private FrontendSlotKind _pendingDragKind = FrontendSlotKind.None;
         private FrontendSlotKind _dragSourceKind = FrontendSlotKind.None;
@@ -118,19 +103,6 @@ namespace Extinction.Loot
         private bool _isDragging;
 
         private const float FrontendDragThreshold = 8f;
-
-        private static readonly Color FrontBackdrop = Color.FromArgb(145, 10, 11, 13);
-        private static readonly Color FrontInner = Color.FromArgb(235, 12, 14, 17);
-        private static readonly Color FrontEmpty = Color.FromArgb(225, 16, 18, 21);
-        private static readonly Color FrontFilled = Color.FromArgb(235, 23, 26, 31);
-        private static readonly Color FrontHover = Color.FromArgb(240, 31, 35, 42);
-        private static readonly Color FrontSelected = Color.FromArgb(245, 32, 36, 43);
-        private static readonly Color FrontBorder = Color.FromArgb(24, 255, 255, 255);
-        private static readonly Color FrontSelectedBorder = Color.FromArgb(235, 212, 218, 226);
-        private static readonly Color FrontHealth = Color.FromArgb(255, 206, 140, 137);
-        private static readonly Color FrontHunger = Color.FromArgb(255, 212, 180, 122);
-        private static readonly Color FrontThirst = Color.FromArgb(255, 143, 174, 196);
-        private static readonly Color FrontStamina = Color.FromArgb(255, 155, 191, 168);
 
         public bool CraftMode => _tab == Tab.Craft;
 
@@ -234,17 +206,17 @@ namespace Extinction.Loot
             ResetFrontendPointer();
         }
 
-        public InventoryHud(GameContext context) { _context = context; }
+        public InventoryHud(GameContext context) : base(context) { }
 
         public TickFrequency TickFrequency => TickFrequency.EveryFrame;
 
         public bool IsOpen { get; private set; }
 
-        private Logger Logger => _context.Logger;
+        private Logger Logger => Context.Logger;
 
         public void Initialize()
         {
-            var cfg = _context.Configuration;
+            var cfg = Context.Configuration;
             _gridCols = 5;
             _gridRows = 4;
             _gridView.PageSize = _gridCols * _gridRows;
@@ -261,7 +233,7 @@ namespace Extinction.Loot
         {
             try
             {
-                var cfgPath = _context.Configuration?.FilePath;
+                var cfgPath = Context.Configuration?.FilePath;
                 if (!string.IsNullOrEmpty(cfgPath))
                 {
                     var scriptsDir = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(cfgPath));
@@ -278,41 +250,21 @@ namespace Extinction.Loot
             return null;
         }
 
-        private string ResolveItemsDir()
-        {
-            try
-            {
-                var cfgPath = _context.Configuration?.FilePath;
-                if (!string.IsNullOrEmpty(cfgPath))
-                {
-                    var scriptsDir = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(cfgPath));
-                    if (!string.IsNullOrEmpty(scriptsDir))
-                    {
-                        var deployed = System.IO.Path.Combine(scriptsDir, "assets", "hud", "items");
-                        if (System.IO.Directory.Exists(deployed)) return deployed;
-                    }
-                }
-                var local = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "hud", "items");
-                if (System.IO.Directory.Exists(local)) return local;
-            }
-            catch { }
-            return null;
-        }
-
         public void Toggle()
         {
             IsOpen = !IsOpen;
             ResetFrontendPointer();
-            if (IsOpen) { CloseOtherMenus(); _gridView.Reset(); _craftView.Reset(); _tab = Tab.Grid; Refresh(); Core.GameAudio.Select(_context.Configuration); }
-            else Core.GameAudio.Back(_context.Configuration);
+            if (IsOpen) { CloseOtherMenus(); _gridView.Reset(); _craftView.Reset(); _tab = Tab.Grid; Refresh(); Core.GameAudio.Select(Context.Configuration); }
+            else Core.GameAudio.Back(Context.Configuration);
         }
 
         private void CloseOtherMenus()
         {
-            try { var m = _context.Services.Resolve<Survivors.TraderHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
-            try { var m = _context.Services.Resolve<Shelter.ShelterHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
-            try { var m = _context.Services.Resolve<Debug.SystemMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
-            try { var m = _context.Services.Resolve<Debug.DebugMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = Context.Services.Resolve<Survivors.TraderHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = Context.Services.Resolve<Shelter.ShelterHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = Context.Services.Resolve<Debug.SystemMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = Context.Services.Resolve<Debug.DebugMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
+            try { var m = Context.Services.Resolve<VehicleStorageHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
         }
 
         public void Close()
@@ -450,15 +402,15 @@ namespace Extinction.Loot
             {
                 var equipmentSurvival = Survival();
                 if (equipmentSurvival == null || _equipmentCursor < 0 || _equipmentCursor >= equipmentSurvival.EquipmentSlots.Count)
-                    Core.GameAudio.Error(_context.Configuration);
+                    Core.GameAudio.Error(Context.Configuration);
                 else if (equipmentSurvival.EquipmentSlots[_equipmentCursor].IsEmpty)
-                    Core.GameAudio.Back(_context.Configuration);
+                    Core.GameAudio.Back(Context.Configuration);
                 else if (equipmentSurvival.TryUnequipItem(_equipmentCursor))
-                    Core.GameAudio.Select(_context.Configuration);
+                    Core.GameAudio.Select(Context.Configuration);
                 else
                 {
                     Notify.Show("Inventario cheio; libere espaco antes de desequipar.");
-                    Core.GameAudio.Error(_context.Configuration);
+                    Core.GameAudio.Error(Context.Configuration);
                 }
                 Refresh();
                 return;
@@ -469,10 +421,10 @@ namespace Extinction.Loot
                 int craftIndex = _craftView.SelectedIndex(_basicRecipes.Count);
                 if (craftIndex < 0) return;
                 Shelter.ShelterManager shelter = null;
-                try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
+                try { shelter = Context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
                 if (shelter == null) return;
-                if (shelter.Craft(_basicRecipes[craftIndex].Name)) { Refresh(); Core.GameAudio.Select(_context.Configuration); }
-                else Core.GameAudio.Error(_context.Configuration);
+                if (shelter.Craft(_basicRecipes[craftIndex].Name)) { Refresh(); Core.GameAudio.Select(Context.Configuration); }
+                else Core.GameAudio.Error(Context.Configuration);
                 return;
             }
             int index = _gridView.SelectedIndex(_items.Count);
@@ -498,8 +450,8 @@ namespace Extinction.Loot
                 && !InventoryLabels.IsUsable(id))
                 return;
             bool used = survival.UseInventoryItem(id, Environment.TickCount);
-            if (used) Core.GameAudio.Select(_context.Configuration);
-            else Core.GameAudio.Error(_context.Configuration);
+            if (used) Core.GameAudio.Select(Context.Configuration);
+            else Core.GameAudio.Error(Context.Configuration);
             Refresh();
             _gridView.Clamp(_items.Count);
             if (_items.Count == 0) Close();
@@ -540,13 +492,7 @@ namespace Extinction.Loot
 
         private void UpdateFrontendLayout()
         {
-            float aspect = GTA.UI.Screen.AspectRatio;
-            if (aspect <= 0.1f) aspect = 16f / 9f;
-            _frontendHeight = 1080f;
-            _frontendWidth = _frontendHeight * aspect;
-            _frontendScale = Math.Max(0.65f, Math.Min(1f, _theme.Scale));
-            _frontendOriginX = (_frontendWidth - FrontendWidth * _frontendScale) * 0.5f;
-            _frontendOriginY = (_frontendHeight - FrontendHeight * _frontendScale) * 0.5f;
+            UpdateFrontendLayoutCore();
 
             float tabX = 20f;
             float[] tabWidths = { 92f, 72f, 72f, 110f };
@@ -584,9 +530,9 @@ namespace Extinction.Loot
                 _frontendEquipment[i] = FrontendRect(equipmentX + (i % 2) * (equipmentWidth + equipmentGap), 142f + (i / 2) * (equipmentHeight + equipmentGap), equipmentWidth, equipmentHeight);
 
             const float cardWidth = 402f;
-            const float skillHeight = 200f;
+            const float skillHeight = 102f;
             for (int i = 0; i < _frontendSkills.Length; i++)
-                _frontendSkills[i] = FrontendRect(20f + (i % 2) * 418f, 104f + (i / 2) * 216f, cardWidth, skillHeight);
+                _frontendSkills[i] = FrontendRect(20f + (i % 2) * 418f, 96f + (i / 2) * 112f, cardWidth, skillHeight);
             _frontendSkillAction = FrontendRect(896f, 734f, 328f, 38f);
 
             const float recipeHeight = 188f;
@@ -603,29 +549,6 @@ namespace Extinction.Loot
                 _frontendAchievementFilters[i] = FrontendRect(filterX, 92f, filterWidths[i], 32f);
                 filterX += filterWidths[i] + 4f;
             }
-        }
-
-        private RectangleF FrontendRect(float x, float y, float width, float height)
-        {
-            return new RectangleF(
-                _frontendOriginX + x * _frontendScale,
-                _frontendOriginY + y * _frontendScale,
-                width * _frontendScale,
-                height * _frontendScale);
-        }
-
-        private PointF FrontendPoint(float x, float y)
-        {
-            return new PointF(
-                _frontendOriginX + x * _frontendScale,
-                _frontendOriginY + y * _frontendScale);
-        }
-
-        private PointF FrontendCursor()
-        {
-            float x = Function.Call<float>(Hash.GET_DISABLED_CONTROL_NORMAL, 0, (int)GTA.Control.CursorX);
-            float y = Function.Call<float>(Hash.GET_DISABLED_CONTROL_NORMAL, 0, (int)GTA.Control.CursorY);
-            return new PointF(x * _frontendWidth, y * _frontendHeight);
         }
 
         private void HandleFrontendPointer()
@@ -683,7 +606,7 @@ namespace Extinction.Loot
                     _tab = next;
                     ResetViews();
                     Refresh();
-                    Core.GameAudio.Move(_context.Configuration);
+                    Core.GameAudio.Move(Context.Configuration);
                 }
                 return true;
             }
@@ -814,7 +737,7 @@ namespace Extinction.Loot
             ClearFrontendClickHistory();
             if (kind == FrontendSlotKind.QuickSlot)
             {
-                if (UseQuickSlot(index)) Core.GameAudio.Select(_context.Configuration);
+                if (UseQuickSlot(index)) Core.GameAudio.Select(Context.Configuration);
             }
             else
             {
@@ -957,6 +880,11 @@ namespace Extinction.Loot
             {
                 moved = survival.ClearQuickSlot(sourceIndex);
             }
+            else if (targetKind == FrontendSlotKind.None)
+            {
+                // Soltar em área vazia: cancela o drag sem efeito, sem erro.
+                moved = true;
+            }
             else
             {
                 message = "Use equipamentos ou acesso rápido como destino; a mochila organiza os itens automaticamente.";
@@ -967,13 +895,13 @@ namespace Extinction.Loot
                 if (string.IsNullOrEmpty(message))
                     message = "Não foi possível concluir a movimentação desse item.";
                 if (!string.IsNullOrEmpty(message)) Notify.Show(message);
-                Core.GameAudio.Error(_context.Configuration);
+                Core.GameAudio.Error(Context.Configuration);
                 return;
             }
 
             _equipmentFocus = false;
             Refresh();
-            Core.GameAudio.Select(_context.Configuration);
+            Core.GameAudio.Select(Context.Configuration);
         }
 
         private string GetFrontendDragItemName()
@@ -1046,7 +974,7 @@ namespace Extinction.Loot
 
             FrontendRectDraw(FrontendRect(16f, 88f, 578f, 40f), FrontInner);
             FrontendBorder(FrontendRect(16f, 88f, 578f, 40f), FrontBorder, 1f);
-            string[] categoryNames = { "Todos", "Suprimentos", "Médico", "Armas", "Ferramentas", "Materiais" };
+            string[] categoryNames = FrontendCategoryNames;
             PointF cursor = FrontendCursor();
             for (int i = 0; i < _frontendCategories.Length; i++)
             {
@@ -1145,9 +1073,18 @@ namespace Extinction.Loot
                     0.28f, _theme.Text, Font.ChaletComprimeCologne, Alignment.Left);
                 FrontendText($"Quantidade {count}  ·  {InventoryWeight.UnitKg(selectedId):0.00} kg/un",
                     _frontendOriginX + x * _frontendScale, _frontendOriginY + 516f * _frontendScale, 0.21f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
-                FrontendText(item != null ? item.Type.ToString().ToUpperInvariant() : string.Empty,
+                FrontendText(ItemTypeLabel(item != null ? item.Type : InventoryItemType.Other),
                     _frontendOriginX + x * _frontendScale, _frontendOriginY + 540f * _frontendScale, 0.20f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
-                FrontendText("Duplo clique ou Enter para usar/equipar.",
+                bool usable = item != null
+                    && (selectedId.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
+                        || selectedId.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase)
+                        || survival != null && survival.IsEquipmentItem(selectedId)
+                        || InventoryLabels.IsUsable(selectedId)
+                        || selectedId.Equals("TENT", StringComparison.OrdinalIgnoreCase)
+                        || selectedId.Equals("WORKBENCH", StringComparison.OrdinalIgnoreCase)
+                        || selectedId.Equals("PARKMETER", StringComparison.OrdinalIgnoreCase)
+                        || selectedId.StartsWith("BUILD_", StringComparison.OrdinalIgnoreCase));
+                FrontendText(usable ? "Duplo clique ou Enter para usar/equipar." : "Material de construção ou decoração.",
                     _frontendOriginX + x * _frontendScale, _frontendOriginY + 572f * _frontendScale, 0.20f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
                 FrontendText("←/→ move o foco entre mochila e equipamento.",
                     _frontendOriginX + x * _frontendScale, _frontendOriginY + 600f * _frontendScale, 0.18f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
@@ -1164,8 +1101,8 @@ namespace Extinction.Loot
             var config = progression.Config;
             FrontendText($"PONTOS LIVRES: {state.FreePoints}  ·  XP: {state.TotalXp}", _frontendOriginX + 840f * _frontendScale,
                 _frontendOriginY + 22f * _frontendScale, 0.26f, state.FreePoints > 0 ? FrontStamina : _theme.Muted, Font.ChaletLondon, Alignment.Right);
-            FrontendText("Skills ligadas aos efeitos reais de sobrevivência, saque, combate e fabricação.",
-                _frontendOriginX + 20f * _frontendScale, _frontendOriginY + 58f * _frontendScale, 0.23f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
+            FrontendText("Skills vanilla GTA + sentidos de sobrevivência.",
+                _frontendOriginX + 20f * _frontendScale, _frontendOriginY + 58f * _frontendScale, 0.22f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
 
             PointF cursor = FrontendCursor();
             for (int i = 0; i < SkillCount; i++)
@@ -1176,14 +1113,17 @@ namespace Extinction.Loot
                 bool selected = _skillCursor == i;
                 FrontendCard(_frontendSkills[i], selected, _frontendSkills[i].Contains(cursor));
                 FrontendText(Progression.SkillLabels.DisplayName(skill), _frontendSkills[i].X + 18f * _frontendScale,
-                    _frontendSkills[i].Y + 18f * _frontendScale, 0.40f, _theme.Text, Font.ChaletComprimeCologne, Alignment.Left);
+                    _frontendSkills[i].Y + 10f * _frontendScale, 0.31f, _theme.Text, Font.ChaletComprimeCologne, Alignment.Left);
                 FrontendText($"{level}/{max}", _frontendSkills[i].Right - 18f * _frontendScale,
-                    _frontendSkills[i].Y + 22f * _frontendScale, 0.24f, level >= max ? FrontStamina : _theme.Muted, Font.ChaletLondon, Alignment.Right);
+                    _frontendSkills[i].Y + 12f * _frontendScale, 0.22f, level >= max ? FrontStamina : _theme.Muted, Font.ChaletLondon, Alignment.Right);
                 FrontendText(Progression.SkillLabels.Effect(skill), _frontendSkills[i].X + 18f * _frontendScale,
-                    _frontendSkills[i].Y + 58f * _frontendScale, 0.24f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
+                    _frontendSkills[i].Y + 38f * _frontendScale, 0.19f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
                 FrontendLevelBar(_frontendSkills[i], level, max);
-                FrontendText($"Bonus atual +{progression.SkillBonus(skill):P0}",
-                    _frontendSkills[i].X + 18f * _frontendScale, _frontendSkills[i].Bottom - 32f * _frontendScale, 0.24f, _theme.Text, Font.ChaletLondon, Alignment.Left);
+                string tag = Progression.VanillaStatsPolicy.IsVanillaBacked(skill) ? "GTA" : "SENTIDO";
+                FrontendText($"Bonus +{progression.SkillBonus(skill):P0}",
+                    _frontendSkills[i].X + 18f * _frontendScale, _frontendSkills[i].Bottom - 26f * _frontendScale, 0.19f, _theme.Text, Font.ChaletLondon, Alignment.Left);
+                FrontendText(tag,
+                    _frontendSkills[i].Right - 18f * _frontendScale, _frontendSkills[i].Bottom - 26f * _frontendScale, 0.17f, _theme.Accent, Font.ChaletLondon, Alignment.Right);
             }
 
             var selectedSkill = (Progression.SkillId)Math.Max(0, Math.Min(SkillCount - 1, _skillCursor));
@@ -1232,7 +1172,7 @@ namespace Extinction.Loot
                 bool selected = i == _craftView.Cursor;
                 bool canCraft = survival != null && CraftingPolicy.CanCraft(survival.Inventory, recipe, CraftDiscount());
                 FrontendCard(_frontendRecipes[i], selected, _frontendRecipes[i].Contains(cursor));
-                FrontendText(recipe.Name, _frontendRecipes[i].X + 16f * _frontendScale, _frontendRecipes[i].Y + 16f * _frontendScale,
+                FrontendText(InventoryLabels.DisplayName(recipe.Result), _frontendRecipes[i].X + 16f * _frontendScale, _frontendRecipes[i].Y + 16f * _frontendScale,
                     0.34f, _theme.Text, Font.ChaletComprimeCologne, Alignment.Left);
                 FrontendText(canCraft ? "PRONTA" : "FALTA MATERIAL", _frontendRecipes[i].Right - 16f * _frontendScale,
                     _frontendRecipes[i].Y + 20f * _frontendScale, 0.21f, canCraft ? FrontStamina : FrontHealth, Font.ChaletLondon, Alignment.Right);
@@ -1357,166 +1297,18 @@ namespace Extinction.Loot
             _achView.Clamp(_frontendAchievements.Count);
         }
 
-        private void DrawFrontendSlot(RectangleF rect, string itemId, int count, string label, bool selected, bool hovered, bool compact)
+        private static string ItemTypeLabel(InventoryItemType type)
         {
-            bool filled = !string.IsNullOrEmpty(itemId) && count > 0;
-            Color background = selected ? FrontSelected : hovered ? FrontHover : filled ? FrontFilled : FrontEmpty;
-            FrontendRectDraw(rect, background);
-            FrontendBorder(rect, selected ? FrontSelectedBorder : hovered ? Color.FromArgb(62, 255, 255, 255) : FrontBorder, selected ? 1.5f : 1f);
-            FrontendText(label, rect.X + 8f * _frontendScale, rect.Y + 6f * _frontendScale, 0.20f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
-            if (!filled)
+            switch (type)
             {
-                if (compact) FrontendText("VAZIO", rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f - 6f * _frontendScale, 0.20f, _theme.Muted, Font.ChaletLondon, Alignment.Center);
-                return;
+                case InventoryItemType.Consumable: return "Consumível";
+                case InventoryItemType.Weapon: return "Arma";
+                case InventoryItemType.Ammo: return "Munição";
+                case InventoryItemType.Equipment: return "Equipamento";
+                case InventoryItemType.Material: return "Material";
+                case InventoryItemType.Quest: return "Missão";
+                default: return "Outro";
             }
-
-            var manager = InventoryManager();
-            Color category = FrontColorForItem(itemId, manager);
-            FrontendRectDraw(new RectangleF(rect.X + 2f * _frontendScale, rect.Y + 2f * _frontendScale, rect.Width - 4f * _frontendScale, 2.5f * _frontendScale), category);
-            bool shortSlot = compact && rect.Height < 70f * _frontendScale;
-            float iconFrameSize = compact ? (shortSlot ? 30f : 44f) : 52f;
-            float iconY = compact ? (shortSlot ? 8f : 12f) : 10f;
-            float nameY = compact ? (shortSlot ? 42f : 62f) : 64f;
-            var iconFrame = new RectangleF(
-                rect.X + (rect.Width - iconFrameSize * _frontendScale) / 2f,
-                rect.Y + iconY * _frontendScale,
-                iconFrameSize * _frontendScale,
-                iconFrameSize * _frontendScale);
-            DrawFrontendIcon(itemId, iconFrame);
-            string name = InventoryLabels.Short(InventoryLabels.DisplayName(itemId), compact ? 11 : 17);
-            FrontendText(name, rect.X + rect.Width / 2f, rect.Y + nameY * _frontendScale, compact ? 0.22f : 0.27f,
-                _theme.Text, Font.ChaletLondon, Alignment.Center);
-            if (count > 1)
-                FrontendText("×" + count, rect.Right - 8f * _frontendScale, rect.Y + 6f * _frontendScale, 0.22f, _theme.Text, Font.ChaletLondon, Alignment.Right);
-            if (!compact)
-                FrontendText($"{InventoryWeight.UnitKg(itemId):0.00} kg/un", rect.X + 8f * _frontendScale, rect.Bottom - 16f * _frontendScale,
-                    0.17f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
-        }
-
-        private void DrawFrontendIcon(string itemId, RectangleF frame)
-        {
-            FrontendRectDraw(frame, Color.FromArgb(22, 255, 255, 255));
-            string icon = ItemIcons.Resolve(itemId);
-            if (string.IsNullOrEmpty(icon)) return;
-
-            float padding = 5f * _frontendScale;
-            float size = Math.Max(0f, Math.Min(frame.Width, frame.Height) - 2f * padding);
-            _frontendIcons.DrawScaled(icon,
-                (frame.X + (frame.Width - size) / 2f) * FrontendToSpriteScale,
-                (frame.Y + (frame.Height - size) / 2f) * FrontendToSpriteScale,
-                size * FrontendToSpriteScale,
-                Color.White);
-        }
-
-        private void DrawFrontendCard(RectangleF rect, bool selected, bool hovered)
-        {
-            FrontendRectDraw(rect, selected ? FrontSelected : hovered ? FrontHover : FrontFilled);
-            FrontendBorder(rect, selected ? FrontSelectedBorder : hovered ? Color.FromArgb(62, 255, 255, 255) : FrontBorder, selected ? 1.5f : 1f);
-        }
-
-        private void FrontendCard(RectangleF rect, bool selected, bool hovered) => DrawFrontendCard(rect, selected, hovered);
-
-        private void FrontendVital(string label, float value, float x, float y, float width, Color color)
-        {
-            float clamped = Clamp01(value / 100f);
-            float px = _frontendOriginX + x * _frontendScale;
-            float py = _frontendOriginY + y * _frontendScale;
-            float pw = width * _frontendScale;
-            FrontendText(label, px, py, 0.23f, clamped <= 0.2f ? FrontHealth : _theme.Muted, Font.ChaletLondon, Alignment.Left);
-            FrontendText($"{clamped * 100f:0}%", px + pw, py, 0.23f, _theme.Text, Font.ChaletLondon, Alignment.Right);
-            FrontendRectDraw(new RectangleF(px, py + 20f * _frontendScale, pw, 6f * _frontendScale), Color.FromArgb(35, 255, 255, 255));
-            FrontendRectDraw(new RectangleF(px, py + 20f * _frontendScale, pw * clamped, 6f * _frontendScale), clamped <= 0.2f ? FrontHealth : color);
-        }
-
-        private static float Clamp01(float value)
-        {
-            return Math.Max(0f, Math.Min(1f, value));
-        }
-
-        private void FrontendLevelBar(RectangleF card, int level, int max)
-        {
-            int segments = Math.Max(1, Math.Min(10, max));
-            float gap = 6f * _frontendScale;
-            float width = (card.Width - 36f * _frontendScale - gap * (segments - 1)) / segments;
-            for (int i = 0; i < segments; i++)
-            {
-                var rect = new RectangleF(card.X + 18f * _frontendScale + i * (width + gap), card.Y + 122f * _frontendScale,
-                    width, 8f * _frontendScale);
-                FrontendRectDraw(rect, i < level ? _theme.Accent : Color.FromArgb(30, 255, 255, 255));
-            }
-        }
-
-        private void FrontendAction(RectangleF rect, string label, bool enabled, bool hovered)
-        {
-            FrontendRectDraw(rect, enabled ? hovered ? Color.FromArgb(255, 245, 247, 250) : Color.FromArgb(255, 226, 230, 236) : Color.FromArgb(140, 24, 27, 31));
-            FrontendBorder(rect, enabled ? FrontSelectedBorder : FrontBorder, 1f);
-            FrontendText(label, rect.X + rect.Width / 2f, rect.Y + 8f * _frontendScale, 0.27f,
-                enabled ? Color.FromArgb(255, 10, 11, 13) : Color.FromArgb(255, 92, 99, 110), Font.ChaletLondon, Alignment.Center);
-        }
-
-        private void FrontendPanel(float x, float y, float width, float height)
-        {
-            var rect = FrontendRect(x, y, width, height);
-            FrontendRectDraw(rect, Color.FromArgb(238, 18, 20, 23));
-            FrontendBorder(rect, FrontBorder, 1f);
-        }
-
-        private void FrontendBorder(RectangleF rect, Color color, float thickness)
-        {
-            float t = thickness * _frontendScale;
-            FrontendRectDraw(new RectangleF(rect.X, rect.Y, rect.Width, t), color);
-            FrontendRectDraw(new RectangleF(rect.X, rect.Bottom - t, rect.Width, t), color);
-            FrontendRectDraw(new RectangleF(rect.X, rect.Y, t, rect.Height), color);
-            FrontendRectDraw(new RectangleF(rect.Right - t, rect.Y, t, rect.Height), color);
-        }
-
-        private static void FrontendRectDraw(RectangleF rect, Color color)
-        {
-            new ScaledRectangle(new PointF(rect.X, rect.Y), new SizeF(rect.Width, rect.Height)) { Color = color }.Draw();
-        }
-
-        private void FrontendText(string text, float x, float y, float scale, Color color, Font font, Alignment alignment)
-        {
-            new ScaledText(new PointF(x, y), text, scale * _frontendScale, font) { Color = color, Alignment = alignment }.Draw();
-        }
-
-        private static Color FrontColorForItem(string itemId, InventoryManager manager)
-        {
-            if (itemId.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase) || itemId.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
-                return Color.FromArgb(255, 202, 181, 139);
-            if (itemId.IndexOf("BANDAGE", StringComparison.OrdinalIgnoreCase) >= 0
-                || itemId.IndexOf("MED", StringComparison.OrdinalIgnoreCase) >= 0
-                || itemId.IndexOf("SALINE", StringComparison.OrdinalIgnoreCase) >= 0)
-                return FrontHealth;
-            if (manager != null && manager.TryGetItem(itemId, out var item) && item.Type == InventoryItemType.Equipment)
-                return Color.FromArgb(255, 154, 177, 196);
-            return Color.FromArgb(255, 155, 191, 168);
-        }
-
-        private static int FrontendCategory(InventoryItem item)
-        {
-            if (item == null) return 4;
-            if (item.IsWeapon || item.IsAmmo) return 2;
-            string id = item.Id;
-            if (id.IndexOf("BANDAGE", StringComparison.OrdinalIgnoreCase) >= 0
-                || id.IndexOf("MED", StringComparison.OrdinalIgnoreCase) >= 0
-                || id.IndexOf("ANTIBIOTIC", StringComparison.OrdinalIgnoreCase) >= 0
-                || id.IndexOf("SALINE", StringComparison.OrdinalIgnoreCase) >= 0
-                || id.IndexOf("MORPHINE", StringComparison.OrdinalIgnoreCase) >= 0
-                || id.IndexOf("IRON", StringComparison.OrdinalIgnoreCase) >= 0
-                || id.IndexOf("MULTIVITAMIN", StringComparison.OrdinalIgnoreCase) >= 0
-                || id.StartsWith("IV", StringComparison.OrdinalIgnoreCase))
-                return 1;
-            if (item.Type == InventoryItemType.Equipment || id.StartsWith("BUILD_", StringComparison.OrdinalIgnoreCase)
-                || id.Equals("TENT", StringComparison.OrdinalIgnoreCase) || id.Equals("WORKBENCH", StringComparison.OrdinalIgnoreCase))
-                return 3;
-            if (id.Equals("REPAIRKIT", StringComparison.OrdinalIgnoreCase)
-                || id.Equals("MAP", StringComparison.OrdinalIgnoreCase)
-                || id.Equals("GPS", StringComparison.OrdinalIgnoreCase)
-                || id.Equals("LOCKPICK", StringComparison.OrdinalIgnoreCase))
-                return 3;
-            if (item.Type == InventoryItemType.Consumable) return 0;
-            return 4;
         }
 
         private void DrawInlineTabs()
@@ -1617,7 +1409,7 @@ namespace Extinction.Loot
 
         private Progression.ProgressionManager ProgressionSystem()
         {
-            try { return _context.Services.Resolve<Progression.ProgressionManager>(); }
+            try { return Context.Services.Resolve<Progression.ProgressionManager>(); }
             catch { return null; }
         }
 
@@ -1662,7 +1454,7 @@ namespace Extinction.Loot
             _basicRecipes.Clear();
             try
             {
-                if (_shelterManager == null) _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                if (_shelterManager == null) _shelterManager = Context.Services.Resolve<Shelter.ShelterManager>();
                 if (_shelterManager != null)
                 {
                     foreach (var recipe in _shelterManager.Recipes)
@@ -1696,7 +1488,7 @@ namespace Extinction.Loot
             var survival = Survival();
             double totalKg = invMgr != null ? invMgr.CurrentWeightKg : (survival != null ? InventoryWeight.TotalKg(survival.Inventory.Counts, survival.EquipmentSlots) : 0.0);
             int bonus = invMgr != null ? invMgr.BackpackBonus : (survival != null ? survival.BackpackBonus : 0);
-            double capKg = invMgr != null ? invMgr.CapacityKg : InventoryWeight.CapacityKg(bonus);
+            double capKg = invMgr != null ? invMgr.CapacityKg : (survival != null ? survival.EffectiveCapacityKg : InventoryWeight.CapacityKg(bonus, false));
             double frac = InventoryWeight.Fraction(totalKg, capKg);
 
             int pages = Math.Max(1, _gridView.PageCount(_items.Count));
@@ -2045,7 +1837,7 @@ namespace Extinction.Loot
             var cells = MenuGeometry.GridCells(ox, oy, SkillCols, SkillRows, slot, gap);
             SlotGrid.Draw(theme, cells, _skillCursor);
 
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < SkillCount; i++)
             {
                 var skill = (Progression.SkillId)i;
                 int pts = 0;
@@ -2258,7 +2050,7 @@ namespace Extinction.Loot
             try
             {
                 if (_survivorManager == null)
-                    _survivorManager = _context.Services.Resolve<Survivors.SurvivorManager>();
+                    _survivorManager = Context.Services.Resolve<Survivors.SurvivorManager>();
                 return _survivorManager != null ? _survivorManager.FollowerCount : 0;
             }
             catch { return 0; }
@@ -2269,7 +2061,7 @@ namespace Extinction.Loot
             try
             {
                 if (_shelterManager == null)
-                    _shelterManager = _context.Services.Resolve<Shelter.ShelterManager>();
+                    _shelterManager = Context.Services.Resolve<Shelter.ShelterManager>();
                 return _shelterManager != null ? _shelterManager.Level : 1;
             }
             catch { return 1; }
@@ -2291,7 +2083,7 @@ namespace Extinction.Loot
             if (player == null || !player.Exists() || player.IsDead) return false;
             try { if (player.IsInVehicle()) return false; } catch { }
             Shelter.ShelterManager shelter = null;
-            try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
+            try { shelter = Context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
             if (shelter == null) return false;
             var p = player.Position;
             var playerPos = new Core.WorldPosition(p.X, p.Y, p.Z);
@@ -2312,7 +2104,7 @@ namespace Extinction.Loot
             if (player == null || !player.Exists() || player.IsDead) return false;
             try { if (player.IsInVehicle()) return false; } catch { }
             World.VehicleGarage garage = null;
-            try { garage = _context.Services.Resolve<World.VehicleGarage>(); } catch { }
+            try { garage = Context.Services.Resolve<World.VehicleGarage>(); } catch { }
             if (garage == null) return false;
             if (!garage.PlaceGarage()) return false;
             var survival = Survival();
@@ -2326,7 +2118,7 @@ namespace Extinction.Loot
             try
             {
                 Shelter.ShelterManager shelter = null;
-                try { shelter = _context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
+                try { shelter = Context.Services.Resolve<Shelter.ShelterManager>(); } catch { }
                 if (shelter == null) return 0.0;
                 return shelter.CraftDiscountRate();
             }
@@ -2337,17 +2129,17 @@ namespace Extinction.Loot
         {
             try
             {
-                if (_survivalManager == null) _survivalManager = _context.Services.Resolve<SurvivalManager>();
+                if (_survivalManager == null) _survivalManager = Context.Services.Resolve<SurvivalManager>();
                 return _survivalManager;
             }
             catch { return null; }
         }
 
-        private InventoryManager InventoryManager()
+        protected override InventoryManager InventoryManager()
         {
             try
             {
-                if (_inventoryManager == null) _inventoryManager = _context.Services.Resolve<InventoryManager>();
+                if (_inventoryManager == null) _inventoryManager = Context.Services.Resolve<InventoryManager>();
                 return _inventoryManager;
             }
             catch { return null; }

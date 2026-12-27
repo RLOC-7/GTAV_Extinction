@@ -224,6 +224,15 @@ namespace Extinction.Core
             Flag("CriticalBlocksSprint");
             Num("InitialBandages", 0.0, 100.0); Num("InitialAntibiotics", 0.0, 100.0);
             Num("MorphineHealPercent", 0.0, 100.0); Flag("RespawnRandom");
+            Flag("BackpackVisualEnabled"); Text("BackpackVisualProp");
+            Num("BackpackParachuteTint", -1.0, 13.0);
+            Num("BackpackVisualComponent", -1.0, 11.0);
+            Num("BackpackVisualDrawable", -1.0, 500.0); Num("BackpackVisualTexture", 0.0, 50.0);
+            Flag("VestVisualEnabled");
+            Num("VestVisualComponent", -1.0, 11.0);
+            Num("VestVisualDrawable", -1.0, 500.0); Num("VestVisualTexture", 0.0, 50.0);
+            Num("BackpackOffsetX", -2.0, 2.0); Num("BackpackOffsetY", -2.0, 2.0); Num("BackpackOffsetZ", -2.0, 2.0);
+            Num("BackpackRotX", -360.0, 360.0); Num("BackpackRotY", -360.0, 360.0); Num("BackpackRotZ", -360.0, 360.0);
 
             Add("SafeArea");
             Num("HealPerSec", 0.0, 1000.0); Ms("CombatGraceMs"); Dist("TentRadius");
@@ -401,6 +410,10 @@ namespace Extinction.Core
             Text("Result"); Num("Count", 1.0, 1000000.0); Flag("Basic"); Text("Station");
 
             Add("Trader", true);
+
+            Add("Vehicles", true);
+            Text("VehicleStorageKey", "B");
+            Num("VehicleStorageRadius", 0.0, 1000.0);
         }
 
         private static void ZombieKeys()

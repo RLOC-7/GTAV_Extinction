@@ -78,6 +78,8 @@ namespace Extinction.Loot
             { "SAND", "sand.png" },
             { "CEMENT", "cement.png" },
             { "STONE", "stone.png" },
+            { "JERRYCAN", "..\\..\\weapons\\weapon_petrolcan.png" },
+            { "EMPTYJERRYCAN", "..\\..\\weapons\\weapon_petrolcan.png" },
         };
 
         /// <summary>
