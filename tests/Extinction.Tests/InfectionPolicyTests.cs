@@ -129,6 +129,17 @@ namespace Extinction.Tests
             Assert.Equal(1f, InfectionPolicy.EffectivePedDensity(null));
         }
 
+        [Theory]
+        [InlineData(true, false, true)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, false)]
+        [InlineData(false, true, false)]
+        public void ShouldDeleteOffScreenVehicleRequiresSuccessfulVisibilityCheck(
+            bool querySucceeded, bool isOnScreen, bool expected)
+        {
+            Assert.Equal(expected, InfectionPolicy.ShouldDeleteOffScreenVehicle(querySucceeded, isOnScreen));
+        }
+
         [Fact]
         public void EffectiveVehicleDensityIsZeroUnderTotalInfection()
         {
