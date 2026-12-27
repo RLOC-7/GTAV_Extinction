@@ -76,7 +76,10 @@ namespace Extinction.Zombies.Infection
         /// Radius (meters) around the player covered by the cop/traffic cleanup
         /// passes. Should be wider than <see cref="Radius"/>.
         /// </summary>
-        public float CleanupRadius = 80f;
+        public float CleanupRadius = 200f;
+
+        /// <summary>Minimum distance before an off-screen civilian vehicle can be removed.</summary>
+        public float MinimumTrafficCleanupDistance = 120f;
 
         /// <summary>Milliseconds between cop/traffic cleanup passes.</summary>
         public long CleanupIntervalMs = 1000;
