@@ -40,7 +40,7 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 - [X] Mochila filtra Todas/Suprimentos/Médico/Armas/Ferramentas/Materiais sem esconder itens permanentemente; ícones de itens/armas aparecem e o nome permanece legível quando não há ícone.
 - [X] Duplo clique usa/equipa item, desequipa slot ou usa acesso rápido; clique seleciona skill/receita/conquista e os botões executam somente ações reais.
 - [X] Cursor padrão sem mira quadrada.
-- [ ] Revalidar após correção: ícones centralizados na nova grade da Mochila e nos cards/painel da aba Craft.
+- [X] Revalidar após correção: ícones centralizados na nova grade da Mochila e nos cards/painel da aba Craft.
 - [X] Arrastar item da mochila para slot compatível equipa no slot exato; slot incompatível/ocupado informa o motivo e não altera o inventário.
 - [X] Arrastar item para acesso rápido atribui; arrastar equipamento para mochila desequipa; arrastar acesso rápido para mochila remove só a atribuição.
 - [X] Arrastar não dispara duplo clique; clique simples seleciona e duplo clique continua usando/equipando.
@@ -51,7 +51,7 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 - [ ] Arsenal de save antigo migra para a mochila; armas que já estavam em slots permanecem equipadas após reload.
 - [X] Roda de armas contém somente armas equipadas em Arma 1, Arma 2, Pistola ou Faca; desequipar todas deixa o player sem armas selecionáveis.
 - [X] Desequipar e reequipar uma arma preserva munição, acessórios e pintura; os mesmos dados sobrevivem a reloadscripts.
-- [ ] Armas recebidas de seguidores ou concedidas por eventos ficam na mochila até serem equipadas em um slot compatível.
+- [X] Armas recebidas de seguidores ou concedidas por eventos ficam na mochila até serem equipadas em um slot compatível.
 - [ ] Pipebomb usada pelo acesso rápido pode ser lançada; após o uso, não deixa arma vazia na roda.
 - [X] Ícones de armas e itens ficam maiores e continuam centralizados/legíveis nos slots da mochila em diferentes resoluções.
 - [X] Conferir que `assets\weapons` é copiada para `scripts` e que todas as armas, inclusive variantes MK2, mostram o ícone correto na mochila, craft e abrigo (sem fallback para texto).
@@ -80,9 +80,30 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 - [X] Baú guarda arma (`WEAPON_*`); garagem salva cor/placa; tenda monta/abrigo evolui.
 - [X] Reload com carro da garagem fora: sem dupe, sem clone reparado; blip fica no carro dirigido; destruído sai da lista.
 - [X] Parquímetro: craft na bancada (5 Eletronicos + 1 Bateria + 5 Metal); usar o item instala a garagem e consome 1.
+- [X] `B` perto de veículo abre o inventário do veículo (tela dividida MOCHILA/VEÍCULO, usado/1000).
+- [X] `B`, `Backspace` e `Esc` fecham o inventário do veículo.
+- [X] Guardar item da mochila no veículo (mover para o porta-malas); retirar item do veículo para a mochila.
+- [X] Arrastar item entre MOCHILA e VEICULO ou duplo clique esquerdo abre confirmação de quantidade.
+- [X] Confirmação é opaca (não aparece o inventário atrás), valor legível e botões `1`/`-1`/`+1`/`TODOS`/`CONFIRMAR`/`CANCELAR` funcionam por clique.
+- [X] Digitar valor + ENTER move; Backspace apaga; ESC cancela; `TODOS` move o máximo disponível.
+- [X] Confirmar quantidade 1 move somente 1 unidade sem afetar os demais itens da mochila.
+- [X] Guardar todos os itens da mochila move exatamente a quantidade selecionada para o carro, sem perder o restante.
+- [X] Abrir `I` (mochila) fecha o inventário do veículo e vice-versa (sem sobreposição).
+- [X] Desequipar arma na mochila (`I`) e guardá-la no veículo; retirar arma não abre confirmação de quantidade e não duplica munição.
+- [X] Guardar toda a munição de uma arma no carro, reequipar a arma e confirmar que a munição guardada NÃO volta.
+- [X] Equipar/desequipar armas repetidamente sem duplicar munição; munição visível na mochila reflete a contagem real ao abrir `B`.
+- [testar] `PetrolCan`/arremessáveis não geram entradas `AMMO:*`; saquear/craftar munição de shotgun e recarregar a escopeta.
+- [X] Equipar a Mochila no slot do personagem, confirmar 60 kg e +50 slots por item, e que persiste após `reloadscripts`.
+- [X] `PgDn` + duplo clique/arraste move o item correto da página atual (não volta para a página 1).
+- [X] Filtros de categoria da mochila funcionam no painel MOCHILA do inventário do veículo.
+- [X] Veículo de rua auto-vinculado guarda itens na primeira inserção; persiste por placa+modelo entre sessões.
+- [X] Veículo salvo na garagem mantém o inventário ao dar respawn/reattach.
+- [x] Guardar itens no carro, conferir em `logs/extinction.log` a linha `Vehicle storages saved (...) -> <caminho>` e que `config/extinction_vehicle_storages.ini` foi criado; dar `reloadscripts` e reabrir `B`: itens continuam lá.
+- [X] Abrir `B` com arma equipada: a arma **mantém** sua munição carregada; guardar munição da arma equipada no carro reduz a munição da arma e não a recupera ao reequipar.
+- [X] Equipar e desequipar a mesma arma várias vezes: a munição total permanece exata, sem dobrar.
 
 ## Persistência
-- [X] Relogar mantém vitais, inventário, arsenal, abrigo, seguidores, garagem, progressão.
+- [X] Relogar mantém vitais, inventário, arsenal, abrigo, seguidores, garagem, progressão e inventários de veículos vinculados.
 - [X] Save corrompido carrega `.bak` com aviso; versão futura recusada.
 
 ## Eventos configuráveis (Fases A–C)
