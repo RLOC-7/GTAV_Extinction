@@ -224,6 +224,16 @@ namespace Extinction.Tests
             Assert.False(InfectionPolicy.ShouldBiteTurn(config, 0.0f, false, false, false, false, true));
         }
 
+        [Theory]
+        [InlineData(true, false, true)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, false)]
+        [InlineData(false, true, false)]
+        public void OffScreenCleanupRequiresSuccessfulVisibilityCheck(bool querySucceeded, bool isOnScreen, bool expected)
+        {
+            Assert.Equal(expected, InfectionPolicy.ShouldDeleteOffScreenPed(querySucceeded, isOnScreen));
+        }
+
         [Fact]
         public void ShouldDeleteSurvivorRemovesOnlyLeftoversUnderTotal()
         {

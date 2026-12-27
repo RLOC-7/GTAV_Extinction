@@ -29,6 +29,7 @@ namespace Extinction.Zombies.Infection
         private Zones.ZoneManager _zoneManager;
         private Progression.ProgressionManager _progressionManager;
         private long _lastSweepMs;
+        private long _lastCleanupMs;
         private long _lastSeedMs;
         private bool _reportedNoZombieSystem;
 
@@ -111,6 +112,7 @@ namespace Extinction.Zombies.Infection
             };
 
             _lastSweepMs = Environment.TickCount;
+            _lastCleanupMs = _lastSweepMs;
             _lastSeedMs = _lastSweepMs;
             _zombieManager = _context.Services.Resolve<ZombieManager>();
             try { _zoneManager = _context.Services.Resolve<Zones.ZoneManager>(); } catch { }
@@ -145,15 +147,16 @@ namespace Extinction.Zombies.Infection
             }
 
             var nowMs = (long)Environment.TickCount;
-
             if (!_config.TotalInfection) ApplyDensityMultiplier();
 
-            if (Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) < _config.IntervalMs)
+            var sweepDue = Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) >= _config.IntervalMs;
+            var cleanupDue = _config.TotalInfection
+                && Core.GameClock.ElapsedMs(nowMs, _lastCleanupMs) >= _config.CleanupIntervalMs;
+
+            if (!sweepDue && !cleanupDue)
             {
                 return;
             }
-
-            _lastSweepMs = nowMs;
 
             var player = GamePlayer.TryGetPed(_context.Logger);
             if (player == null || !player.Exists())
@@ -172,10 +175,17 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
+            // Cleanup uses its own wider radius and cadence. This lets a civilian
+            // that was deliberately spared while visible be reconsidered after
+            // the player has passed it, even when no new conversion sweep is due.
+            var queryRadius = cleanupDue
+                ? Math.Max(_config.Radius, _config.CleanupRadius)
+                : _config.Radius;
+
             Ped[] peds;
             try
             {
-                peds = GTA.World.GetNearbyPeds(player.Position, _config.Radius);
+                peds = GTA.World.GetNearbyPeds(player.Position, queryRadius);
             }
             catch (Exception ex)
             {
@@ -185,77 +195,73 @@ namespace Extinction.Zombies.Infection
 
             var screened = peds?.Length ?? 0;
 
-            var candidates = CollectCandidates(peds, player);
-            if (candidates.Count == 0)
+            if (sweepDue)
             {
-                Logger.Debug("Infection sweep: screened={0}, candidates=0; pool empty around the player.", screened);
-                TrySeed(player, nowMs);
-                return;
+                _lastSweepMs = nowMs;
+                var candidates = CollectCandidates(peds, player);
+
+                if (candidates.Count == 0)
+                {
+                    Logger.Debug("Infection sweep: screened={0}, candidates=0; pool empty around the player.", screened);
+                    TrySeed(player, nowMs);
+                }
+                else
+                {
+                    var availableHeadroom = _zombieManager.AvailableSpawnHeadroom;
+                    var effectivePopulation = _zombieManager.MaxGlobal - availableHeadroom;
+                    var budget = InfectionPolicy.ConversionBudget(
+                        _config,
+                        candidates.Count,
+                        effectivePopulation,
+                        _zombieManager.MaxGlobal);
+                    budget = Zones.DensityPolicy.ScaleBudget(budget, CurrentZoneDensity() * Difficulty());
+                    budget = InfectionPolicy.ClampBudget(_config, budget, availableHeadroom);
+
+                    var converted = 0;
+                    if (budget > 0)
+                    {
+                        Shuffle(candidates);
+
+                        float hour = 12f;
+                        try { hour = (float)GTA.World.CurrentTimeOfDay.TotalHours; } catch { }
+                        bool isNight = ZombieNightPolicy.IsNight(hour);
+
+                        foreach (var ped in candidates)
+                        {
+                            if (converted >= budget) break;
+                            if (ped == null || !ped.Exists()) continue;
+
+                            if (!InfectionPolicy.RollSucceeds(_config, _random.NextDouble(), isNight))
+                            {
+                                continue;
+                            }
+
+                            if (_zombieManager.ConvertPed(ped) >= 0)
+                            {
+                                converted++;
+                            }
+                        }
+                    }
+
+                    Logger.Debug(
+                        "Infection sweep: screened={0}, candidates={1}, budget={2}, converted={3}.",
+                        screened,
+                        candidates.Count,
+                        budget,
+                        converted);
+                }
             }
 
-            var availableHeadroom = _zombieManager.AvailableSpawnHeadroom;
-            var effectivePopulation = _zombieManager.MaxGlobal - availableHeadroom;
-            var budget = InfectionPolicy.ConversionBudget(
-                _config,
-                candidates.Count,
-                effectivePopulation,
-                _zombieManager.MaxGlobal);
-            budget = Zones.DensityPolicy.ScaleBudget(budget, CurrentZoneDensity() * Difficulty());
-            budget = InfectionPolicy.ClampBudget(_config, budget, availableHeadroom);
-
-            if (budget <= 0)
+            if (cleanupDue)
             {
+                _lastCleanupMs = nowMs;
+                var deleted = CleanupLooseCivilians(peds, player);
                 Logger.Debug(
-                    "Infection sweep: screened={0}, candidates={1}, budget=0 (ceiling reached).",
+                    "Infection cleanup: screened={0}, deleted={1}, radius={2}m.",
                     screened,
-                    candidates.Count);
-                return;
+                    deleted,
+                    queryRadius);
             }
-
-            Shuffle(candidates);
-
-            var converted = 0;
-            var convertedHandles = _config.TotalInfection ? new HashSet<int>() : null;
-            float hour = 12f;
-            try { hour = (float)GTA.World.CurrentTimeOfDay.TotalHours; } catch { }
-            bool isNight = ZombieNightPolicy.IsNight(hour);
-            foreach (var ped in candidates)
-            {
-                if (converted >= budget)
-                {
-                    break;
-                }
-
-                if (ped == null || !ped.Exists())
-                {
-                    continue;
-                }
-
-                if (!InfectionPolicy.RollSucceeds(_config, _random.NextDouble(), isNight))
-                {
-                    continue;
-                }
-
-                if (_zombieManager.ConvertPed(ped) >= 0)
-                {
-                    converted++;
-                    convertedHandles?.Add(ped.Handle);
-                }
-            }
-
-            var deleted = 0;
-            if (_config.TotalInfection)
-            {
-                deleted = DeleteLeftovers(candidates, convertedHandles);
-            }
-
-            Logger.Debug(
-                "Infection sweep: screened={0}, candidates={1}, budget={2}, converted={3}, deleted={4}.",
-                screened,
-                candidates.Count,
-                budget,
-                converted,
-                deleted);
         }
 
         /// <inheritdoc />
@@ -264,50 +270,51 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
-        /// Removes eligible civilians that were not converted so the world
-        /// holds only the infected. Mission-critical peds are preserved.
+        /// Removes nearby ambient civilians in total-infection mode. Visible
+        /// peds are deferred and reconsidered on the next cleanup pass, avoiding
+        /// abrupt pop-out while the player can still see them.
         /// </summary>
-        private int DeleteLeftovers(List<Ped> candidates, HashSet<int> convertedHandles)
+        private int CleanupLooseCivilians(Ped[] peds, Ped player)
         {
+            const int maxDeletesPerPass = 8;
             var deleted = 0;
 
-            foreach (var ped in candidates)
+            if (peds == null || peds.Length == 0)
             {
+                return deleted;
+            }
+
+            foreach (var ped in peds)
+            {
+                if (deleted >= maxDeletesPerPass)
+                {
+                    break;
+                }
+
                 try
                 {
-                    if (ped == null || !ped.Exists())
+                    if (!IsCleanupCandidate(ped, player))
                     {
                         continue;
                     }
 
+                    bool visibilityQuerySucceeded;
+                    bool isOnScreen;
                     try
                     {
-                        if (Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, ped)) continue;
+                        isOnScreen = Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, ped);
+                        visibilityQuerySucceeded = true;
                     }
-                    catch { }
-
-                    if ((convertedHandles != null && convertedHandles.Contains(ped.Handle))
-                        || _zombieManager.IsPedConverted(ped))
+                    catch
                     {
-                        continue;
+                        // Fail closed: if visibility cannot be determined, keep
+                        // the ped rather than risk deleting an on-screen entity.
+                        visibilityQuerySucceeded = false;
+                        isOnScreen = true;
                     }
 
-                    try
-                    {
-                        var survivors = _context.Services.Resolve<Survivors.SurvivorManager>();
-                        if (survivors != null && survivors.IsSurvivor(ped.Handle))
-                        {
-                            continue;
-                        }
-                    }
-                    catch { }
-
-                    if (!InfectionPolicy.ShouldDeleteSurvivor(_config, eligible: true, converted: false))
-                    {
-                        continue;
-                    }
-
-                    if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, ped))
+                    if (!InfectionPolicy.ShouldDeleteOffScreenPed(visibilityQuerySucceeded, isOnScreen)
+                        || !InfectionPolicy.ShouldDeleteSurvivor(_config, eligible: true, converted: false))
                     {
                         continue;
                     }
@@ -317,11 +324,61 @@ namespace Extinction.Zombies.Infection
                 }
                 catch (Exception ex)
                 {
-                    Logger.Debug("Failed to delete leftover civilian: {0}", ex.Message);
+                    Logger.Debug("Failed to clean up ambient civilian: {0}", ex.Message);
                 }
             }
 
             return deleted;
+        }
+
+        private bool IsCleanupCandidate(Ped ped, Ped player)
+        {
+            try
+            {
+                if (ped == null || !ped.Exists() || ped.Handle == player.Handle)
+                {
+                    return false;
+                }
+
+                if (ped.IsDead || !ped.IsOnFoot || World.AnimalPed.IsAnimal(ped))
+                {
+                    return false;
+                }
+
+                if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, ped)
+                    || _zombieManager.IsPedConverted(ped))
+                {
+                    return false;
+                }
+
+                try
+                {
+                    var survivors = _context.Services.Resolve<Survivors.SurvivorManager>();
+                    if (survivors != null && survivors.IsSurvivor(ped.Handle))
+                    {
+                        return false;
+                    }
+                }
+                catch
+                {
+                    // Preserve the ped if survivor registration cannot be checked.
+                    return false;
+                }
+
+                if (_zombieManager.IsProtectedPosition(ToWorld(ped.Position)))
+                {
+                    return false;
+                }
+
+                // Keep a small personal-space buffer around the player.
+                var distance = player.Position.DistanceTo(ped.Position);
+                return distance >= _config.MinSpawnDistance
+                    && distance <= Math.Max(_config.Radius, _config.CleanupRadius);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>
