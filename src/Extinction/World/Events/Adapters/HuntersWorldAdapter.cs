@@ -26,13 +26,17 @@ namespace Extinction.World.Events.Adapters
         {
             var cfg = _manager._context.Configuration;
             float ringMin = Math.Max(40f, (float)cfg.GetDouble("Events", "HuntersRingMin", 150.0));
-            int squadMin = Math.Max(1, cfg.GetInt("Events", "HuntersSquadMin", 3));
+            int squadMin = Math.Max(1, Math.Min(
+                HuntersPolicy.MaxVehicleCrew,
+                cfg.GetInt("Events", "HuntersSquadMin", 3)));
             return new Events.HuntersFireTuning
             {
                 RingMin = ringMin,
                 RingMax = Math.Max(ringMin + 10f, (float)cfg.GetDouble("Events", "HuntersRingMax", 400.0)),
                 SquadMin = squadMin,
-                SquadMax = Math.Max(squadMin, cfg.GetInt("Events", "HuntersSquadMax", 4)),
+                SquadMax = Math.Max(squadMin, Math.Min(
+                    HuntersPolicy.MaxVehicleCrew,
+                    cfg.GetInt("Events", "HuntersSquadMax", 4))),
                 LifeMs = Math.Max(60000, cfg.GetInt("Events", "HuntersLifeMs", 600000))
             };
         }

@@ -32,9 +32,9 @@ namespace Extinction.World.Events
             if (_config.GuardCount <= 0) return;
             var guards = _world.SpawnGuards(drop.Target);
             if (guards == null) return;
-            foreach (var guard in guards) drop.Peds.Add(guard);
+            foreach (var guard in guards) drop.AddPed(guard);
             var jeep = _world.SpawnJeep(drop.Target);
-            if (jeep != null) drop.Vehicles.Add(jeep);
+            if (jeep != null) drop.AddVehicle(jeep);
             _context.Logger.Info("Event: {0} military guards at drop.", _config.GuardCount);
         }
 
@@ -49,7 +49,7 @@ namespace Extinction.World.Events
             int count = SupplyDropPolicy.RollHostiles(_rng.NextDouble(), _config.HostileMin, _config.HostileMax);
             var hostiles = _world.SpawnHostiles(drop.Target, count);
             if (hostiles == null) return;
-            foreach (var hostile in hostiles) drop.Peds.Add(hostile);
+            foreach (var hostile in hostiles) drop.AddPed(hostile);
             if (hostiles.Count > 0)
             {
                 _context.Logger.Info("Event: {0} hostiles converging on drop.", hostiles.Count);

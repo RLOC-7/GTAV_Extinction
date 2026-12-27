@@ -1,5 +1,6 @@
 using Extinction.Core;
 using GTA;
+using GTA.Math;
 using GTA.Native;
 
 namespace Extinction.World.Events.Adapters
@@ -61,6 +62,24 @@ namespace Extinction.World.Events.Adapters
             var loot = _manager.Loot();
             if (loot == null) return false;
             return loot.ForceCooldownNearest(target, nowMs, radius);
+        }
+
+        public bool HasLineOfSight(WorldPosition from, WorldPosition to)
+        {
+            try
+            {
+                var ray = GTA.World.Raycast(
+                    new Vector3(from.X, from.Y, from.Z),
+                    new Vector3(to.X, to.Y, to.Z),
+                    IntersectFlags.Everything);
+                return ray.DidHit;
+            }
+            catch { return false; }
+        }
+
+        public bool IsSafePosition(WorldPosition pos)
+        {
+            try { return _manager.IsPositionSafe(pos); } catch { return false; }
         }
 
         public void Notify(string text) => _manager.NotifyEvent(text);

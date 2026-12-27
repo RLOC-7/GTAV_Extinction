@@ -9,6 +9,9 @@ namespace Extinction.World.Events.Adapters
     internal sealed class RaidersWorldAdapter : IRaidersWorld
     {
         private readonly EventManager _manager;
+        private RelationshipGroup _raiderGroup;
+        private int _linkedPlayerGroup;
+        private bool _relationshipsReady;
 
         public RaidersWorldAdapter(EventManager manager) { _manager = manager; }
 
@@ -44,18 +47,35 @@ namespace Extinction.World.Events.Adapters
 
         public Ped SpawnRaider(WorldPosition pos, float heading, int loadoutIndex)
         {
-            string[] models = Raiders.Models.Length > 0 ? Raiders.Models : new[] { "S_M_M_SECURITY_01" };
-            foreach (var model in models)
+            string[] models = Raiders.Models.Length > 0 ? Raiders.Models : HostileLoadoutPolicy.EliteSkins;
+            int start = _manager._rng.Next(models.Length);
+            for (int i = 0; i < models.Length; i++)
             {
+                var model = models[(start + i) % models.Length];
                 try
                 {
                     var ped = _manager.SpawnPed(model, pos, heading);
                     if (ped == null) continue;
+                    SetHostileToPlayer(ped);
                     try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true); } catch { }
                     try
                     {
                         var gun = _manager._raiderGuns[loadoutIndex % _manager._raiderGuns.Length];
-                        Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)gun, Raiders.Ammo, false, false);
+                        Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)gun, Raiders.Ammo, false, true);
+                        var stats = HostileLoadoutPolicy.RollStats(_manager._rng.NextDouble(), true);
+                        ped.MaxHealth = 220;
+                        ped.Health = 220;
+                        ped.Armor = stats.Armor;
+                        ped.Accuracy = stats.Accuracy;
+                        Function.Call(Hash.SET_PED_SHOOT_RATE, ped, stats.ShootRate);
+                        Function.Call(Hash.SET_PED_COMBAT_ABILITY, ped, stats.CombatAbility);
+                        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 5, true);
+                        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 46, true);
+                        try { Function.Call(Hash.SET_PED_WEAPON_TINT_INDEX, ped, (uint)gun, stats.TintIndex); } catch { }
+                        foreach (uint comp in HostileLoadoutPolicy.GetAttachmentsFor(gun))
+                        {
+                            try { Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, ped, (uint)gun, comp); } catch { }
+                        }
                     }
                     catch (Exception ex) { Logger.Debug("Raider arm failed: {0}", ex.Message); }
                     return ped;
@@ -63,6 +83,26 @@ namespace Extinction.World.Events.Adapters
                 catch { }
             }
             return null;
+        }
+
+        private void SetHostileToPlayer(Ped ped)
+        {
+            try
+            {
+                if (_raiderGroup == null) _raiderGroup = GTA.World.AddRelationshipGroup("EXT_RAIDERS");
+                ped.RelationshipGroup = _raiderGroup;
+
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists()) return;
+                int playerGroup = player.RelationshipGroup.Hash;
+                if (_relationshipsReady && _linkedPlayerGroup == playerGroup) return;
+
+                Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, Relationship.Hate, _raiderGroup.Hash, playerGroup);
+                Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, Relationship.Hate, playerGroup, _raiderGroup.Hash);
+                _linkedPlayerGroup = playerGroup;
+                _relationshipsReady = true;
+            }
+            catch (Exception ex) { Logger.Debug("Raider hostility setup failed: {0}", ex.Message); }
         }
 
         public int PickHeading() => _manager._rng.Next(360);

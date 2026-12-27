@@ -38,5 +38,13 @@ namespace Extinction.Zombies
         /// Alive zombies seen within this window are never culled.
         /// </summary>
         public long SeenGraceMs = 10000;
+
+        /// <summary>
+        /// Important actors (horde members) are exempt from distance culling,
+        /// but after this many milliseconds without being seen by the player
+        /// they may be culled too, so a horde abandoned off-map does not hold
+        /// population slots forever.
+        /// </summary>
+        public long ImportantDespawnTimeoutMs = 300000;
     }
 }

@@ -55,7 +55,13 @@ namespace Extinction.World.Events.Adapters
 
         public Ped SpawnTrooper(WorldPosition pos)
         {
-            try { return _manager.SpawnPed(_manager._convoy.CrewModel, pos, 0f); } catch { return null; }
+            try
+            {
+                string skin = HostileLoadoutPolicy.PickSkin(_manager._rng.NextDouble(), true);
+                var ped = _manager.SpawnPed(skin, pos, 0f) ?? _manager.SpawnPed(_manager._convoy.CrewModel, pos, 0f);
+                return ped;
+            }
+            catch { return null; }
         }
 
         public WeaponHash PickGun(int index) => _manager._convoyGuns[index % _manager._convoyGuns.Length];
@@ -64,7 +70,20 @@ namespace Extinction.World.Events.Adapters
         {
             try
             {
-                Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)gun, _manager._convoy.Ammo, false, false);
+                Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, (uint)gun, _manager._convoy.Ammo, false, true);
+                var stats = HostileLoadoutPolicy.RollStats(_manager._rng.NextDouble(), true);
+                ped.MaxHealth = 200;
+                ped.Health = 200;
+                ped.Armor = stats.Armor;
+                ped.Accuracy = stats.Accuracy;
+                Function.Call(Hash.SET_PED_SHOOT_RATE, ped, stats.ShootRate);
+                Function.Call(Hash.SET_PED_COMBAT_ABILITY, ped, stats.CombatAbility);
+                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 5, true);
+                try { Function.Call(Hash.SET_PED_WEAPON_TINT_INDEX, ped, (uint)gun, stats.TintIndex); } catch { }
+                foreach (uint comp in HostileLoadoutPolicy.GetAttachmentsFor(gun))
+                {
+                    try { Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, ped, (uint)gun, comp); } catch { }
+                }
                 return true;
             }
             catch { return false; }

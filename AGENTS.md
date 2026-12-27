@@ -38,3 +38,14 @@ SHVDN3 (net48) zombie-survival mod for GTA V Single-Player. Thin GTA-bound shell
 - Player saves (`config/extinction_*.ini`: save/followers/shelter/vehicles/progression/system) are gitignored, written atomically with `.bak` fallback, and carry `SaveVersion` — future versions are refused. Never commit them; to reset state delete them with the game closed.
 - In-game validation is manual (`docs/manual-test-checklist.md`): mod loads with no `ERROR`/`FATAL` in the log, `reloadscripts` while idle causes no crash/teleport/save loss. Zombies/hordes/events never persist across reloads — the world repopulates itself.
 - Roadmap state lives in `docs/roadmap.md`; full design in `PROJECT_PLAN.md` (Portuguese). `TUTORIALS.md` documents player-facing behavior/keys.
+
+## GIT WORKFLOW RULES
+
+- Never commit directly to main.
+- Never merge branches without explicit authorization.
+- Create development branches from develop.
+- Follow the project's branch naming conventions.
+- Use Conventional Commits.
+- Run available tests before proposing changes.
+- Never discard uncommitted user changes.
+- Keep changes focused and avoid unrelated modifications.

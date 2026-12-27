@@ -116,10 +116,44 @@ namespace Extinction.World
                 if (c == null || c.IsDead) continue;
                 if (!c.IsMission) continue;
                 if (c.ModelHash != modelHash) continue;
-                if (wantPlate && !string.Equals(c.Plate ?? string.Empty, plate, System.StringComparison.OrdinalIgnoreCase)) continue;
+                if (wantPlate && !string.Equals((c.Plate ?? string.Empty).Trim(), plate.Trim(), System.StringComparison.OrdinalIgnoreCase)) continue;
                 double dx = c.X - savedX, dy = c.Y - savedY, dz = c.Z - savedZ;
                 double d = dx * dx + dy * dy + dz * dz;
                 if (d < bestDistSq) { bestDistSq = d; best = c.Handle; }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Fallback re-attach for vehicles (e.g. trainer-spawned helicopters)
+        /// whose mission flag was cleared or missing after a script reload.
+        /// Matches only live vehicles of the exact same model sitting right at
+        /// the saved coordinates so random passing traffic is never adopted.
+        /// For Land vehicles, a non-empty plate must also match (trimmed).
+        /// </summary>
+        public static int ChooseParkedFallback(
+            IReadOnlyList<GarageWorldVehicle> candidates,
+            uint modelHash,
+            string plate,
+            GarageVehicleKind kind,
+            float savedX, float savedY, float savedZ)
+        {
+            if (candidates == null || modelHash == 0) return -1;
+            float maxRadius = kind == GarageVehicleKind.Land ? 5f : 10f;
+            double maxDistSq = maxRadius * maxRadius;
+            bool requirePlate = kind == GarageVehicleKind.Land && !string.IsNullOrWhiteSpace(plate);
+            string trimmedPlate = (plate ?? string.Empty).Trim();
+
+            int best = -1;
+            double bestDistSq = maxDistSq;
+            foreach (var c in candidates)
+            {
+                if (c == null || c.IsDead) continue;
+                if (c.ModelHash != modelHash) continue;
+                if (requirePlate && !string.Equals((c.Plate ?? string.Empty).Trim(), trimmedPlate, System.StringComparison.OrdinalIgnoreCase)) continue;
+                double dx = c.X - savedX, dy = c.Y - savedY, dz = c.Z - savedZ;
+                double d = dx * dx + dy * dy + dz * dz;
+                if (d <= bestDistSq) { bestDistSq = d; best = c.Handle; }
             }
             return best;
         }

@@ -18,12 +18,19 @@ namespace Extinction.World.Events
 
         private sealed class RescueCase
         {
-            public WorldPosition Target;
-            public Ped TargetPed;
-            public Blip Blip;
-            public long ExpireMs;
-            public long LastThreatMs;
-            public bool ThreatNear;
+            public WorldPosition Target { get; private set; }
+            public Ped TargetPed { get; private set; }
+            public Blip Blip { get; private set; }
+            public long ExpireMs { get; private set; }
+            public long LastThreatMs { get; private set; }
+            public bool ThreatNear { get; private set; }
+
+            public void SetTarget(WorldPosition target) => Target = target;
+            public void SetTargetPed(Ped ped) => TargetPed = ped;
+            public void SetBlip(Blip blip) => Blip = blip;
+            public void SetExpireMs(long ms) => ExpireMs = ms;
+            public void SetLastThreatMs(long ms) => LastThreatMs = ms;
+            public void SetThreatNear(bool near) => ThreatNear = near;
         }
 
         private readonly GameContext _context;
@@ -59,13 +66,11 @@ namespace Extinction.World.Events
                 if (_world.QueueSpawn(_world.PickThreatType(), p)) attackers++;
             }
             if (_config.ScreamRadius > 0) _world.Scream(pos.Value, _config.ScreamRadius);
-            var rescueCase = new RescueCase
-            {
-                Target = pos.Value,
-                TargetPed = target,
-                ExpireMs = nowMs + _config.LifeMs,
-                Blip = _world.CreateBlip(pos.Value)
-            };
+            var rescueCase = new RescueCase();
+            rescueCase.SetTarget(pos.Value);
+            rescueCase.SetTargetPed(target);
+            rescueCase.SetExpireMs(nowMs + _config.LifeMs);
+            rescueCase.SetBlip(_world.CreateBlip(pos.Value));
             _cases.Add(rescueCase);
             _context.Logger.Info("Event: survivor rescue at {0}.", pos.Value);
             _world.Notify(_config.NotifyAlert);
@@ -102,7 +107,7 @@ namespace Extinction.World.Events
             {
                 _world.Notify(_config.NotifyLost);
                 _context.Logger.Info("Event: rescue target lost.");
-                rescueCase.ExpireMs = nowMs;
+                rescueCase.SetExpireMs(nowMs);
                 return;
             }
             bool threatNear = false;
@@ -111,9 +116,9 @@ namespace Extinction.World.Events
                 // 30m ped scan staggered to every 3s (cached in between).
                 if (GameClock.HasElapsed(nowMs, rescueCase.LastThreatMs, ThreatScanMs))
                 {
-                    rescueCase.LastThreatMs = nowMs;
-                    rescueCase.ThreatNear = _world.HasConvertedThreat(
-                        _world.TargetPos(rescueCase.TargetPed), _config.ThreatScanM);
+                    rescueCase.SetLastThreatMs(nowMs);
+                    rescueCase.SetThreatNear(_world.HasConvertedThreat(
+                        _world.TargetPos(rescueCase.TargetPed), _config.ThreatScanM));
                 }
                 threatNear = rescueCase.ThreatNear;
             }
@@ -127,7 +132,7 @@ namespace Extinction.World.Events
                 _context.Logger.Info(
                     "Event: rescue completed (+{0} gold, +{1} bandage).", _config.RewardGold, _config.RewardBandage);
                 _world.AddRescueXp();
-                rescueCase.ExpireMs = nowMs;
+                rescueCase.SetExpireMs(nowMs);
             }
         }
 

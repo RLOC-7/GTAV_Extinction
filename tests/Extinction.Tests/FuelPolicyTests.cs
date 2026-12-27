@@ -25,7 +25,7 @@ namespace Extinction.Tests
             double idle = FuelPolicy.DrainPerSec(0.0, FuelVehicleClass.Car, cfg);
             double fast = FuelPolicy.DrainPerSec(30.0, FuelVehicleClass.Car, cfg);
             Assert.True(fast > idle);
-            Assert.Equal(0.03 + 30.0 * 0.005, fast, 6);
+            Assert.Equal(0.008 + 30.0 * 0.0014, fast, 6);
             double heli = FuelPolicy.DrainPerSec(30.0, FuelVehicleClass.Heli, cfg);
             Assert.Equal(fast * cfg.MultHeli, heli, 6);
             double moto = FuelPolicy.DrainPerSec(30.0, FuelVehicleClass.Moto, cfg);
@@ -67,7 +67,7 @@ namespace Extinction.Tests
         public void RefuelCapsAtTankTop()
         {
             var cfg = Cfg();
-            Assert.Equal(25.0, FuelPolicy.RefuelAmount(10.0, cfg));
+            Assert.Equal(35.0, FuelPolicy.RefuelAmount(10.0, cfg));
             Assert.Equal(5.0, FuelPolicy.RefuelAmount(95.0, cfg));
             Assert.Equal(0.0, FuelPolicy.RefuelAmount(100.0, cfg));
         }
@@ -76,9 +76,26 @@ namespace Extinction.Tests
         public void SiphonTakesAtMostDonorFuel()
         {
             var cfg = Cfg();
-            Assert.Equal(10.0, FuelPolicy.SiphonAmount(50.0, cfg));
+            Assert.Equal(15.0, FuelPolicy.SiphonAmount(50.0, cfg));
             Assert.Equal(3.0, FuelPolicy.SiphonAmount(3.0, cfg));
             Assert.Equal(0.0, FuelPolicy.SiphonAmount(0.0, cfg));
+        }
+
+        [Fact]
+        public void PetrolCanTransferConsumesProportionalUnits()
+        {
+            var cfg = Cfg();
+            double addedFullStep = FuelPolicy.PetrolCanTransfer(10.0, FuelPolicy.MaxPetrolCanUnits, cfg, out int consumedFull);
+            Assert.Equal(35.0, addedFullStep, 6);
+            Assert.Equal(35 * FuelPolicy.PetrolCanUnitsPerLiter, consumedFull);
+
+            double addedSmallRoom = FuelPolicy.PetrolCanTransfer(90.0, 2000, cfg, out int consumedSmall);
+            Assert.Equal(10.0, addedSmallRoom, 6);
+            Assert.Equal(10 * FuelPolicy.PetrolCanUnitsPerLiter, consumedSmall);
+
+            double addedLowCan = FuelPolicy.PetrolCanTransfer(10.0, 90, cfg, out int consumedLow);
+            Assert.Equal(2.0, addedLowCan, 6);
+            Assert.Equal(90, consumedLow);
         }
 
         [Fact]
@@ -88,6 +105,24 @@ namespace Extinction.Tests
             Assert.False(FuelPolicy.UnlockSuccess(0.7, 0.6));
             Assert.False(FuelPolicy.UnlockSuccess(0.0, 0.0));
             Assert.True(FuelPolicy.UnlockSuccess(0.99, 1.0));
+        }
+
+        [Theory]
+        [InlineData(0, false)] // VehicleLockStatus.None
+        [InlineData(1, false)] // VehicleLockStatus.Unlocked
+        [InlineData(2, true)]  // VehicleLockStatus.CannotEnter
+        [InlineData(3, true)]  // VehicleLockStatus.LockedForPlayer
+        public void IsVehicleLockedTreatsNoneAndUnlockedAsAccessible(int rawStatus, bool expected)
+        {
+            Assert.Equal(expected, FuelPolicy.IsVehicleLocked(rawStatus));
+        }
+
+        [Fact]
+        public void InteractRadiusIsLargerForBigVehicles()
+        {
+            Assert.True(FuelPolicy.InteractRadiusFor(FuelVehicleClass.Heli) > FuelPolicy.InteractRadiusFor(FuelVehicleClass.Car));
+            Assert.True(FuelPolicy.InteractRadiusFor(FuelVehicleClass.Truck) > FuelPolicy.InteractRadiusFor(FuelVehicleClass.Car));
+            Assert.True(FuelPolicy.InteractRadiusFor(FuelVehicleClass.Boat) > FuelPolicy.InteractRadiusFor(FuelVehicleClass.Car));
         }
     }
 }

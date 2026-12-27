@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace Extinction.Loot
+{
+    /// <summary>
+    /// Abstração da ponte entre o jogo (C#) e a interface NUI (HTML/CSS/JS).
+    /// Permite que o inventário seja exibido e controlado por uma página web
+    /// renderizada dentro do GTA V (via CefSharp, Awesomium ou similar no futuro).
+    /// Enquanto o renderizador não estiver integrado, os dados são expostos
+    /// como JSON em arquivos temporários para depuração e integração futura.
+    /// </summary>
+    public interface INuiBridge
+    {
+        /// <summary>Envia dados de inventário para a interface.</summary>
+        void SendInventoryUpdate(string jsonPayload);
+
+        /// <summary>Envia uma notificação simples para a interface.</summary>
+        void SendNotification(string message, string type = "info");
+
+        /// <summary>Abre a interface do inventário.</summary>
+        void OpenInventory();
+
+        /// <summary>Fecha a interface do inventário.</summary>
+        void CloseInventory();
+
+        /// <summary>Registra um callback para ações vindas da NUI.</summary>
+        void RegisterHandler(string action, Action<string> handler);
+
+        /// <summary>Desregistra um callback.</summary>
+        void UnregisterHandler(string action);
+
+        /// <summary>
+        /// Processa ações pendentes vindas da NUI (chamar a cada frame).
+        /// </summary>
+        void PollIncomingActions();
+    }
+
+    /// <summary>
+    /// Implementação padrão da ponte NUI. Por enquanto escreve JSON em
+    /// arquivos temporários no diretório do jogo para depuração. Quando um
+    /// renderizador web estiver disponível, basta substituir esta classe.
+    /// </summary>
+    public sealed class NuiBridge : INuiBridge
+    {
+        private readonly string _dataDir;
+        private readonly Dictionary<string, Action<string>> _handlers = new(StringComparer.OrdinalIgnoreCase);
+
+        public NuiBridge(string dataDir = null)
+        {
+            _dataDir = dataDir ?? Path.Combine(AppContext.BaseDirectory, "nui");
+            try { Directory.CreateDirectory(_dataDir); } catch { }
+        }
+
+        public void SendInventoryUpdate(string jsonPayload)
+        {
+            try
+            {
+                var path = Path.Combine(_dataDir, "inventory_update.json");
+                File.WriteAllText(path, jsonPayload);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[NuiBridge] SendInventoryUpdate falhou: {ex.Message}");
+            }
+        }
+
+        public void SendNotification(string message, string type = "info")
+        {
+            try
+            {
+                var payload = "{\"" + EscapeJson("message") + "\":\"" + EscapeJson(message) + "\"," +
+                              "\"" + EscapeJson("type") + "\":\"" + EscapeJson(type) + "\"," +
+                              "\"" + EscapeJson("ts") + "\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "}";
+                var path = Path.Combine(_dataDir, "notification.json");
+                File.WriteAllText(path, payload);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[NuiBridge] SendNotification falhou: {ex.Message}");
+            }
+        }
+
+        public void OpenInventory()
+        {
+            try
+            {
+                var path = Path.Combine(_dataDir, "open.json");
+                File.WriteAllText(path, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
+            }
+            catch (Exception ex) { Console.WriteLine($"[NuiBridge] OpenInventory falhou: {ex.Message}"); }
+        }
+
+        public void CloseInventory()
+        {
+            try
+            {
+                var path = Path.Combine(_dataDir, "close.json");
+                File.WriteAllText(path, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
+            }
+            catch (Exception ex) { Console.WriteLine($"[NuiBridge] CloseInventory falhou: {ex.Message}"); }
+        }
+
+        public void RegisterHandler(string action, Action<string> handler)
+        {
+            if (string.IsNullOrEmpty(action)) return;
+            _handlers[action] = handler;
+        }
+
+        public void UnregisterHandler(string action)
+        {
+            _handlers.Remove(action);
+        }
+
+        public void PollIncomingActions()
+        {
+            try
+            {
+                var inDir = Path.Combine(_dataDir, "in");
+                if (!Directory.Exists(inDir)) return;
+                foreach (var file in Directory.GetFiles(inDir, "*.json"))
+                {
+                    try
+                    {
+                        var json = File.ReadAllText(file);
+                        var action = ExtractJsonValue(json, "action");
+                        if (!string.IsNullOrEmpty(action) && _handlers.TryGetValue(action, out var handler))
+                            handler(json);
+                        File.Delete(file);
+                    }
+                    catch { /* ignora arquivos corrompidos */ }
+                }
+            }
+            catch { }
+        }
+
+        private static string EscapeJson(string s)
+        {
+            if (s == null) return "";
+            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r");
+        }
+
+        private static string ExtractJsonValue(string json, string key)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            var searchKey = "\"" + key + "\"";
+            var idx = json.IndexOf(searchKey);
+            if (idx < 0) return null;
+            var colonIdx = json.IndexOf(':', idx + searchKey.Length);
+            if (colonIdx < 0) return null;
+            var start = colonIdx + 1;
+            while (start < json.Length && char.IsWhiteSpace(json[start])) start++;
+            if (start >= json.Length) return null;
+            if (json[start] == '"')
+            {
+                var end = json.IndexOf('"', start + 1);
+                if (end < 0) return null;
+                return json.Substring(start + 1, end - start - 1);
+            }
+            // Valor numérico ou booleano
+            var end2 = start;
+            while (end2 < json.Length && (char.IsDigit(json[end2]) || json[end2] == '.' || json[end2] == '-' || json[end2] == 't' || json[end2] == 'f' || json[end2] == 'n'))
+                end2++;
+            return json.Substring(start, end2 - start);
+        }
+    }
+}

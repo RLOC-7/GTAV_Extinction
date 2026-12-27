@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace Extinction.Loot
 {
@@ -77,11 +78,16 @@ namespace Extinction.Loot
                 case "PARKMETER": return "Parquimetro";
                 case "LOCKPICK": return "Gazua";
                 case "JERRYCAN": return "Galao de gasolina";
+                case "EMPTYJERRYCAN": return "Galao vazio";
                 case "NAILS": return "Pregos";
                 case "BARBEDWIRE": return "Arame farpado";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
+            {
+                var caliberLabel = Core.AmmoCaliberPolicy.DisplayName(id);
+                if (!string.IsNullOrEmpty(caliberLabel)) return caliberLabel;
                 return "Balas " + ShortWeapon(LootItem.AmmoWeaponName(id));
+            }
             if (id.StartsWith("WEAPON_", System.StringComparison.OrdinalIgnoreCase))
                 return ShortWeapon(id);
             return id;
@@ -127,9 +133,35 @@ namespace Extinction.Loot
 
         private static string ShortWeapon(string weaponName)
         {
-            return weaponName.StartsWith("WEAPON_", System.StringComparison.OrdinalIgnoreCase)
+            string name = weaponName.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
                 ? weaponName.Substring(7)
                 : weaponName;
+            switch (name.ToUpperInvariant())
+            {
+                case "PISTOL": return "Pistola";
+                case "COMBATPISTOL": return "Pistola de combate";
+                case "APPISTOL": return "Pistola automatica";
+                case "PISTOL50": return "Pistola .50";
+                case "HEAVYPISTOL": return "Pistola pesada";
+                case "CARBINERIFLE": return "Carabina";
+                case "ASSAULTRIFLE": return "Rifle de assalto";
+                case "COMBATMG": return "Metralhadora";
+                case "SMG": return "Submetralhadora";
+                case "MICROSMG": return "Micro SMG";
+                case "PUMPSHOTGUN": return "Escopeta";
+                case "SAWNOFFSHOTGUN": return "Escopeta serrada";
+                case "SNIPERRIFLE": return "Rifle de precisao";
+                case "KNIFE": return "Faca";
+                case "BAT": return "Taco";
+                case "MOLOTOV": return "Molotov";
+                case "FLASHLIGHT": return "Lanterna";
+                case "GRENADE": return "Granada";
+                case "PIPEBOMB": return "Bomba caseira";
+                case "PETROLCAN": return "Galao de gasolina";
+                default:
+                    return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(
+                        name.Replace('_', ' ').ToLowerInvariant());
+            }
         }
     }
 }

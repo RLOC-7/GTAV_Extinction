@@ -92,7 +92,7 @@ namespace Extinction.Zombies.Infection
                 Radius = ReadFloat(config, "Infection", "Radius", 60f),
                 IntervalMs = Math.Max(100, config.GetInt("Infection", "IntervalMs", 2500)),
                 ChancePerCandidate = config.GetDouble("Infection", "ChancePerCandidate", 0.35),
-                NightConvertMult = Math.Max(1.0, config.GetDouble("Infection", "NightConvertMult", 1.5)),
+                NightConvertMult = Math.Max(0.0, config.GetDouble("Infection", "NightConvertMult", 1.5)),
                 MaxConvertsPerTick = Math.Max(1, config.GetInt("Infection", "MaxConvertsPerTick", 3)),
                 MinSpawnDistance = ReadFloat(config, "Infection", "MinSpawnDistance", 12f),
                 MaxConvertFraction = Math.Max(0f, ReadFloat(config, "Infection", "MaxConvertFraction", 0.5f)),
@@ -110,6 +110,8 @@ namespace Extinction.Zombies.Infection
                 BiteTurnThreshold = Math.Max(0f, ReadFloat(config, "Infection", "BiteTurnThreshold", 0.25f))
             };
 
+            _lastSweepMs = Environment.TickCount;
+            _lastSeedMs = _lastSweepMs;
             _zombieManager = _context.Services.Resolve<ZombieManager>();
             try { _zoneManager = _context.Services.Resolve<Zones.ZoneManager>(); } catch { }
 
@@ -142,17 +144,21 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
-            var player = GamePlayer.TryGetPed(_context.Logger);
-            if (player == null || !player.Exists())
+            var nowMs = (long)Environment.TickCount;
+
+            if (!_config.TotalInfection) ApplyDensityMultiplier();
+
+            if (Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) < _config.IntervalMs)
             {
                 return;
             }
 
-            var nowMs = (long)Environment.TickCount;
+            _lastSweepMs = nowMs;
 
-            if (!_config.TotalInfection)
+            var player = GamePlayer.TryGetPed(_context.Logger);
+            if (player == null || !player.Exists())
             {
-                ApplyDensityMultiplier();
+                return;
             }
 
             if (_zombieManager == null)
@@ -165,13 +171,6 @@ namespace Extinction.Zombies.Infection
 
                 return;
             }
-
-            if (Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) < _config.IntervalMs)
-            {
-                return;
-            }
-
-            _lastSweepMs = nowMs;
 
             Ped[] peds;
             try
@@ -194,14 +193,15 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
+            var availableHeadroom = _zombieManager.AvailableSpawnHeadroom;
+            var effectivePopulation = _zombieManager.MaxGlobal - availableHeadroom;
             var budget = InfectionPolicy.ConversionBudget(
                 _config,
                 candidates.Count,
-                _zombieManager.ZombieCount,
+                effectivePopulation,
                 _zombieManager.MaxGlobal);
             budget = Zones.DensityPolicy.ScaleBudget(budget, CurrentZoneDensity() * Difficulty());
-            budget = InfectionPolicy.ClampBudget(
-                _config, budget, _zombieManager.MaxGlobal - _zombieManager.ZombieCount);
+            budget = InfectionPolicy.ClampBudget(_config, budget, availableHeadroom);
 
             if (budget <= 0)
             {
@@ -348,12 +348,20 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
+        /// <summary>
         /// Fallback for sweeps that found no convertible civilians: requests
         /// fresh zombies through the shared spawn ring. Cadence and headroom are
         /// enforced by <see cref="InfectionSeedPolicy"/>.
         /// </summary>
         private void TrySeed(Ped player, long nowMs)
         {
+            if (_zombieManager.QueuedSpawnCount > 0
+                || _zombieManager.HasPendingSpawn
+                || _zombieManager.AvailableSpawnHeadroom <= 0)
+            {
+                return;
+            }
+
             if (!InfectionSeedPolicy.ShouldSeed(
                     _config,
                     _zombieManager.ZombieCount,

@@ -123,5 +123,46 @@ namespace Extinction.Tests
 
             Assert.Equal(-1, GaragePolicy.ChooseReattach(pool, 100u, "AAA", 0, 0, 0));
         }
+
+        [Fact]
+        public void ChooseParkedFallbackReattachesNonMissionHeliAtSavedSpot()
+        {
+            var pool = new System.Collections.Generic.List<GaragePolicy.GarageWorldVehicle>
+            {
+                Car(7, 500u, "RANDOM1", 2.0f, mission: false, dead: false),
+                Car(8, 500u, "OTHER", 40.0f, mission: false, dead: false)
+            };
+
+            Assert.Equal(7, GaragePolicy.ChooseParkedFallback(pool, 500u, "SAVED", GarageVehicleKind.Air, 0, 0, 0));
+        }
+
+        [Fact]
+        public void ChooseParkedFallbackIgnoresFarVehiclesAndLandPlateMismatch()
+        {
+            var pool = new System.Collections.Generic.List<GaragePolicy.GarageWorldVehicle>
+            {
+                Car(1, 500u, "WRONG", 1.0f, mission: false, dead: false),
+                Car(2, 500u, "SAVED", 20.0f, mission: false, dead: false)
+            };
+
+            Assert.Equal(-1, GaragePolicy.ChooseParkedFallback(pool, 500u, "SAVED", GarageVehicleKind.Land, 0, 0, 0));
+            Assert.Equal(-1, GaragePolicy.ChooseParkedFallback(
+                new System.Collections.Generic.List<GaragePolicy.GarageWorldVehicle>
+                {
+                    Car(2, 500u, "SAVED", 20.0f, mission: false, dead: false)
+                },
+                500u, "SAVED", GarageVehicleKind.Air, 0, 0, 0));
+        }
+
+        [Fact]
+        public void ChooseReattachTrimsPlatesBeforeMatching()
+        {
+            var pool = new System.Collections.Generic.List<GaragePolicy.GarageWorldVehicle>
+            {
+                Car(5, 100u, "ABC123  ", 3f, mission: true, dead: false)
+            };
+
+            Assert.Equal(5, GaragePolicy.ChooseReattach(pool, 100u, "ABC123", 0, 0, 0));
+        }
     }
 }

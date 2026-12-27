@@ -27,6 +27,8 @@ namespace Extinction.World
     /// </summary>
     public static class HuntersPolicy
     {
+        public const int MaxVehicleCrew = 4;
+
         /// <summary>Whether the squad vehicle reached its target (2D distance).</summary>
         public static bool HasArrived(float dx, float dy, float radiusM)
         {
@@ -52,8 +54,9 @@ namespace Extinction.World
         /// <summary>Squad size from a 0..1 roll within [min, max].</summary>
         public static int SquadSize(double roll, int min, int max)
         {
+            min = Math.Max(1, Math.Min(min, MaxVehicleCrew));
+            max = Math.Max(1, Math.Min(max, MaxVehicleCrew));
             if (max < min) max = min;
-            if (min < 0) min = 0;
             if (roll < 0) roll = 0;
             if (roll >= 1) roll = 0.999999;
             return min + (int)Math.Floor(roll * (max - min + 1));

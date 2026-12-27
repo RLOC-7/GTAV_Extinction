@@ -17,9 +17,10 @@ namespace Extinction.Survival
             return coords + " | " + name;
         }
 
-        public static PointF GpsLayout(float scale, float offsetX, float offsetY)
+        /// <summary>Minimap-aligned anchor plus safe-area and user offsets.</summary>
+        public static PointF GpsLayout(float offsetX, float offsetY, float safeInsetX = 0f, float safeInsetY = 0f)
         {
-            return new PointF(16f * scale + offsetX, 496f * scale + offsetY);
+            return new PointF(16f + safeInsetX + offsetX, 496f + safeInsetY + offsetY);
         }
     }
 }

@@ -13,7 +13,8 @@ namespace Extinction.Zombies
     {
         private readonly ZombieAIConfig _config;
         private long _stateEnteredAtMs;
-        private long _attackCooldownUntilMs;
+        private long _lastAttackMs;
+        private bool _hasCompletedAttack;
 
         /// <summary>Initializes the state machine with the given tuning.</summary>
         public ZombieAI(ZombieAIConfig config)
@@ -77,7 +78,8 @@ namespace Extinction.Zombies
         public void CompleteAttack(ZombieStatus zombie, long nowMs)
         {
             zombie.AttackRequested = false;
-            _attackCooldownUntilMs = nowMs + _config.AttackCooldownMs;
+            _lastAttackMs = nowMs;
+            _hasCompletedAttack = true;
         }
 
         private void UpdateIdle(ZombieStatus zombie, ZombiePerception perception, long nowMs)
@@ -137,11 +139,13 @@ namespace Extinction.Zombies
             float dz = perception.TargetPosition.Z - zombie.Position.Z;
             if (System.Math.Abs(dz) >= _config.HeightGiveUpZ)
             {
-                if (zombie.HeightStuckSinceMs <= 0)
+                if (!zombie.HasHeightStuckTimer)
                 {
                     zombie.HeightStuckSinceMs = nowMs;
+                    zombie.HasHeightStuckTimer = true;
                 }
-                else if (StuckOrbitPolicy.ShouldGiveUpHeight(dz, zombie.HeightStuckSinceMs, nowMs, _config.HeightGiveUpZ, _config.HeightGiveUpMs))
+                else if (StuckOrbitPolicy.ShouldGiveUpHeight(
+                    dz, zombie.HeightStuckSinceMs, nowMs, _config.HeightGiveUpZ, _config.HeightGiveUpMs, true))
                 {
                     ClearOrbit(zombie);
                     Enter(zombie, ZombieState.Searching, nowMs);
@@ -151,6 +155,7 @@ namespace Extinction.Zombies
             else
             {
                 zombie.HeightStuckSinceMs = 0;
+                zombie.HasHeightStuckTimer = false;
             }
 
             if (zombie.IsOrbiting && GameClock.ElapsedMs(nowMs, zombie.OrbitStartedMs) >= _config.OrbitTimeoutMs)
@@ -167,6 +172,7 @@ namespace Extinction.Zombies
         {
             zombie.IsOrbiting = false;
             zombie.HeightStuckSinceMs = 0;
+            zombie.HasHeightStuckTimer = false;
         }
 
         private void UpdateAttacking(ZombieStatus zombie, ZombiePerception perception, long nowMs)
@@ -194,11 +200,13 @@ namespace Extinction.Zombies
             float dz = perception.TargetPosition.Z - zombie.Position.Z;
             if (System.Math.Abs(dz) >= _config.HeightGiveUpZ)
             {
-                if (zombie.HeightStuckSinceMs <= 0)
+                if (!zombie.HasHeightStuckTimer)
                 {
                     zombie.HeightStuckSinceMs = nowMs;
+                    zombie.HasHeightStuckTimer = true;
                 }
-                else if (GameClock.ElapsedMs(nowMs, zombie.HeightStuckSinceMs) >= _config.HeightGiveUpMs)
+                else if (StuckOrbitPolicy.ShouldGiveUpHeight(
+                    dz, zombie.HeightStuckSinceMs, nowMs, _config.HeightGiveUpZ, _config.HeightGiveUpMs, true))
                 {
                     ClearOrbit(zombie);
                     Enter(zombie, ZombieState.Searching, nowMs);
@@ -208,9 +216,10 @@ namespace Extinction.Zombies
             else
             {
                 zombie.HeightStuckSinceMs = 0;
+                zombie.HasHeightStuckTimer = false;
             }
 
-            if (nowMs >= _attackCooldownUntilMs)
+            if (!_hasCompletedAttack || GameClock.ElapsedMs(nowMs, _lastAttackMs) >= _config.AttackCooldownMs)
             {
                 zombie.AttackRequested = true;
             }

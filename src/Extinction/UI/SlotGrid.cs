@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using GTA.UI;
 
@@ -33,7 +34,18 @@ namespace Extinction.UI
                         new ContainerElement(
                             new PointF(cell.X, cell.Y),
                             new SizeF(cell.Width, cell.Height),
-                            Color.FromArgb(70, theme.Accent)).Draw();
+                            theme.Selection).Draw();
+                    }
+                    catch { }
+
+                    try
+                    {
+                        float border = Math.Max(1f, 1.5f * theme.Scale);
+                        var outline = theme.SelectionBorder;
+                        new ContainerElement(new PointF(cell.X, cell.Y), new SizeF(cell.Width, border), outline).Draw();
+                        new ContainerElement(new PointF(cell.X, cell.Bottom - border), new SizeF(cell.Width, border), outline).Draw();
+                        new ContainerElement(new PointF(cell.X, cell.Y), new SizeF(border, cell.Height), outline).Draw();
+                        new ContainerElement(new PointF(cell.Right - border, cell.Y), new SizeF(border, cell.Height), outline).Draw();
                     }
                     catch { }
                 }

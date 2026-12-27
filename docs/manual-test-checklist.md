@@ -4,7 +4,7 @@ Marcar cada item no jogo antes de fechar o release. Log esperado em
 `scripts\logs\extinction.log` sem `ERROR`/`FATAL`.
 
 Sessões sugeridas (Workstream F): S1 rua+safe (Zumbis/Sobrevivência/Seguidores),
-S2 F9 forçando 1 evento por vez (Mundo e eventos + Por evento), S3 ini toggles
+S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por evento), S3 ini toggles
 (Diretor global + Regressão + Performance com `extinction perf` no log).
 
 ## Carga
@@ -15,20 +15,51 @@ S2 F9 forçando 1 evento por vez (Mundo e eventos + Por evento), S3 ini toggles
 - [X] Spawn ambiente limitada ao teto; sem spawn dentro da safe da tenda.
 - [X] Mordida com F10 ON: sangramento e estágios de infecção progridem.
 - [X] Mordida com F10 OFF: toast "Mordido! (infecção OFF)" e nada pega.
-- [não] Morte: revive na hora em terra aleatória, sem hospital.
+- [!] Morte: revive na hora em terra aleatória, sem hospital.
 - [X] Horda migra, dissolve na safe e respeita `MaxGlobal`.
-- [ ] Zumbis, cobertura (cover): parede a <70m quebra a perseguição (perde o alvo em `LoseSightMs`).
-- [ ] Zumbis, carro parado: dano reduzido a 1/4 contra o veículo.
+- [X] Zumbis, cobertura (cover): parede a <70m quebra a perseguição (perde o alvo em `LoseSightMs`).
+- [X] Zumbis, carro parado: dano reduzido a 1/4 contra o veículo.
 - [X] Zumbis, defunto: atrai shamble (não sprint) e loop de feed.
 - [X] Zumbis, ataque: soco toca anim de melee sem teleporte do ped.
+- [X] Screamer: grito audível coincide com o evento que atrai a horda; cooldown evita repetição.
+- [ ] `[Audio] Enabled=false` silencia vozes dos zumbis, mas o ruído ainda atrai a IA.
+- [ ] Runner/Screamer em perseguição: limite global de voz evita cacofonia com muitos peds.
 - [X] Horda: nunca nasce em cima do player nem em telhados (anel 80–160m + probe de solo).
 
 ## Sobrevivência e loot
 - [X] Fome/sede/fadiga drenam; barras e ícones sem piscar.
 - [X] Sem Mapa/GPS: sem minimapa; com GPS: radar + coordenadas sobre o mapa.
-- [!] Loot `E` em corpo/veículo/spot/prateleira; esfola animal só com faca; 2ª faca saqueada = "(já tem)" sem balas; `AMMO:*` do inventário recarrega.
+- [X] Loot `E` em corpo/veículo/spot/prateleira; esfola animal só com faca; 2ª faca saqueada = "(já tem)" sem balas; `AMMO:*` do inventário recarrega.
 - [X] Mochila, trader (paginado), baú, bancada e F10 abrem no veículo.
 - [X] Craft (incl. Faca/Molotov/Lanterna), reparo ritual de 7s, dormir +8h.
+
+## Interfaces
+- [x] F10/Admin, mochila, trader, abrigo, prompts, notificações, GPS e progressão seguem a mesma paleta, acento, contraste e hierarquia visual.
+- [x] Seleção continua legível com o acento padrão e com uma cor personalizada em `[Menu]`.
+- [X] Mochila, Skills, Craft e Conquistas usam o layout de duas colunas do frontend; abas e filtros respondem ao mouse, com cursor alinhado em 16:9, 16:10 e ultrawide.
+- [X] Mochila filtra Todas/Suprimentos/Médico/Armas/Ferramentas/Materiais sem esconder itens permanentemente; ícones de itens/armas aparecem e o nome permanece legível quando não há ícone.
+- [X] Duplo clique usa/equipa item, desequipa slot ou usa acesso rápido; clique seleciona skill/receita/conquista e os botões executam somente ações reais.
+- [X] Cursor padrão sem mira quadrada.
+- [X] Revalidar após correção: ícones centralizados na nova grade da Mochila e nos cards/painel da aba Craft.
+- [X] Arrastar item da mochila para slot compatível equipa no slot exato; slot incompatível/ocupado informa o motivo e não altera o inventário.
+- [X] Arrastar item para acesso rápido atribui; arrastar equipamento para mochila desequipa; arrastar acesso rápido para mochila remove só a atribuição.
+- [X] Arrastar não dispara duplo clique; clique simples seleciona e duplo clique continua usando/equipando.
+- [X] Mochila mostra equipamento e inventário juntos; foco troca pelas bordas, Enter equipa/desequipa ou usa, e PgUp/PgDn pagina somente os itens.
+- [X] Aba separada de armas não aparece; `C` percorre Mochila, Fabricar, Skills e Conquistas.
+- [!] Arma saqueada/fabricada aparece na mochila; Enter equipa no slot compatível, selecioná-la torna-a utilizável, e desequipar retorna arma e munição sem duplicar/perder.
+- [!] Munição saqueada, fabricada e comprada fica na mochila; Enter só consome o que o ped realmente aceitou e exige arma correspondente equipada.
+- [ ] Arsenal de save antigo migra para a mochila; armas que já estavam em slots permanecem equipadas após reload.
+- [X] Roda de armas contém somente armas equipadas em Arma 1, Arma 2, Pistola ou Faca; desequipar todas deixa o player sem armas selecionáveis.
+- [X] Desequipar e reequipar uma arma preserva munição, acessórios e pintura; os mesmos dados sobrevivem a reloadscripts.
+- [X] Armas recebidas de seguidores ou concedidas por eventos ficam na mochila até serem equipadas em um slot compatível.
+- [ ] Pipebomb usada pelo acesso rápido pode ser lançada; após o uso, não deixa arma vazia na roda.
+- [X] Ícones de armas e itens ficam maiores e continuam centralizados/legíveis nos slots da mochila em diferentes resoluções.
+- [X] Conferir que `assets\weapons` é copiada para `scripts` e que todas as armas, inclusive variantes MK2, mostram o ícone correto na mochila, craft e abrigo (sem fallback para texto).
+- [X] `Shift+1`–`Shift+5` atribui/remove o item selecionado no acesso rápido; `1`–`5` usa o item com a mochila aberta ou fechada, e as atribuições sobrevivem a reloadscripts.
+- [X] Progresso da conquista selecionada acompanha kills, loot, crafting, nível, seguidores e nível do abrigo; eventos de zona refletem o desbloqueio salvo.
+- [!!] GPS compacto fica alinhado à área do minimapa e respeita safe-area em resoluções/aspect ratios diferentes.
+- [X] `[Gps] Scale=0.8` e `[Menu] Scale=0.85` reduzem o GPS e as telas de saque sem perder legibilidade/navegação.
+- [x] `[Hud] Scale` mantém o HUD de sobrevivência legível nos limites mínimo, padrão e máximo.
 
 ## Mundo e eventos
 - [X] Caça: animais nos pontos, blip Hunting, RawMeat ao esfolar.
@@ -49,44 +80,65 @@ S2 F9 forçando 1 evento por vez (Mundo e eventos + Por evento), S3 ini toggles
 - [X] Baú guarda arma (`WEAPON_*`); garagem salva cor/placa; tenda monta/abrigo evolui.
 - [X] Reload com carro da garagem fora: sem dupe, sem clone reparado; blip fica no carro dirigido; destruído sai da lista.
 - [X] Parquímetro: craft na bancada (5 Eletronicos + 1 Bateria + 5 Metal); usar o item instala a garagem e consome 1.
+- [X] `B` perto de veículo abre o inventário do veículo (tela dividida MOCHILA/VEÍCULO, usado/1000).
+- [X] `B`, `Backspace` e `Esc` fecham o inventário do veículo.
+- [X] Guardar item da mochila no veículo (mover para o porta-malas); retirar item do veículo para a mochila.
+- [X] Arrastar item entre MOCHILA e VEICULO ou duplo clique esquerdo abre confirmação de quantidade.
+- [X] Confirmação é opaca (não aparece o inventário atrás), valor legível e botões `1`/`-1`/`+1`/`TODOS`/`CONFIRMAR`/`CANCELAR` funcionam por clique.
+- [X] Digitar valor + ENTER move; Backspace apaga; ESC cancela; `TODOS` move o máximo disponível.
+- [X] Confirmar quantidade 1 move somente 1 unidade sem afetar os demais itens da mochila.
+- [X] Guardar todos os itens da mochila move exatamente a quantidade selecionada para o carro, sem perder o restante.
+- [X] Abrir `I` (mochila) fecha o inventário do veículo e vice-versa (sem sobreposição).
+- [X] Desequipar arma na mochila (`I`) e guardá-la no veículo; retirar arma não abre confirmação de quantidade e não duplica munição.
+- [X] Guardar toda a munição de uma arma no carro, reequipar a arma e confirmar que a munição guardada NÃO volta.
+- [X] Equipar/desequipar armas repetidamente sem duplicar munição; munição visível na mochila reflete a contagem real ao abrir `B`.
+- [testar] `PetrolCan`/arremessáveis não geram entradas `AMMO:*`; saquear/craftar munição de shotgun e recarregar a escopeta.
+- [X] Equipar a Mochila no slot do personagem, confirmar 60 kg e +50 slots por item, e que persiste após `reloadscripts`.
+- [X] `PgDn` + duplo clique/arraste move o item correto da página atual (não volta para a página 1).
+- [X] Filtros de categoria da mochila funcionam no painel MOCHILA do inventário do veículo.
+- [X] Veículo de rua auto-vinculado guarda itens na primeira inserção; persiste por placa+modelo entre sessões.
+- [X] Veículo salvo na garagem mantém o inventário ao dar respawn/reattach.
+- [x] Guardar itens no carro, conferir em `logs/extinction.log` a linha `Vehicle storages saved (...) -> <caminho>` e que `config/extinction_vehicle_storages.ini` foi criado; dar `reloadscripts` e reabrir `B`: itens continuam lá.
+- [X] Abrir `B` com arma equipada: a arma **mantém** sua munição carregada; guardar munição da arma equipada no carro reduz a munição da arma e não a recupera ao reequipar.
+- [X] Equipar e desequipar a mesma arma várias vezes: a munição total permanece exata, sem dobrar.
 
 ## Persistência
-- [X] Relogar mantém vitais, inventário, arsenal, abrigo, seguidores, garagem, progressão.
+- [X] Relogar mantém vitais, inventário, arsenal, abrigo, seguidores, garagem, progressão e inventários de veículos vinculados.
 - [X] Save corrompido carrega `.bak` com aviso; versão futura recusada.
 
 ## Eventos configuráveis (Fases A–C)
 
-Forçar pelo menu admin (F9) um evento por vez, com o jogo fechado entre
+Forçar pelo submenu Administração do F10 um evento por vez, com o jogo fechado entre
 trocas de ini quando a chave só lê no `Initialize` (todas as `[Event.*]`;
 `Chance/Cooldown` valem ao vivo). Resetar a chave após cada item.
 
 ### Diretor global (`[Events]`)
-- [ ] `NotifyEnabled=false`: nenhum aviso de evento aparece; `=true` restaura.
-- [ ] `EventAudioEnabled=false`: marcos sem cue (drop pousou, alerta, resgate); `=true` toca.
-- [ ] `NightChanceMult=3` às 22h: eventos disparam visivelmente mais; de dia volta ao normal.
-- [ ] `ThreatChanceMult_Extreme=3` em Sandy Shores vs `ThreatChanceMult_Safe=0`: surto some na safe.
-- [ ] `MinPlayerSpeedMps=5`: parado a pé nada dispara; dirigindo dispara.
-- [ ] `SafeAllowsRescue=true`: Rescue dispara dentro da safe/tenda; `=false` bloqueia.
+- [no] `NotifyEnabled=false`: nenhum aviso de evento aparece; `=true` restaura.
+- [no] `EventAudioEnabled=false`: marcos sem cue (drop pousou, alerta, resgate); `=true` toca.
+- [no] `NightChanceMult=3` às 22h: eventos disparam visivelmente mais; de dia volta ao normal.
+- [no] `ThreatChanceMult_Extreme=3` em Sandy Shores vs `ThreatChanceMult_Safe=0`: surto some na safe.
+- [no] `MinPlayerSpeedMps=5`: parado a pé nada dispara; dirigindo dispara.
+- [no] `SafeAllowsRescue=true`: Rescue dispara dentro da safe/tenda; `=false` bloqueia.
 
 ### Por evento (`[Event.*]`, forçar via admin)
-- [ ] Outbreak: `CountMin/Max` + `NightCountMult` (pacote maior à noite); `ScreamRadius=0` não atrai horda.
-- [ ] Looters: `AggroM=5` só ataca de perto; `StripRadiusM=0` não esvazia spot; `Count=5` spawna 5.
+- [X] Outbreak: `CountMin/Max` + `NightCountMult` (pacote maior à noite); `ScreamRadius=0` não atrai horda.
+- [!] Looters: `AggroM=5` só ataca de perto; `StripRadiusM=0` não esvazia spot; `Count=5` spawna 5.
 - [X] Rescue: `RewardGold=10` paga 10 (toast mostra +10); `AttackersMax=6` cerca mais; `ThreatScanM=0` conclui sem limpar.
-- [ ] Raiders: `SquadMin=2 SquadMax=6` varia o raid; `Vehicle`/`Loadout` custom refletem no raid; `CrateTables` extra gera 3ª caixa; `BaseBlipName` renomeia a base.
-- [ ] Raiders HQ: boot com log `Raiders base at (-1140,...)`; 2 crates visíveis e paradas no camp (blips `Suprimentos militares/medicos` sobre elas, `E` saqueia na crate); destruir crate repõe no camp com 1 blip só (sem duplicar); `CrateMaxSlopeDz=0` desliga a checagem.
-- [ ] Hunters: `CarModels` custom + `Speed=30` alcança mais rápido; longe dissolve (`HuntersDissolveDistance`).
-- [ ] Convoy: 2º force com comboio ativo é recusado (log "already active"); `Routes=0` trava na rota do deserto; `Loadout` custom arma a escolta; `CargoBlastNoiseRadius=250` atrai zumbis ao estourar o caminhão.
+- [X] Raiders: `SquadMin=2 SquadMax=6` varia o raid; `Vehicle`/`Loadout` custom refletem no raid; `CrateTables` extra gera 3ª caixa; `BaseBlipName` renomeia a base.
+- [!] Raiders HQ: boot com log `Raiders base at (-1140,...)`; 2 crates visíveis e paradas no camp (blips `Suprimentos militares/medicos` sobre elas, `E` saqueia na crate); destruir crate repõe no camp com 1 blip só (sem duplicar); `CrateMaxSlopeDz=0` desliga a checagem.
+- [!] Hunters: `CarModels` custom + `Speed=30` alcança mais rápido; longe dissolve (`HuntersDissolveDistance`).
+- [!] Convoy: 2º force com comboio ativo é recusado (log "already active"); `Routes=0` trava na rota do deserto; `Loadout` custom arma a escolta; `CargoBlastNoiseRadius=250` atrai zumbis ao estourar o caminhão.
 - [X] SupplyDrop: `BlipColor=Red` pinta área + ponto + crate + guardas; `NotifyLanded` custom aparece; `CrateBlipSprite` custom gruda na caixa.
 - [!] SupplyDrop em morro: forçar drop sobre encosta (anel dinâmico) → ou pousa visível/saqueável ou aborta com `WARNING` + `NotifyFailed` sem marker/blip órfão (nunca caixa no limbo); cooldown devolvido (novo drop pode sortear em seguida).
-- [ ] SupplyDrop rota alta: Titan sobre o Chiliad mantém altura (nunca some na encosta); `DropFlyClearanceM=0` desliga o seguimento (só debug).
+- [!] SupplyDrop rota alta: Titan sobre o Chiliad mantém altura (nunca some na encosta); `DropFlyClearanceM=0` desliga o seguimento (só debug).
 - [X] Config: `extinction config` no console lista chaves suspeitas no log (sem spam no boot). Cobertura via `ConfigSchemaTests` (schema + typos + faixas + ini distribuído limpo).
-- [ ] Helicopter: `Model=FROGGER` voa o modelo novo; `CrashNoiseRadius=0` não atrai zumbis; `CrashBlipName` custom no X; `CrashBlipColor` default é vermelho.
+- [X] Helicopter: `Model=FROGGER` voa o modelo novo; `CrashNoiseRadius=0` não atrai zumbis; `CrashBlipName` custom no X; `CrashBlipColor` default é vermelho.
 - [X] Blips: zumbi caçador sem blip (`[Zombie] HunterBlipEnabled=false`); patrulha bandida com ponto vermelho `Patrulha hostil`; neutros recrutáveis (civil/médico) spawnam de pistola; dormir recusado marca todos os zumbis no raio com `Zumbi` vermelho persistente até limpar/dormir.
 
 ### Regressão de config
 - [X] `reloadscripts` com evento ativo: sem crash/teleporte/save loss; eventos não persistem (mundo repopula).
 - [X] Ini com typos (arma inexistente, `BlipColor=Roxo`, texto com `{9}`): fallback legado + aviso no log, sem crash.
-- [ ] Forçar os 8 eventos em sequência: log sem `ERROR`/`FATAL`, sem blip/ped/veículo órfão após expirarem.
+- [X] Forçar os 8 eventos em sequência: log sem `ERROR`/`FATAL`, sem blip/ped/veículo órfão após expirarem.
 
 ## Performance (olhômetro)
 - [X] 40 zumbis + horda + drop sem quedas perceptíveis de FPS.

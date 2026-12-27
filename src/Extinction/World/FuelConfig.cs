@@ -27,18 +27,18 @@ namespace Extinction.World
     {
         public bool Enabled = true;
         public double TankCapacity = 100.0;
-        public double DrainIdlePerSec = 0.03;
-        public double DrainPerMps = 0.005;
+        public double DrainIdlePerSec = 0.008;
+        public double DrainPerMps = 0.0014;
         public double MultCar = 1.0;
-        public double MultMoto = 0.6;
-        public double MultTruck = 1.4;
-        public double MultOffroad = 1.1;
-        public double MultHeli = 2.5;
-        public double MultPlane = 2.0;
-        public double MultBoat = 1.5;
+        public double MultMoto = 0.55;
+        public double MultTruck = 1.25;
+        public double MultOffroad = 1.05;
+        public double MultHeli = 1.6;
+        public double MultPlane = 1.4;
+        public double MultBoat = 1.2;
         public double LowWarnPct = 20.0;
-        public double JerryCanLiters = 25.0;
-        public double SiphonUnits = 10.0;
+        public double JerryCanLiters = 35.0;
+        public double SiphonUnits = 15.0;
         public double UnlockChance = 0.6;
         public double AlarmNoiseRadius = 80.0;
     }

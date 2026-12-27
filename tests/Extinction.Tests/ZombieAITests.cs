@@ -124,6 +124,23 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void AttackCooldownSurvivesTickCountWrap()
+        {
+            var config = new ZombieAIConfig { AttackRange = 1.6f, AttackCooldownMs = 500 };
+            var ai = new ZombieAI(config);
+            var zombie = Zombie(P(0, 0));
+            zombie.State = ZombieState.Attacking;
+            var perception = Target(P(1, 0), 1f, canSee: true);
+
+            ai.CompleteAttack(zombie, nowMs: (long)int.MaxValue - 100);
+            ai.Update(zombie, perception, nowMs: (long)int.MinValue + 398);
+            Assert.False(zombie.AttackRequested);
+
+            ai.Update(zombie, perception, nowMs: (long)int.MinValue + 399);
+            Assert.True(zombie.AttackRequested);
+        }
+
+        [Fact]
         public void ChasingLosesTargetAndSearches()
         {
             var config = new ZombieAIConfig { LoseTargetDistance = 60f };

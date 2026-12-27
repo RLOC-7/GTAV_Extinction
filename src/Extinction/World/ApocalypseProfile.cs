@@ -63,6 +63,7 @@ namespace Extinction.World
                 TrainsAsWrecks = config.GetBool("Infection", "TrainsAsWrecks", true),
                 AircraftCleanup = config.GetBool("Infection", "AircraftCleanup", true)
             };
+            _lastCleanupMs = Environment.TickCount;
             Logger.Info("Apocalypse profile initialized (active={0}).", IsActive);
             if (IsActive)
             {
@@ -234,27 +235,30 @@ namespace Extinction.World
                         catch { }
                     }
                 }
-                Vehicle[] allVehicles = null;
-                try { allVehicles = GTA.World.GetAllVehicles(); } catch { }
-                if (allVehicles != null)
+                if (_config.DeleteTrafficVehicles)
                 {
-                    foreach (var veh in allVehicles)
+                    Vehicle[] allVehicles = null;
+                    try { allVehicles = GTA.World.GetAllVehicles(); } catch { }
+                    if (allVehicles != null)
                     {
-                        try
+                        foreach (var veh in allVehicles)
                         {
-                            if (veh == null || !veh.Exists()) continue;
-                            if (veh.ClassType == VehicleClass.Trains) continue;
-                            if (IsOnScreen(veh)) continue;
-                            if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, veh)) continue;
-                            var driver = veh.Driver;
-                            bool hasDriver = driver != null && driver.Exists();
-                            if (!hasDriver) continue;
-                            if (driver.Handle == playerHandle) continue;
-                            try { if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, driver)) continue; } catch { }
-                            veh.Delete();
-                            vehicles++;
+                            try
+                            {
+                                if (veh == null || !veh.Exists()) continue;
+                                if (veh.ClassType == VehicleClass.Trains) continue;
+                                if (IsOnScreen(veh)) continue;
+                                if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, veh)) continue;
+                                var driver = veh.Driver;
+                                bool hasDriver = driver != null && driver.Exists();
+                                if (!hasDriver) continue;
+                                if (driver.Handle == playerHandle) continue;
+                                try { if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, driver)) continue; } catch { }
+                                veh.Delete();
+                                vehicles++;
+                            }
+                            catch { }
                         }
-                        catch { }
                     }
                 }
             }

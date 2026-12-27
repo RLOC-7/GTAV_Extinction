@@ -59,6 +59,17 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void ZombieVoiceSettingsAreDeclaredForBaselineAndTypes()
+        {
+            var config = LoadIni(
+                "[Zombie]\nMuteSpeech=true\nSpeechMuteMs=1500\nAudioGlobalCooldownMs=1000\n" +
+                "[Type.Walker]\nMuteSpeech=false\nSpeechMuteMs=2500\n" +
+                "[Type.Screamer]\nScreamSpeech=GENERIC_FRIGHTENED_HIGH\nScreamSpeechParam=SPEECH_PARAMS_FORCE_SHOUTED\n");
+
+            Assert.Empty(ConfigSchema.Audit(config));
+        }
+
+        [Fact]
         public void OutOfRangeIsFlagged()
         {
             var config = LoadIni("[Population]\nMaxGlobal=-5\n[Noise]\nGunshotCooldownMs=abc\n[Survival]\nBleedChance=1.5\n");

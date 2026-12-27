@@ -232,7 +232,7 @@ Já entregue:
 Falta:
 
 - [ ] Telemetria de tick por sistema + performance budget (§30 do `PROJECT_PLAN.md`)
-- [ ] `MenuShell` comum F9/F10 (navegação/anti-overlap compartilhados, sem mudar teclas)
+- [x] Menu único F10 com Administração aninhada (navegação/anti-overlap compartilhados)
 - [ ] Zerar o `manual-test-checklist.md` (~25 itens `[ ]` abertos) ou convertê-los em issues pós-1.0
 - [ ] Balance final + varredura de `ERROR`/`FATAL` em sessão longa
 

@@ -17,11 +17,37 @@ namespace Extinction.Shelter
     {
         private readonly GameContext _context;
         private readonly Random _rng = new Random();
+        private MenuTheme _theme = MenuTheme.Default();
         private readonly Dictionary<string, int> _storage = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly List<Recipe> _recipes = new List<Recipe>();
         private SurvivalManager _survivalManager;
 
+        private sealed class OutpostEntry
+        {
+            public WorldPosition Pos;
+            public Prop Prop;
+            public Blip Blip;
+            public readonly Dictionary<string, int> Storage = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private sealed class ForeignBaseVisual
+        {
+            public string OwnerKey;
+            public WorldPosition TentPos;
+            public Prop TentProp;
+            public Blip TentBlip;
+            public bool HasWorkbench;
+            public WorldPosition WorkbenchPos;
+            public Prop WorkbenchProp;
+            public readonly List<WorldPosition> OutpostPositions = new List<WorldPosition>();
+            public readonly List<Prop> OutpostProps = new List<Prop>();
+            public readonly List<Blip> OutpostBlips = new List<Blip>();
+        }
+
+        private string _baseSavePath;
         private string _savePath;
+        private string _activeCharacterKey = Core.CharacterProfilePolicy.DefaultKey;
+        private bool _profileLoaded;
         private Prop _tentProp;
         private Blip _shelterBlip;
         private Prop _workbenchProp;
@@ -29,12 +55,29 @@ namespace Extinction.Shelter
         private WorldPosition _workbenchPos;
 
         private readonly List<PlacedPiece> _pieces = new List<PlacedPiece>();
+        private readonly List<OutpostEntry> _outposts = new List<OutpostEntry>();
+        private readonly List<ForeignBaseVisual> _foreignBases = new List<ForeignBaseVisual>();
+        private readonly List<PlacedPiece> _foreignPieces = new List<PlacedPiece>();
+        private int _activeOutpostIndex = -1;
         private string _placingBuildId;
         private bool _placingTent;
+        private bool _placingOutpost;
         private bool _placingWorkbench;
         private bool _touchedHeight;
         private WorldPosition _placeAnchor;
         private int _editingIndex = -2;
+
+        /// <summary>When false (default), pressing E/Shift+E near placed pieces will not open edit/removal mode.</summary>
+        public bool BuildEditMode { get; private set; }
+
+        public void SetBuildEditMode(bool enabled)
+        {
+            BuildEditMode = enabled;
+            if (!enabled && IsPlacing && _editingIndex >= 0)
+            {
+                CancelPlacing();
+            }
+        }
         private WorldPosition _ghostPos;
         private float _ghostRot;
         private Prop _ghostProp;
@@ -56,13 +99,56 @@ namespace Extinction.Shelter
 
         public bool IsFortified => Level >= 4;
 
-        public IReadOnlyDictionary<string, int> Storage => _storage;
+        public int OutpostCount => _outposts.Count;
+
+        public int MaxOutposts => ShelterOutpostPolicy.MaxOutpostsForLevel(Level);
+
+        public float OutpostSafezoneRadius => ShelterOutpostPolicy.OutpostRadius(_protectionRadius);
+
+        public IReadOnlyDictionary<string, int> Storage => ActiveStorage;
+
+        public bool IsAtOutpost => _activeOutpostIndex >= 0 && _activeOutpostIndex < _outposts.Count;
+
+        public int ActiveOutpostNumber => IsAtOutpost ? _activeOutpostIndex + 1 : 0;
+
+        public int ActiveStorageMaxSlots => IsAtOutpost ? ShelterOutpostPolicy.OutpostStorageMaxSlots : 0;
+
+        private Dictionary<string, int> ActiveStorage =>
+            IsAtOutpost ? _outposts[_activeOutpostIndex].Storage : _storage;
 
         public int StorageVersion { get; private set; }
 
         public IReadOnlyList<Recipe> Recipes => _recipes;
 
-        public int StorageCapPerItem => 25 * Math.Max(1, Level);
+        public int StorageCapPerItem => IsAtOutpost
+            ? ShelterOutpostPolicy.OutpostStorageItemCap
+            : 25 * Math.Max(1, Level);
+
+        private int StorageCapForItem(string id)
+        {
+            return IsAtOutpost
+                ? ShelterOutpostPolicy.OutpostSlotCapForItem(id)
+                : StorageCapPerItem;
+        }
+
+        public void SetMainChestContext()
+        {
+            if (_activeOutpostIndex != -1)
+            {
+                _activeOutpostIndex = -1;
+                StorageVersion++;
+            }
+        }
+
+        public void SetOutpostContext(int outpostIndex)
+        {
+            int next = (outpostIndex >= 0 && outpostIndex < _outposts.Count) ? outpostIndex : -1;
+            if (_activeOutpostIndex != next)
+            {
+                _activeOutpostIndex = next;
+                StorageVersion++;
+            }
+        }
 
         private float _protectionRadius = Zones.SafeZonePolicy.DefaultTentRadius;
         private float _sleepEnemyRadius = 50f;
@@ -72,9 +158,27 @@ namespace Extinction.Shelter
 
         public float ProtectionRadius => _protectionRadius;
 
+        private List<WorldPosition> GetOutpostPositions()
+        {
+            var list = new List<WorldPosition>(_outposts.Count);
+            for (int i = 0; i < _outposts.Count; i++) list.Add(_outposts[i].Pos);
+            return list;
+        }
+
         public bool IsInTentSafezone(WorldPosition pos)
         {
-            return Zones.SafeZonePolicy.IsInTentRadius(Position, HasShelter, pos, _protectionRadius);
+            return ShelterOutpostPolicy.IsInsideAnySafezone(
+                pos,
+                HasShelter,
+                Position,
+                _protectionRadius,
+                GetOutpostPositions(),
+                OutpostSafezoneRadius);
+        }
+
+        public bool IsNearAnyOutpost(WorldPosition pos, float maxDist = 5f)
+        {
+            return ShelterOutpostPolicy.FindNearestOutpostIndex(pos, GetOutpostPositions(), maxDist) >= 0;
         }
 
         public bool IsProtected(WorldPosition pos)
@@ -92,14 +196,90 @@ namespace Extinction.Shelter
         {
             LoadRecipes();
             var cfg = _context.Configuration;
+            _theme = MenuTheme.FromConfig(cfg);
             _protectionRadius = Zones.SafeZonePolicy.ClampTentRadius(cfg.GetDouble("SafeArea", "TentRadius", Zones.SafeZonePolicy.DefaultTentRadius));
             _sleepEnemyRadius = Math.Max(10f, (float)cfg.GetDouble("Shelter", "SleepEnemyRadius", 50.0));
             _sleepHours = Math.Max(1, Math.Min(12, cfg.GetInt("Shelter", "SleepHours", 8)));
             _sleepWarnBlip = cfg.GetBool("Shelter", "SleepWarnBlip", true);
             var configPath = cfg.FilePath;
-            _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_shelter.ini") : null;
-            LoadShelter();
-            Logger.Info("Shelter system initialized (hasShelter={0}, recipes={1}).", HasShelter, _recipes.Count);
+            _baseSavePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_shelter.ini") : null;
+            _savePath = _baseSavePath;
+            var initialPlayer = GamePlayer.TryGetPed();
+            if (initialPlayer != null && initialPlayer.Exists() && !GamePlayer.IsSwitchInProgress())
+            {
+                EnsureCharacterProfile(initialPlayer);
+            }
+            Logger.Info("Shelter system initialized (char={0}, hasShelter={1}, outposts={2}, recipes={3}).",
+                _activeCharacterKey, HasShelter, _outposts.Count, _recipes.Count);
+        }
+
+        private void EnsureCharacterProfile(Ped player)
+        {
+            var kind = GamePlayer.DetectPedKind(player);
+            if (kind == PlayerPedKind.Other && _profileLoaded) return;
+            string key = Core.CharacterProfilePolicy.KeyFor(kind);
+            if (_profileLoaded && key == _activeCharacterKey) return;
+
+            if (_profileLoaded)
+            {
+                SaveShelter();
+                if (IsPlacing) CancelPlacing();
+                try
+                {
+                    var hud = _context.Services.Resolve<ShelterHud>();
+                    if (hud != null && hud.IsOpen) hud.Close();
+                }
+                catch { }
+            }
+
+            ResetProfileState();
+            _activeCharacterKey = key;
+            _savePath = Core.CharacterProfilePolicy.ResolveSavePath(_baseSavePath, key);
+
+            if (!string.IsNullOrEmpty(_baseSavePath) && !string.IsNullOrEmpty(_savePath))
+            {
+                bool targetExists = System.IO.File.Exists(_savePath) || System.IO.File.Exists(_savePath + ".bak");
+                bool legacyExists = System.IO.File.Exists(_baseSavePath) || System.IO.File.Exists(_baseSavePath + ".bak");
+                bool anyNamedExists = Core.CharacterProfilePolicy.AnyNamedProfileExists(_baseSavePath, System.IO.File.Exists);
+                if (Core.CharacterProfilePolicy.ShouldFallbackToLegacy(targetExists, legacyExists, anyNamedExists))
+                {
+                    string prevPath = _savePath;
+                    _savePath = _baseSavePath;
+                    LoadShelter();
+                    _savePath = prevPath;
+                    SaveShelter();
+                    Logger.Info("Migrated legacy shelter save to character profile {0}.", key);
+                }
+                else
+                {
+                    LoadShelter();
+                }
+            }
+
+            _profileLoaded = true;
+            LoadForeignShelters();
+            Logger.Info("Shelter profile active: {0} (hasShelter={1}, level={2}, outposts={3}, otherBases={4}).",
+                Core.CharacterProfilePolicy.DisplayName(key), HasShelter, Level, _outposts.Count, _foreignBases.Count);
+        }
+
+        private void ResetProfileState()
+        {
+            ClearWorldObjects();
+            _pieces.Clear();
+            _outposts.Clear();
+            _storage.Clear();
+            _activeOutpostIndex = -1;
+            StorageVersion++;
+            HasShelter = false;
+            Position = default;
+            Level = 1;
+            _hasWorkbench = false;
+            _workbenchPos = default;
+            _placingBuildId = null;
+            _placingTent = false;
+            _placingOutpost = false;
+            _placingWorkbench = false;
+            _editingIndex = -2;
         }
 
         public bool TryShelterInteract(bool shift)
@@ -114,6 +294,11 @@ namespace Extinction.Shelter
             {
                 if (shift && !inVehicle)
                 {
+                    if (!BuildEditMode)
+                    {
+                        Notify.Show("Modo edicao OFF (ative no F10).");
+                        return true;
+                    }
                     return PickupWorkbench();
                 }
                 if (shift && inVehicle) return false;
@@ -160,8 +345,16 @@ namespace Extinction.Shelter
                         ShelterHud chest = null;
                         try { chest = _context.Services.Resolve<ShelterHud>(); } catch { }
                         if (chest == null) return false;
+                        int nearOp = ShelterOutpostPolicy.FindNearestOutpostIndex(playerPos, GetOutpostPositions(), OutpostSafezoneRadius);
+                        if (nearOp >= 0 && playerPos.DistanceTo(Position) > _protectionRadius) SetOutpostContext(nearOp);
+                        else SetMainChestContext();
                         chest.OpenChest();
                         return true;
+                    }
+                    if (!BuildEditMode)
+                    {
+                        if (shift) Notify.Show("Modo edicao OFF (ative no F10).");
+                        return shift;
                     }
                     StartEditing(pieceIndex);
                     return true;
@@ -172,11 +365,47 @@ namespace Extinction.Shelter
                     ShelterHud panel = null;
                     try { panel = _context.Services.Resolve<ShelterHud>(); } catch { }
                     if (panel == null) return false;
+                    SetMainChestContext();
                     panel.Open();
                     return true;
                 }
 
-                return false;
+                int outpostIndex = ShelterOutpostPolicy.FindNearestOutpostIndex(playerPos, GetOutpostPositions(), 5f);
+                if (outpostIndex >= 0)
+                {
+                    if (shift && !inVehicle) return PickupOutpost(outpostIndex);
+                    ShelterHud panel = null;
+                    try { panel = _context.Services.Resolve<ShelterHud>(); } catch { }
+                    if (panel == null) return false;
+                    SetOutpostContext(outpostIndex);
+                    panel.Open();
+                    return true;
+                }
+            }
+
+            if (!inVehicle && !shift)
+            {
+                int foreignIdx = NearestForeignPiece(playerPos, 3f);
+                if (foreignIdx >= 0)
+                {
+                    var piece = _foreignPieces[foreignIdx];
+                    var def = Buildables.ById(piece.BuildId);
+                    if (def != null && def.IsDoor)
+                    {
+                        piece.Locked = !piece.Locked;
+                        bool isGateSystem = def.Id.Equals("BUILD_IRONGATE", StringComparison.OrdinalIgnoreCase)
+                            || def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase);
+                        if (isGateSystem)
+                        {
+                            ApplyGateFreeze(piece.Prop, true);
+                            ApplyGateState(piece, def);
+                        }
+                        else if (def.SlideMeters > 0f) ApplyGateState(piece, def);
+                        else ApplyCollision(piece);
+                        Notify.Show(piece.Locked ? "Trancada!" : "Destrancada!");
+                        return true;
+                    }
+                }
             }
 
             return false;
@@ -199,6 +428,18 @@ namespace Extinction.Shelter
             return best;
         }
 
+        private int NearestForeignPiece(WorldPosition pos, float maxDist)
+        {
+            int best = -1;
+            float bestDist = maxDist;
+            for (int i = 0; i < _foreignPieces.Count; i++)
+            {
+                float d = pos.DistanceTo(_foreignPieces[i].Pos);
+                if (d < bestDist) { bestDist = d; best = i; }
+            }
+            return best;
+        }
+
         private bool IsCampfireNearPlayer(float radius)
         {
             var player = GamePlayer.TryGetPed();
@@ -214,6 +455,11 @@ namespace Extinction.Shelter
                 if (piece.BuildId.Equals("BUILD_CAMPFIRE", StringComparison.OrdinalIgnoreCase)
                     && pos.DistanceTo(piece.Pos) < radius) return true;
             }
+            foreach (var piece in _foreignPieces)
+            {
+                if (piece.BuildId.Equals("BUILD_CAMPFIRE", StringComparison.OrdinalIgnoreCase)
+                    && pos.DistanceTo(piece.Pos) < radius) return true;
+            }
             return false;
         }
 
@@ -223,12 +469,21 @@ namespace Extinction.Shelter
             {
                 if (pos.DistanceTo(piece.Pos) < radius) return true;
             }
+            foreach (var piece in _foreignPieces)
+            {
+                if (pos.DistanceTo(piece.Pos) < radius) return true;
+            }
             return false;
         }
 
         public bool PickupTent()
         {
             if (!HasShelter) return false;
+            if (_outposts.Count > 0)
+            {
+                Notify.Show("Recolha os postos avancados primeiro!");
+                return true;
+            }
             if (_storage.Count > 0)
             {
                 Notify.Show("Esvazie o bau primeiro!");
@@ -247,12 +502,54 @@ namespace Extinction.Shelter
                 return true;
             }
             survival.Inventory.Add("Tent", 1);
-            ClearWorldObjects();
+            ClearOwnedWorldObjects();
+            SetMainChestContext();
             HasShelter = false;
             Level = 1;
             SaveShelter();
             Notify.Show("Tenda recolhida");
             return true;
+        }
+
+        public bool PickupOutpost(int index)
+        {
+            if (index < 0 || index >= _outposts.Count) return false;
+            var op = _outposts[index];
+            if (op.Storage.Count > 0)
+            {
+                Notify.Show("Esvazie o bau do posto primeiro!");
+                return true;
+            }
+            var survival = Survival();
+            if (survival == null) return false;
+            if (survival.Inventory.Get("Tent") >= survival.Inventory.MaxPerItem)
+            {
+                Notify.Show("Mochila cheia!");
+                return true;
+            }
+            try { if (op.Prop != null && op.Prop.Exists()) op.Prop.Delete(); } catch { }
+            try { if (op.Blip != null) op.Blip.Delete(); } catch { }
+            _outposts.RemoveAt(index);
+            if (_activeOutpostIndex == index) _activeOutpostIndex = -1;
+            else if (_activeOutpostIndex > index) _activeOutpostIndex--;
+            StorageVersion++;
+            survival.Inventory.Add("Tent", 1);
+            SaveShelter();
+            Logger.Info("Outpost {0} picked up at {1}.", index, op.Pos);
+            Notify.Show("Posto avancado recolhido");
+            return true;
+        }
+
+        public bool PickupCurrentShelter()
+        {
+            if (!HasShelter) return false;
+            var player = GamePlayer.TryGetPed();
+            if (player != null && player.Exists())
+            {
+                int outpostIndex = ShelterOutpostPolicy.FindNearestOutpostIndex(ToWorld(player.Position), GetOutpostPositions(), 5f);
+                if (outpostIndex >= 0) return PickupOutpost(outpostIndex);
+            }
+            return PickupTent();
         }
 
         public void Sleep()
@@ -426,15 +723,21 @@ namespace Extinction.Shelter
             var survival = Survival();
             if (survival == null || string.IsNullOrEmpty(id)) return false;
             if (id.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)) return DepositWeapon(id);
+            var targetStorage = ActiveStorage;
+            if (IsAtOutpost && !ShelterOutpostPolicy.CanAcceptOutpostSlot(targetStorage, id))
+            {
+                Notify.Show($"Bau do posto cheio ({ShelterOutpostPolicy.OutpostStorageMaxSlots} slots)!");
+                return false;
+            }
             int have = survival.Inventory.Get(id);
             if (have <= 0) return false;
             int want = qty <= 0 ? have : Math.Min(have, qty);
-            int stored = _storage.TryGetValue(id, out var s) ? s : 0;
-            int space = StorageCapPerItem - stored;
+            int stored = targetStorage.TryGetValue(id, out var s) ? s : 0;
+            int space = StorageCapForItem(id) - stored;
             if (space <= 0) { Notify.Show("Bau cheio!"); return false; }
             int move = Math.Min(want, space);
             if (!survival.Inventory.Consume(id, move)) return false;
-            _storage[id] = stored + move;
+            targetStorage[id] = stored + move;
             StorageVersion++;
             SaveShelter();
             return true;
@@ -445,7 +748,8 @@ namespace Extinction.Shelter
             var survival = Survival();
             if (survival == null || string.IsNullOrEmpty(id)) return false;
             if (id.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)) return WithdrawWeapon(id, qty);
-            if (!_storage.TryGetValue(id, out var stored) || stored <= 0) return false;
+            var targetStorage = ActiveStorage;
+            if (!targetStorage.TryGetValue(id, out var stored) || stored <= 0) return false;
             if (survival.Inventory.Get(id) >= survival.Inventory.MaxPerItem)
             {
                 Notify.Show("Mochila cheia!");
@@ -454,8 +758,8 @@ namespace Extinction.Shelter
             int want = qty <= 0 ? stored : Math.Min(stored, qty);
             int move = Math.Min(want, survival.Inventory.MaxPerItem - survival.Inventory.Get(id));
             if (move <= 0) return false;
-            _storage[id] = stored - move;
-            if (_storage[id] <= 0) _storage.Remove(id);
+            targetStorage[id] = stored - move;
+            if (targetStorage[id] <= 0) targetStorage.Remove(id);
             survival.Inventory.Add(id, move);
             StorageVersion++;
             SaveShelter();
@@ -512,55 +816,151 @@ namespace Extinction.Shelter
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists()) return false;
             if (!TryParseWeaponHash(id, out var hash)) return false;
-            int stored = _storage.TryGetValue(id, out var s) ? s : 0;
-            int space = StorageCapPerItem - stored;
+            var targetStorage = ActiveStorage;
+            if (IsAtOutpost && !ShelterOutpostPolicy.CanAcceptOutpostSlot(targetStorage, id))
+            {
+                Notify.Show($"Bau do posto cheio ({ShelterOutpostPolicy.OutpostStorageMaxSlots} slots)!");
+                return false;
+            }
+            int stored = targetStorage.TryGetValue(id, out var s) ? s : 0;
+            int space = StorageCapForItem(id) - stored;
             if (space <= 0) { Notify.Show("Bau cheio!"); return false; }
+
+            var survival = Survival();
+            if (survival != null)
+            {
+                for (int i = 0; i < survival.EquipmentSlots.Count; i++)
+                {
+                    if (!string.Equals(survival.EquipmentSlots[i].ItemId, id, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string ammoId = "AMMO:" + id;
+                    int pedAmmo;
+                    try { pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash)); }
+                    catch (Exception ex) { Logger.Warning("Could not read equipped weapon ammo {0}: {1}", id, ex.Message); return false; }
+                    long totalAmmo = (long)pedAmmo + survival.Inventory.Get(ammoId);
+                    if (totalAmmo > space)
+                    {
+                        Notify.Show("Libere espaco no bau antes de guardar a arma.");
+                        return false;
+                    }
+                    if (!survival.TryDetachEquippedWeapon(id, out int detachedAmmo)) return false;
+                    targetStorage[id] = stored + detachedAmmo;
+                    StorageVersion++;
+                    SaveShelter();
+                    Logger.Info("Equipped weapon stored: {0} ({1} ammo).", id, detachedAmmo);
+                    Notify.Show("Arma guardada!");
+                    return true;
+                }
+
+                if (survival.Inventory.Get(id) > 0)
+                {
+                    string ammoId = "AMMO:" + id;
+                    int storedAmmo = survival.Inventory.Get(ammoId);
+                    bool owned;
+                    int pedAmmo = 0;
+                    try
+                    {
+                        owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
+                        if (owned) pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warning("Could not read backpack weapon {0} for storage: {1}", id, ex.Message);
+                        return false;
+                    }
+
+                    long totalAmmo = (long)pedAmmo + storedAmmo;
+                    if (totalAmmo > space)
+                    {
+                        Notify.Show("Libere espaco no bau antes de guardar a arma.");
+                        return false;
+                    }
+                    if (owned)
+                    {
+                        try
+                        {
+                            Extinction.Survival.SurvivalManager.RemovePedWeaponAndAmmo(player, hash);
+                            if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false))
+                                return false;
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Warning("Could not remove backpack weapon {0}: {1}", id, ex.Message);
+                            return false;
+                        }
+                    }
+
+                    if (!survival.Inventory.Consume(id, 1))
+                    {
+                        if (owned)
+                        {
+                            try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, pedAmmo, false, false); }
+                            catch (Exception ex) { Logger.Warning("Could not restore backpack weapon {0}: {1}", id, ex.Message); }
+                        }
+                        return false;
+                    }
+                    if (storedAmmo > 0 && !survival.Inventory.Consume(ammoId, storedAmmo))
+                    {
+                        survival.Inventory.Add(id, 1);
+                        if (owned)
+                        {
+                            try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, pedAmmo, false, false); }
+                            catch (Exception ex) { Logger.Warning("Could not restore backpack weapon {0}: {1}", id, ex.Message); }
+                        }
+                        return false;
+                    }
+
+                    targetStorage[id] = stored + (int)totalAmmo;
+                    StorageVersion++;
+                    SaveShelter();
+                    Logger.Info("Backpack weapon stored: {0} ({1} ammo).", id, totalAmmo);
+                    Notify.Show("Arma guardada!");
+                    return true;
+                }
+            }
+
             int ammo = 0;
             try
             {
                 if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) return false;
-                try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash); } catch { }
-                Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, (uint)hash);
+                ammo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)hash));
+                if (ammo > space)
+                {
+                    Notify.Show("Libere espaco no bau antes de guardar a arma.");
+                    return false;
+                }
+                Extinction.Survival.SurvivalManager.RemovePedWeaponAndAmmo(player, hash);
+                if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) return false;
             }
-            catch (Exception ex) { Logger.Debug("Weapon deposit failed: {0}", ex.Message); return false; }
-            int move = Math.Min(Math.Max(0, ammo), space);
-            _storage[id] = stored + move;
-            int leftover = Math.Max(0, ammo) - move;
-            if (leftover > 0)
-            {
-                // Chest full mid-deposit: hand the excess back so no ammo is lost.
-                try { Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, leftover, false, false); } catch { }
-            }
+            catch (Exception ex) { Logger.Warning("Weapon deposit failed: {0}", ex.Message); return false; }
+            targetStorage[id] = stored + ammo;
             StorageVersion++;
             SaveShelter();
-            Logger.Info("Weapon stored: {0} ({1} ammo).", id, move);
+            Logger.Info("Weapon stored: {0} ({1} ammo).", id, ammo);
             Notify.Show("Arma guardada!");
             return true;
         }
 
         private bool WithdrawWeapon(string id, int qty = int.MaxValue)
         {
-            var player = GamePlayer.TryGetPed();
-            if (player == null || !player.Exists()) return false;
-            if (!TryParseWeaponHash(id, out var hash)) return false;
-            if (!_storage.TryGetValue(id, out var stored) || stored < 0) return false;
+            if (!TryParseWeaponHash(id, out _)) return false;
+            var targetStorage = ActiveStorage;
+            if (!targetStorage.TryGetValue(id, out var stored) || stored < 0) return false;
             int want = qty <= 0 ? stored : Math.Min(stored, qty);
-            if (want <= 0) return false;
-            try
+            var survival = Survival();
+            if (survival == null || !survival.TryStoreWeaponLoot(id, want, out bool duplicate))
             {
-                bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(1, want), false, false);
-                else if (want > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, want);
-                Function.Call(Hash.SET_CURRENT_PED_WEAPON, player, (uint)hash, true);
+                Notify.Show("Mochila cheia; arma nao retirada.");
+                return false;
             }
-            catch (Exception ex) { Logger.Debug("Weapon withdraw failed: {0}", ex.Message); return false; }
             int left = stored - want;
-            if (left > 0) _storage[id] = left;
-            else _storage.Remove(id);
+            if (left > 0) targetStorage[id] = left;
+            else targetStorage.Remove(id);
             StorageVersion++;
             SaveShelter();
             Logger.Info("Weapon taken: {0} ({1} ammo).", id, want);
-            Notify.Show("Arma retirada!");
+            Notify.Show(duplicate ? "Munição transferida para a mochila." : "Arma retirada para a mochila!");
             return true;
         }
 
@@ -568,7 +968,7 @@ namespace Extinction.Shelter
         {
             var survival = Survival();
             if (survival == null) return false;
-            return CraftingPolicy.CanCraft(survival.Inventory.Counts, recipe, CraftDiscountRate());
+            return CraftingPolicy.CanCraft(survival.Inventory, recipe, CraftDiscountRate());
         }
 
         public double CraftDiscountRate()
@@ -615,11 +1015,14 @@ namespace Extinction.Shelter
                     }
                 }
                 string weaponName = LootItem.AmmoWeaponName(recipe.Result);
-                var player = GamePlayer.TryGetPed();
-                if (player == null || !player.Exists()) return false;
                 if (!TryParseWeapon(weaponName, out var hash))
                 {
                     Notify.Show("Receita invalida!");
+                    return false;
+                }
+                if (Core.WeaponPolicy.IsMeleeWeapon(hash))
+                {
+                    Notify.Show("Essa arma nao usa municao.");
                     return false;
                 }
                 int ammo = recipe.Count;
@@ -627,20 +1030,14 @@ namespace Extinction.Shelter
                 {
                     survival.Inventory.Consume(kv.Key, kv.Value);
                 }
-                try
-                {
-                    bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                    if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, ammo, false, false);
-                    else Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, ammo);
-                }
-                catch (Exception ex)
+                if (!survival.TryStoreWeaponAmmo(weaponName, ammo))
                 {
                     foreach (var kv in cost) survival.Inventory.Add(kv.Key, kv.Value);
-                    Logger.Debug("Craft ammo failed: {0}", ex.Message);
+                    Notify.Show("Mochila cheia; munição não fabricada.");
                     return false;
                 }
                 Logger.Info("Crafted {0} x{1}.", recipe.Result, ammo);
-                Notify.Show($"Fabricado: +{ammo} balas!");
+                Notify.Show($"Fabricado: +{ammo} balas para a mochila!");
                 PlayBuildAnim();
                 GrantCraftXp();
                 return true;
@@ -708,8 +1105,6 @@ namespace Extinction.Shelter
                     return false;
                 }
             }
-            var player = GamePlayer.TryGetPed();
-            if (player == null || !player.Exists()) return false;
             if (!TryParseWeapon(recipe.Result, out var hash))
             {
                 Notify.Show("Receita invalida!");
@@ -719,20 +1114,20 @@ namespace Extinction.Shelter
             {
                 survival.Inventory.Consume(kv.Key, kv.Value);
             }
-            try
-            {
-                bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, Math.Max(1, recipe.Count), false, false);
-                else if (recipe.Count > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, recipe.Count);
-            }
-            catch (Exception ex)
+            bool stored = survival.TryStoreWeaponLoot(
+                recipe.Result,
+                Core.WeaponPolicy.IsMeleeWeapon(hash) ? 0 : recipe.Count,
+                out bool duplicate);
+            if (!stored || (duplicate && Core.WeaponPolicy.IsMeleeWeapon(hash)))
             {
                 foreach (var kv in cost) survival.Inventory.Add(kv.Key, kv.Value);
-                Logger.Debug("Craft weapon failed: {0}", ex.Message);
+                Notify.Show(duplicate ? "Voce ja possui essa arma." : "Mochila cheia; arma nao fabricada.");
                 return false;
             }
             Logger.Info("Crafted {0}.", recipe.Result);
-            Notify.Show($"Fabricado: {Loot.InventoryLabels.DisplayName(recipe.Result)}!");
+            Notify.Show(duplicate && recipe.Count > 0
+                ? $"Arma repetida: +{recipe.Count} balas na mochila."
+                : $"Fabricado: {Loot.InventoryLabels.DisplayName(recipe.Result)} na mochila!");
             PlayBuildAnim();
             GrantCraftXp();
             return true;
@@ -756,7 +1151,9 @@ namespace Extinction.Shelter
             Level++;
             SaveShelter();
             Logger.Info("Shelter upgraded to level {0}.", Level);
-            Notify.Show(Level >= 4 ? "Abrigo FORTIFICADO!" : $"Abrigo nv. {Level}!");
+            string baseMsg = Level >= 4 ? "Abrigo FORTIFICADO!" : $"Abrigo nv. {Level}!";
+            string unlockMsg = ShelterOutpostPolicy.UpgradeUnlockMessage(Level);
+            Notify.Show(string.IsNullOrEmpty(unlockMsg) ? baseMsg : baseMsg + " " + unlockMsg);
             return true;
         }
 
@@ -851,11 +1248,17 @@ namespace Extinction.Shelter
             return false;
         }
 
+        private Prop CreateTentProp(WorldPosition pos)
+        {
+            var prop = TryCreateProp(new[] { "prop_tent_01", "prop_skid_tent_01", "prop_skid_tent_02" }, pos, 0f, true);
+            if (prop == null) Logger.Debug("No tent prop model available; shelter is blip-only.");
+            return prop;
+        }
+
         private void SpawnTentProp()
         {
             ClearTentProp();
-            _tentProp = TryCreateProp(new[] { "prop_tent_01", "prop_skid_tent_01", "prop_skid_tent_02" }, Position, 0f, true);
-            if (_tentProp == null) Logger.Debug("No tent prop model available; shelter is blip-only.");
+            _tentProp = CreateTentProp(Position);
         }
 
         public bool StartPlacing(string buildId, Ped player, WorldPosition playerPos)
@@ -886,6 +1289,23 @@ namespace Extinction.Shelter
 
         public bool StartTentPlacing(Ped player, WorldPosition playerPos)
         {
+            if (HasShelter)
+            {
+                if (!ShelterOutpostPolicy.CanCreateOutpost(HasShelter, Level, _outposts.Count))
+                {
+                    if (Level < ShelterOutpostPolicy.OutpostUnlockLevel)
+                        Notify.Show($"Melhore seu abrigo p/ nv. {ShelterOutpostPolicy.OutpostUnlockLevel} para criar postos avancados!");
+                    else
+                        Notify.Show($"Limite de postos avancados atingido ({_outposts.Count}/{MaxOutposts}).");
+                    return false;
+                }
+                _placingOutpost = true;
+            }
+            else
+            {
+                _placingOutpost = false;
+            }
+
             _placingBuildId = "TENT";
             _editingIndex = -1;
             _placingTent = true;
@@ -893,7 +1313,9 @@ namespace Extinction.Shelter
             _placeAnchor = playerPos;
             _touchedHeight = false;
             SpawnGhostInFront(player, playerPos);
-            Notify.Show("Tenda: setas movem, Z/X gira, Enter monta");
+            Notify.Show(_placingOutpost
+                ? "Posto avancado: setas movem, Z/X gira, Enter monta"
+                : "Tenda: setas movem, Z/X gira, Enter monta");
             return true;
         }
 
@@ -1136,7 +1558,7 @@ namespace Extinction.Shelter
                 return;
             }
 
-            var anchor = HasShelter ? Position : _placeAnchor;
+            var anchor = HasShelter ? ShelterOutpostPolicy.NearestAnchor(_ghostPos, Position, GetOutpostPositions()) : _placeAnchor;
             if (!PlacementPolicy.IsValidSpot(_ghostPos, anchor, 150f, _pieces.Count, MaxPieces))
             {
                 Notify.Show("Local invalido!");
@@ -1200,6 +1622,11 @@ namespace Extinction.Shelter
 
         private void ConfirmTent()
         {
+            if (_placingOutpost || HasShelter)
+            {
+                ConfirmOutpost();
+                return;
+            }
             SnapGhostToGround();
             var survival = Survival();
             if (survival == null || !survival.Inventory.Consume("Tent"))
@@ -1224,10 +1651,56 @@ namespace Extinction.Shelter
             HasShelter = true;
             _placingBuildId = null;
             _placingTent = false;
+            _placingOutpost = false;
             SpawnBlip();
             SaveShelter();
-            Logger.Info("Shelter placed at {0}.", Position);
+            Logger.Info("Shelter placed at {0} (profile={1}).", Position, _activeCharacterKey);
             Notify.Show("Abrigo montado! E para gerenciar");
+        }
+
+        private void ConfirmOutpost()
+        {
+            if (!ShelterOutpostPolicy.CanCreateOutpost(HasShelter, Level, _outposts.Count))
+            {
+                Notify.Show("Limite de postos avancados atingido!");
+                CancelPlacing();
+                return;
+            }
+            SnapGhostToGround();
+            if (!ShelterOutpostPolicy.IsFarEnoughFromExisting(_ghostPos, HasShelter, Position, GetOutpostPositions()))
+            {
+                Notify.Show($"Afaste pelo menos {(int)ShelterOutpostPolicy.MinOutpostSpacingMeters}m de outra base!");
+                return;
+            }
+            var survival = Survival();
+            if (survival == null || !survival.Inventory.Consume("Tent"))
+            {
+                Notify.Show("Sem tenda!");
+                CancelPlacing();
+                return;
+            }
+            var prop = AdoptGhost();
+            if (prop == null)
+            {
+                survival.Inventory.Add("Tent", 1);
+                Notify.Show("Falha ao criar!");
+                CancelPlacing();
+                return;
+            }
+            SolidifyAdopted(prop, "outpost");
+            var entry = new OutpostEntry
+            {
+                Pos = _ghostPos,
+                Prop = prop,
+                Blip = SpawnOutpostBlip(_ghostPos)
+            };
+            _outposts.Add(entry);
+            _placingBuildId = null;
+            _placingTent = false;
+            _placingOutpost = false;
+            SaveShelter();
+            Logger.Info("Outpost placed at {0} (profile={1}, total={2}).", entry.Pos, _activeCharacterKey, _outposts.Count);
+            Notify.Show($"Posto avancado montado ({_outposts.Count}/{MaxOutposts})! E para usar, Shift+E recolhe");
         }
 
         private void ConfirmWorkbench()
@@ -1283,6 +1756,7 @@ namespace Extinction.Shelter
             ClearGhost();
             _placingBuildId = null;
             _placingTent = false;
+            _placingOutpost = false;
             _placingWorkbench = false;
             _editingIndex = -2;
             Notify.Show("Cancelado");
@@ -1313,6 +1787,7 @@ namespace Extinction.Shelter
             ClearGhost();
             _placingBuildId = null;
             _placingTent = false;
+            _placingOutpost = false;
             _placingWorkbench = false;
             _editingIndex = -2;
         }
@@ -1357,6 +1832,23 @@ namespace Extinction.Shelter
             catch (Exception ex) { Logger.Debug("Shelter blip failed: {0}", ex.Message); }
         }
 
+        private Blip SpawnOutpostBlip(WorldPosition pos)
+        {
+            try
+            {
+                var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, pos.X, pos.Y, pos.Z);
+                blip.Sprite = BlipSprite.Safehouse;
+                blip.Color = BlipColor.Blue;
+                blip.Name = "Posto Avancado";
+                return blip;
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Outpost blip failed: {0}", ex.Message);
+                return null;
+            }
+        }
+
         private void ClearTentProp()
         {
             try { if (_tentProp != null && _tentProp.Exists()) _tentProp.Delete(); } catch { }
@@ -1387,7 +1879,25 @@ namespace Extinction.Shelter
             _workbenchProp = null;
         }
 
-        private void ClearWorldObjects()
+        private Blip SpawnShortRangeBlip(WorldPosition pos, BlipColor color, string label)
+        {
+            try
+            {
+                var blip = Function.Call<Blip>(Hash.ADD_BLIP_FOR_COORD, pos.X, pos.Y, pos.Z);
+                blip.Sprite = BlipSprite.Safehouse;
+                blip.Color = color;
+                blip.IsShortRange = true;
+                blip.Name = label;
+                return blip;
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Foreign shelter blip failed: {0}", ex.Message);
+                return null;
+            }
+        }
+
+        private void ClearOwnedWorldObjects()
         {
             ClearTentProp();
             ClearWorkbenchProp();
@@ -1398,7 +1908,136 @@ namespace Extinction.Shelter
                 try { if (piece.Prop != null && piece.Prop.Exists()) piece.Prop.Delete(); } catch { }
                 piece.Prop = null;
             }
+            foreach (var op in _outposts)
+            {
+                try { if (op.Prop != null && op.Prop.Exists()) op.Prop.Delete(); } catch { }
+                op.Prop = null;
+                try { if (op.Blip != null) op.Blip.Delete(); } catch { }
+                op.Blip = null;
+            }
             try { if (_shelterBlip != null) { _shelterBlip.Delete(); _shelterBlip = null; } } catch { }
+        }
+
+        private void ClearForeignWorldObjects()
+        {
+            foreach (var piece in _foreignPieces)
+            {
+                UnregisterGateDoor(piece);
+                try { if (piece.Prop != null && piece.Prop.Exists()) piece.Prop.Delete(); } catch { }
+                piece.Prop = null;
+            }
+            _foreignPieces.Clear();
+            foreach (var fb in _foreignBases)
+            {
+                try { if (fb.TentProp != null && fb.TentProp.Exists()) fb.TentProp.Delete(); } catch { }
+                try { if (fb.TentBlip != null) fb.TentBlip.Delete(); } catch { }
+                try { if (fb.WorkbenchProp != null && fb.WorkbenchProp.Exists()) fb.WorkbenchProp.Delete(); } catch { }
+                foreach (var prop in fb.OutpostProps)
+                {
+                    try { if (prop != null && prop.Exists()) prop.Delete(); } catch { }
+                }
+                foreach (var blip in fb.OutpostBlips)
+                {
+                    try { if (blip != null) blip.Delete(); } catch { }
+                }
+            }
+            _foreignBases.Clear();
+        }
+
+        private void ClearWorldObjects()
+        {
+            ClearOwnedWorldObjects();
+            ClearForeignWorldObjects();
+        }
+
+        private void LoadForeignShelters()
+        {
+            ClearForeignWorldObjects();
+            if (string.IsNullOrEmpty(_baseSavePath)) return;
+
+            foreach (var ownerKey in Core.CharacterProfilePolicy.AllKnownKeys)
+            {
+                if (string.Equals(ownerKey, _activeCharacterKey, StringComparison.OrdinalIgnoreCase)) continue;
+                string path = Core.CharacterProfilePolicy.ResolveSavePath(_baseSavePath, ownerKey);
+                if (string.IsNullOrEmpty(path)) continue;
+
+                string text = null;
+                if (Core.SaveFiles.TryReadText(path, out var main) && Core.SaveFiles.IsSupportedVersion(main))
+                    text = main;
+                else if (Core.SaveFiles.TryReadBackupText(path, out var backup) && Core.SaveFiles.IsSupportedVersion(backup))
+                    text = backup;
+                if (string.IsNullOrEmpty(text)) continue;
+
+                var data = ShelterOutpostPolicy.ParseForeignShelterData(Core.SaveMigration.Migrate(text));
+                if (!data.HasShelter && data.Buildables.Count == 0 && !data.HasWorkbench) continue;
+
+                string ownerLabel = Core.CharacterProfilePolicy.DisplayName(ownerKey);
+                var visual = new ForeignBaseVisual { OwnerKey = ownerKey };
+
+                if (data.HasShelter)
+                {
+                    visual.TentPos = data.Pos;
+                    visual.TentProp = CreateTentProp(data.Pos);
+                    visual.TentBlip = SpawnShortRangeBlip(data.Pos, BlipColor.Orange, "Base (" + ownerLabel + ")");
+                }
+
+                if (data.HasWorkbench)
+                {
+                    visual.HasWorkbench = true;
+                    visual.WorkbenchPos = data.WorkbenchPos;
+                    visual.WorkbenchProp = TryCreateProp(
+                        new[] { "prop_toolchest_01", "prop_workbench_01", "prop_barrier_work01" },
+                        data.WorkbenchPos,
+                        0f,
+                        true);
+                }
+
+                for (int i = 0; i < data.Outposts.Count; i++)
+                {
+                    var opPos = data.Outposts[i];
+                    visual.OutpostPositions.Add(opPos);
+                    visual.OutpostProps.Add(CreateTentProp(opPos));
+                    visual.OutpostBlips.Add(SpawnShortRangeBlip(opPos, BlipColor.Orange, "Posto (" + ownerLabel + ")"));
+                }
+
+                for (int i = 0; i < data.Buildables.Count; i++)
+                {
+                    var b = data.Buildables[i];
+                    var def = Buildables.ById(b.BuildId);
+                    if (def == null) continue;
+                    var pos = b.Pos;
+                    if (def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var g = Extinction.WorldGeometry.TryGetGround(pos.X, pos.Y, pos.Z);
+                        if (g != null && pos.Z - g.Value.Z > 0.6f) pos = g.Value;
+                    }
+                    var prop = TryCreateProp(def.PropCandidates, pos, b.Heading, true);
+                    if (prop == null) continue;
+                    var piece = new PlacedPiece
+                    {
+                        BuildId = def.Id,
+                        Prop = prop,
+                        Pos = pos,
+                        Heading = b.Heading,
+                        Locked = b.Locked
+                    };
+                    _foreignPieces.Add(piece);
+                    bool isGateSystem = def.Id.Equals("BUILD_IRONGATE", StringComparison.OrdinalIgnoreCase)
+                        || def.Id.Equals("BUILD_FENCEGATE", StringComparison.OrdinalIgnoreCase);
+                    if (isGateSystem)
+                    {
+                        UnregisterGateDoor(piece);
+                        ApplyGateFreeze(prop, true);
+                        ApplyGateState(piece, def);
+                    }
+                    else
+                    {
+                        ApplyCollision(piece);
+                    }
+                }
+
+                _foreignBases.Add(visual);
+            }
         }
 
         private void SaveShelter()
@@ -1427,6 +2066,20 @@ namespace Extinction.Shelter
                     sb.AppendLine("Heading=" + piece.Heading.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     sb.AppendLine("Locked=" + (piece.Locked ? "true" : "false"));
                     sb.AppendLine("Pos=" + piece.Pos.X.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + piece.Pos.Y.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + piece.Pos.Z.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+                for (int i = 0; i < _outposts.Count; i++)
+                {
+                    var op = _outposts[i];
+                    sb.AppendLine("[Outpost." + i + "]");
+                    sb.AppendLine("Pos=" + op.Pos.X.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + op.Pos.Y.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + op.Pos.Z.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    if (op.Storage.Count > 0)
+                    {
+                        sb.AppendLine("[OutpostStorage." + i + "]");
+                        foreach (var kv in op.Storage)
+                        {
+                            if (kv.Value > 0) sb.AppendLine(kv.Key + "=" + kv.Value);
+                        }
+                    }
                 }
                 Core.SaveFiles.WriteAtomic(_savePath, sb.ToString());
             }
@@ -1527,7 +2180,42 @@ namespace Extinction.Shelter
                     _hasWorkbench = true;
                 }
             }
-            if (HasShelter) Logger.Info("Shelter restored (level {0}, {1} stored).", Level, _storage.Count);
+            if (HasShelter)
+            {
+                var outpostEntries = new List<KeyValuePair<int, WorldPosition>>();
+                foreach (var entry in values)
+                {
+                    if (!entry.Key.StartsWith("Outpost.", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!int.TryParse(entry.Key.Substring(8), out int idx) || idx < 0) continue;
+                    if (!entry.Value.TryGetValue("Pos", out var opPosRaw) || !Zones.ZonePolicy.TryParseCenter(opPosRaw, out var opPos)) continue;
+                    outpostEntries.Add(new KeyValuePair<int, WorldPosition>(idx, opPos));
+                }
+                outpostEntries.Sort((a, b) => a.Key.CompareTo(b.Key));
+
+                for (int n = 0; n < outpostEntries.Count; n++)
+                {
+                    if (_outposts.Count >= ShelterOutpostPolicy.MaxOutpostsForLevel(Level)) break;
+                    int savedIndex = outpostEntries[n].Key;
+                    var opPos = outpostEntries[n].Value;
+                    var opEntry = new OutpostEntry
+                    {
+                        Pos = opPos,
+                        Prop = CreateTentProp(opPos),
+                        Blip = SpawnOutpostBlip(opPos)
+                    };
+                    if (values.TryGetValue("OutpostStorage." + savedIndex, out var opStorage))
+                    {
+                        foreach (var kv in opStorage)
+                        {
+                            if (!ShelterOutpostPolicy.CanAcceptOutpostSlot(opEntry.Storage, kv.Key)) continue;
+                            if (int.TryParse(kv.Value, out var count) && count > 0)
+                                opEntry.Storage[kv.Key] = Math.Min(ShelterOutpostPolicy.OutpostSlotCapForItem(kv.Key), count);
+                        }
+                    }
+                    _outposts.Add(opEntry);
+                }
+            }
+            if (HasShelter) Logger.Info("Shelter restored (level {0}, {1} stored, {2} outposts).", Level, _storage.Count, _outposts.Count);
         }
 
         private static bool TryParseWeapon(string name, out WeaponHash hash)
@@ -1558,6 +2246,11 @@ namespace Extinction.Shelter
 
         public void Tick()
         {
+            if (!GamePlayer.IsSwitchInProgress())
+            {
+                var player = GamePlayer.TryGetPed(_context.Logger);
+                if (player != null && player.Exists()) EnsureCharacterProfile(player);
+            }
             long nowMs = System.Environment.TickCount;
             try { TickDoorPrompt(); } catch { }
             try { TickPlacingStatus(); } catch { }
@@ -1571,11 +2264,35 @@ namespace Extinction.Shelter
                 {
                     Recheck(_tentProp, Position, "tent");
                 }
+                foreach (var op in _outposts)
+                {
+                    if (op.Prop != null && op.Prop.Exists()) Recheck(op.Prop, op.Pos, "outpost");
+                }
                 if (_hasWorkbench && _workbenchProp != null && _workbenchProp.Exists())
                 {
                     Recheck(_workbenchProp, _workbenchPos, "workbench");
                 }
                 foreach (var piece in _pieces)
+                {
+                    if (piece.Prop != null && piece.Prop.Exists())
+                    {
+                        var def = Buildables.ById(piece.BuildId);
+                        if (def != null && def.SlideMeters > 0f) continue;
+                        Recheck(piece.Prop, piece.Pos, piece.BuildId);
+                    }
+                }
+                foreach (var fb in _foreignBases)
+                {
+                    if (fb.TentProp != null && fb.TentProp.Exists()) Recheck(fb.TentProp, fb.TentPos, "foreign_tent");
+                    if (fb.HasWorkbench && fb.WorkbenchProp != null && fb.WorkbenchProp.Exists())
+                        Recheck(fb.WorkbenchProp, fb.WorkbenchPos, "foreign_workbench");
+                    for (int i = 0; i < fb.OutpostProps.Count; i++)
+                    {
+                        if (i < fb.OutpostPositions.Count && fb.OutpostProps[i] != null && fb.OutpostProps[i].Exists())
+                            Recheck(fb.OutpostProps[i], fb.OutpostPositions[i], "foreign_outpost");
+                    }
+                }
+                foreach (var piece in _foreignPieces)
                 {
                     if (piece.Prop != null && piece.Prop.Exists())
                     {
@@ -1677,14 +2394,24 @@ namespace Extinction.Shelter
 
         private void TickDoorPrompt()
         {
-            if (!HasShelter || IsPlacing) return;
+            if (IsPlacing) return;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return;
             try { if (player.IsInVehicle()) return; } catch { return; }
             var playerPos = ToWorld(player.Position);
-            int index = NearestPiece(playerPos, 3f);
-            if (index < 0 || index >= _pieces.Count) return;
-            var piece = _pieces[index];
+
+            PlacedPiece piece = null;
+            if (HasShelter)
+            {
+                int index = NearestPiece(playerPos, 3f);
+                if (index >= 0 && index < _pieces.Count) piece = _pieces[index];
+            }
+            if (piece == null)
+            {
+                int fIndex = NearestForeignPiece(playerPos, 3f);
+                if (fIndex >= 0 && fIndex < _foreignPieces.Count) piece = _foreignPieces[fIndex];
+            }
+            if (piece == null) return;
             var def = Buildables.ById(piece.BuildId);
             if (def == null || !def.IsDoor) return;
             string label = (piece.Locked ? "E Abrir " : "E Fechar ") + def.Label;
@@ -1697,24 +2424,14 @@ namespace Extinction.Shelter
             DrawStatus(PlacementPolicy.GhostStatus(_ghostPos.X, _ghostPos.Y, _ghostPos.Z, _ghostRot, _pieceFrame));
         }
 
-        private static void DrawStatus(string label)
+        private void DrawStatus(string label)
         {
-            try
-            {
-                var txt = new TextElement(label, new PointF(640f, 632f), 0.30f, Color.FromArgb(255, 200, 200, 200), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                txt.Draw();
-            }
-            catch { }
+            MenuChrome.DrawPrompt(_theme, label, new PointF(640f, 632f), 0.30f);
         }
 
-        private static void DrawPrompt(string label)
+        private void DrawPrompt(string label)
         {
-            try
-            {
-                var txt = new TextElement(label, new PointF(640f, 600f), 0.35f, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                txt.Draw();
-            }
-            catch { }
+            MenuChrome.DrawPrompt(_theme, label, new PointF(640f, 600f), 0.35f);
         }
 
         private void Recheck(Prop prop, WorldPosition saved, string label)

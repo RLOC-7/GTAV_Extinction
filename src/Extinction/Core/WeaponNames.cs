@@ -24,7 +24,13 @@ namespace Extinction.Core
         public static string ToId(string name)
         {
             var normalized = Normalize(name);
-            return string.IsNullOrEmpty(normalized) ? string.Empty : "WEAPON_" + normalized.ToUpperInvariant();
+            if (string.IsNullOrEmpty(normalized)) return string.Empty;
+            // SHVDN3 não tem WeaponHash.Shotgun: o WEAPON_SHOTGUN do GTA
+            // (0x1D073A89) é chamado PumpShotgun no enum. Usa-se o ID canônico
+            // do jogo para que loot, crafting e AMMO:WEAPON_SHOTGUN funcionem.
+            if (normalized.Equals("PUMPSHOTGUN", StringComparison.OrdinalIgnoreCase))
+                normalized = "SHOTGUN";
+            return "WEAPON_" + normalized.ToUpperInvariant();
         }
     }
 }

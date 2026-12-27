@@ -285,8 +285,11 @@ namespace Extinction.Shelter
                     case 0: shelter.Sleep(); break;
                     case 1: _mode = PanelMode.Chest; _cursor = 0; _chestView.Reset(); _leftPage = 0; _rightPage = 0; break;
                     case 2: _mode = PanelMode.Workbench; _cursor = 0; _wbView.Reset(); break;
-                    case 3: shelter.Upgrade(); break;
-                    case 4: if (shelter.PickupTent()) Close(); break;
+                    case 3:
+                        if (shelter.IsAtOutpost) Notify.Show("Melhore apenas na base principal!");
+                        else shelter.Upgrade();
+                        break;
+                    case 4: if (shelter.PickupCurrentShelter()) Close(); break;
                 }
                 return;
             }
@@ -421,7 +424,10 @@ namespace Extinction.Shelter
             float y0 = y + 64f * s;
             float lineH = 24f * s;
 
-            MenuChrome.DrawPanel(theme, panel, "BAU", $"Qtd: {_chestView.QuantityLabel}",
+            string chestTitle = shelter.IsAtOutpost
+                ? $"BAU POSTO ({shelter.Storage.Count}/{shelter.ActiveStorageMaxSlots})"
+                : "BAU";
+            MenuChrome.DrawPanel(theme, panel, chestTitle, $"Qtd: {_chestView.QuantityLabel}",
                 "Q qtd | Enter transfere | Setas navega | Backspace volta");
 
             float midX = x + w / 2f;
@@ -459,7 +465,7 @@ namespace Extinction.Shelter
                 var row = rows[start + i];
                 var cell = cells[i];
                 bool selected = focused && (start + i) == cursor;
-                var nameColor = selected ? theme.Accent : theme.Text;
+                var nameColor = theme.Text;
                 if (iconSize > 0)
                 {
                     var icon = ItemIcons.Resolve(row.Id);
@@ -496,9 +502,21 @@ namespace Extinction.Shelter
             int stored = shelter.Storage.Count;
             int cap = shelter.StorageCapPerItem;
             bool maxed = shelter.Level >= shelter.MaxLevel;
-            MenuChrome.DrawPanel(theme, panel, $"ABRIGO nv.{shelter.Level}",
-                $"Nv {shelter.Level}/{shelter.MaxLevel} | Bau {stored} tipos (cap {cap})",
-                "Setas navega | Enter seleciona | I fecha");
+            if (shelter.IsAtOutpost)
+            {
+                MenuChrome.DrawPanel(theme, panel, $"POSTO AVANCADO #{shelter.ActiveOutpostNumber}",
+                    $"Dormir | Craft | Bau {stored}/{shelter.ActiveStorageMaxSlots} slots",
+                    "Setas navega | Enter seleciona | I fecha");
+            }
+            else
+            {
+                string outpostInfo = shelter.MaxOutposts > 0
+                    ? $"Postos {shelter.OutpostCount}/{shelter.MaxOutposts}"
+                    : $"Postos nv.{ShelterOutpostPolicy.OutpostUnlockLevel}";
+                MenuChrome.DrawPanel(theme, panel, $"ABRIGO nv.{shelter.Level}",
+                    $"Nv {shelter.Level}/{shelter.MaxLevel} | {outpostInfo} | Bau {stored}/{cap}",
+                    "Setas navega | Enter seleciona | I fecha");
+            }
 
             string[] options = { "Dormir", "Bau", "Bancada", "Melhorar", "Recolher" };
             float gap = 15f * s;
@@ -517,7 +535,7 @@ namespace Extinction.Shelter
             {
                 var cell = cells[i];
                 bool selected = i == _cursor;
-                var nameColor = selected ? theme.Accent : theme.Text;
+                var nameColor = theme.Text;
                 if (iconSize > 0)
                 {
                     _icons.Draw(MainIcons[i],
@@ -532,7 +550,9 @@ namespace Extinction.Shelter
                         new PointF(cell.X + 8f * s, cell.Y + slot - 46f * s),
                         0.24f * s, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                     name.Draw();
-                    string sub = i == 3 ? (maxed ? "MAX" : $"Nv {shelter.Level}->{shelter.Level + 1}") : string.Empty;
+                    string sub = i == 3
+                        ? (shelter.IsAtOutpost ? "Base" : (maxed ? "MAX" : $"Nv {shelter.Level}->{shelter.Level + 1}"))
+                        : string.Empty;
                     if (!string.IsNullOrEmpty(sub))
                     {
                         var subText = new TextElement(
@@ -554,7 +574,7 @@ namespace Extinction.Shelter
             float maxY = panel.Y + panel.Height - 44f * s;
             float y = topY;
 
-            if (_cursor == 3 && shelter.Level < shelter.MaxLevel)
+            if (_cursor == 3 && !shelter.IsAtOutpost && shelter.Level < shelter.MaxLevel)
             {
                 var counts = survival != null ? survival.Inventory.Counts : null;
                 foreach (var kv in ShelterManager.UpgradeCost(shelter.Level + 1))
@@ -563,7 +583,7 @@ namespace Extinction.Shelter
                     int have = 0;
                     if (counts != null) counts.TryGetValue(kv.Key, out have);
                     bool ok = have >= kv.Value;
-                    var color = ok ? theme.Accent : Color.FromArgb(255, 220, 50, 50);
+                    var color = ok ? theme.Accent : theme.Danger;
                     try
                     {
                         var line = new TextElement(
@@ -576,14 +596,37 @@ namespace Extinction.Shelter
                     y += lineH;
                 }
 
+                string unlockHint = ShelterOutpostPolicy.UpgradeUnlockMessage(shelter.Level + 1);
+                if (!string.IsNullOrEmpty(unlockHint) && y + lineH <= maxY)
+                {
+                    try
+                    {
+                        var hintLine = new TextElement(
+                            unlockHint,
+                            new PointF(panel.X + 25f * s, y),
+                            0.22f * s, theme.Accent, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
+                        hintLine.Draw();
+                    }
+                    catch { }
+                }
+
                 return;
             }
 
+            var ped = GamePlayer.TryGetPed();
+            bool nearOutpost = shelter.IsAtOutpost || (ped != null && ped.Exists()
+                && shelter.IsNearAnyOutpost(new WorldPosition(ped.Position.X, ped.Position.Y, ped.Position.Z)));
+            string storageDetail = shelter.IsAtOutpost
+                ? $"{shelter.Storage.Count}/{shelter.ActiveStorageMaxSlots} slots usados | Cap {shelter.StorageCapPerItem}/item"
+                : $"{shelter.Storage.Count} tipos guardados | Cap {shelter.StorageCapPerItem}/item";
+            string upgradeDetail = shelter.IsAtOutpost
+                ? "Upgrade apenas na base principal"
+                : $"Nivel maximo | Postos {shelter.OutpostCount}/{shelter.MaxOutposts}";
             string text = _cursor == 0 ? "Cura total + salva o jogo"
-                : _cursor == 1 ? $"{shelter.Storage.Count} tipos guardados | Cap {shelter.StorageCapPerItem}/item"
+                : _cursor == 1 ? storageDetail
                 : _cursor == 2 ? $"{shelter.Recipes.Count} receitas na bancada"
-                : _cursor == 3 ? "Nivel maximo"
-                : _cursor == 4 ? "Desmonta e devolve a Tenda"
+                : _cursor == 3 ? upgradeDetail
+                : _cursor == 4 ? (nearOutpost ? "Recolhe este posto avancado e devolve a Tenda" : "Desmonta o abrigo e devolve a Tenda")
                 : "Guarda a arma atual no bau";
             try
             {
@@ -637,7 +680,7 @@ namespace Extinction.Shelter
                 var cell = cells[i];
                 bool selected = i == _wbView.Cursor;
                 bool can = shelter.CanCraftWithDiscount(recipe);
-                var nameColor = selected ? theme.Accent : can ? theme.Text : theme.Muted;
+                var nameColor = selected || can ? theme.Text : theme.Muted;
                 if (wbIcon > 0)
                 {
                     var icon = ItemIcons.Resolve(recipe.Result);
@@ -678,7 +721,11 @@ namespace Extinction.Shelter
             int selected = _wbView.SelectedIndex(shelter.Recipes.Count);
             if (selected < 0 || selected >= shelter.Recipes.Count) return;
             var recipe = shelter.Recipes[selected];
-            var parts = CraftingPolicy.IngredientStatus(counts, recipe);
+            double discount = shelter.CraftDiscountRate();
+            var parts = CraftingPolicy.IngredientStatus(counts, recipe, discount);
+            var survival = Survival();
+            bool canCraft = shelter.CanCraftWithDiscount(recipe);
+            bool canFitResult = survival != null && CraftingPolicy.CanFitResult(survival.Inventory, recipe);
 
             float lineH = 20f * s;
             float maxY = panel.Y + panel.Height - 44f * s;
@@ -686,11 +733,14 @@ namespace Extinction.Shelter
 
             bool allOk = parts.Count > 0;
             foreach (var p in parts) allOk &= p.Ok;
-            var statusColor = allOk ? theme.Accent : Color.FromArgb(255, 220, 50, 50);
+            string statusText = !allOk ? "FALTA MATERIAL"
+                : !canFitResult ? "LIMITE DO ITEM"
+                : canCraft ? "FABRICAVEL (Enter)" : "INDISPONIVEL";
+            var statusColor = canCraft ? theme.Accent : theme.Danger;
             try
             {
                 var status = new TextElement(
-                    allOk ? "FABRICAVEL (Enter)" : "FALTA MATERIAL",
+                    statusText,
                     new PointF(panel.X + 25f * s, y),
                     0.24f * s, statusColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
                 status.Draw();
@@ -701,7 +751,7 @@ namespace Extinction.Shelter
             foreach (var p in parts)
             {
                 if (y + lineH > maxY) break;
-                var color = p.Ok ? theme.Accent : Color.FromArgb(255, 220, 50, 50);
+                var color = p.Ok ? theme.Accent : theme.Danger;
                 try
                 {
                     var line = new TextElement(

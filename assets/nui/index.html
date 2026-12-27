@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Extinction Inventory</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="inventory">
+
+    <header class="topbar">
+        <div class="title">
+            <span class="subtitle">STORY MODE</span>
+            <h1>INVENTORY</h1>
+        </div>
+        <button id="btn-close" class="btn-close">✕</button>
+    </header>
+
+    <section class="status">
+        <div class="status-card">
+            <span class="label">CAPACIDADE</span>
+            <h2 id="weight">0 / 50 KG</h2>
+            <div class="progress">
+                <div id="weightBar"></div>
+            </div>
+        </div>
+        <div class="status-card">
+            <span class="label">FOME</span>
+            <h2 id="hunger">100%</h2>
+            <div class="progress">
+                <div id="hungerBar"></div>
+            </div>
+        </div>
+        <div class="status-card">
+            <span class="label">HIDRATAÇÃO</span>
+            <h2 id="thirst">100%</h2>
+            <div class="progress">
+                <div id="thirstBar"></div>
+            </div>
+        </div>
+    </section>
+
+    <main class="content">
+        <section class="inventory-panel">
+            <div class="panel-header">
+                <h2>MOCHILA</h2>
+                <span id="itemCount">0 ITENS</span>
+            </div>
+            <nav class="categories">
+                <button class="cat-btn active" data-category="todos">Todos</button>
+                <button class="cat-btn" data-category="weapon">Armas</button>
+                <button class="cat-btn" data-category="ammo">Munições</button>
+                <button class="cat-btn" data-category="consumable">Consumíveis</button>
+                <button class="cat-btn" data-category="equipment">Equipamento</button>
+                <button class="cat-btn" data-category="material">Materiais</button>
+            </nav>
+            <div id="items" class="items-grid"></div>
+        </section>
+
+        <aside class="details-panel">
+            <h2>DETALHES DO ITEM</h2>
+            <div id="selectedIcon" class="selected-icon">?</div>
+            <h3 id="selectedName">Selecione um item</h3>
+            <p id="selectedDescription">Escolha um item para visualizar os detalhes.</p>
+            <div class="detail-info">
+                <span>PESO</span>
+                <strong id="selectedWeight">--</strong>
+            </div>
+            <div class="detail-info">
+                <span>QUANTIDADE</span>
+                <strong id="selectedAmount">--</strong>
+            </div>
+            <button id="btn-use" class="btn-primary" disabled>UTILIZAR</button>
+            <button id="btn-drop" class="btn-danger" disabled>DESCARTAR</button>
+        </aside>
+    </main>
+
+    <section class="hotbar">
+        <div class="hotbar-title">ATALHOS RÁPIDOS</div>
+        <div class="hotbar-slots">
+            <div class="hot-slot" data-slot="1"><span>1</span><small>Arraste aqui</small></div>
+            <div class="hot-slot" data-slot="2"><span>2</span><small>Arraste aqui</small></div>
+            <div class="hot-slot" data-slot="3"><span>3</span><small>Arraste aqui</small></div>
+            <div class="hot-slot" data-slot="4"><span>4</span><small>Arraste aqui</small></div>
+            <div class="hot-slot" data-slot="5"><span>5</span><small>Arraste aqui</small></div>
+            <div class="hot-slot" data-slot="6"><span>6</span><small>Arraste aqui</small></div>
+            <div class="hot-slot" data-slot="7"><span>7</span><small>Arraste aqui</small></div>
+            <div class="hot-slot" data-slot="8"><span>8</span><small>Arraste aqui</small></div>
+            <div class="hot-slot" data-slot="9"><span>9</span><small>Arraste aqui</small></div>
+        </div>
+    </section>
+
+    <section class="equipment-panel">
+        <div class="panel-header">
+            <h2>EQUIPAMENTO</h2>
+            <span id="equipCount">0/8</span>
+        </div>
+        <div id="equipment" class="equipment-grid"></div>
+    </section>
+
+    <footer>
+        <span>GTA5 EXTINCTION</span>
+        <span>PRESSIONE I PARA FECHAR</span>
+    </footer>
+</div>
+
+<script src="app.js"></script>
+
+</body>
+</html>

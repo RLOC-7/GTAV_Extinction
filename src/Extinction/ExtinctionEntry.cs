@@ -246,9 +246,17 @@ namespace Extinction
                     ctx => new Loot.LootManager(ctx),
                     new[] { typeof(Loot.LootManager) }),
                 new SystemDescriptor(
+                    "InventoryMgr",
+                    ctx => new Loot.InventoryManager(ctx),
+                    new[] { typeof(Loot.InventoryManager) }),
+                new SystemDescriptor(
                     "Inventory",
                     ctx => new Loot.InventoryHud(ctx),
                     new[] { typeof(Loot.InventoryHud) }),
+                new SystemDescriptor(
+                    "VehicleStorageHud",
+                    ctx => new Loot.VehicleStorageHud(ctx),
+                    new[] { typeof(Loot.VehicleStorageHud) }),
                 new SystemDescriptor(
                     "SurvivalHud",
                     ctx => new SurvivalHud(ctx),
@@ -273,6 +281,10 @@ namespace Extinction
                     "Animals",
                     ctx => new World.AnimalSpawner(ctx),
                     new[] { typeof(World.AnimalSpawner) }),
+                new SystemDescriptor(
+                    "VehicleStorage",
+                    ctx => new Vehicles.VehicleStorageManager(ctx),
+                    new[] { typeof(Vehicles.VehicleStorageManager) }),
                 new SystemDescriptor(
                     "Garage",
                     ctx => new World.VehicleGarage(ctx),
@@ -341,7 +353,10 @@ namespace Extinction
 
         private void OnKeyUp(object sender, KeyEventArgs e)
         {
-            try { _debugManager?.HandleKey(e); }
+            try
+            {
+                _debugManager?.HandleKey(e);
+            }
             catch (Exception ex)
             {
                 try

@@ -15,6 +15,7 @@ namespace Extinction.Survival
         public InfectionStage InfectionStage = InfectionStage.None;
         public bool IsImmune;
         public int BackpackBonus;
+        public int Armor = -1;
         public long InfectionStageLeftMs;
         public float SpawnX;
         public float SpawnY;
@@ -22,11 +23,20 @@ namespace Extinction.Survival
         public bool HasSpawn;
         public Dictionary<string, int> Items = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> Arsenal = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, WeaponLoadoutSaveData> WeaponLoadouts = new Dictionary<string, WeaponLoadoutSaveData>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> Equipment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<int, string> QuickSlots = new Dictionary<int, string>();
+    }
+
+    public sealed class WeaponLoadoutSaveData
+    {
+        public int TintIndex = -1;
+        public List<uint> Components = new List<uint>();
     }
 
     public static class SurvivalSave
     {
-        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items, int backpackBonus = 0, float spawnX = 0, float spawnY = 0, float spawnZ = 0, bool hasSpawn = false, IReadOnlyDictionary<string, int> arsenal = null, long infectionLeftMs = -1)
+        public static string Serialize(SurvivalStats stats, IReadOnlyDictionary<string, int> items, int backpackBonus = 0, float spawnX = 0, float spawnY = 0, float spawnZ = 0, bool hasSpawn = false, IReadOnlyDictionary<string, int> arsenal = null, long infectionLeftMs = -1, IReadOnlyDictionary<string, string> equipment = null, IReadOnlyDictionary<int, string> quickSlots = null, IReadOnlyDictionary<string, WeaponLoadoutSaveData> weaponLoadouts = null, int armor = -1)
         {
             var sb = new StringBuilder();
             sb.AppendLine("SaveVersion=" + Core.SaveFiles.SaveVersion);
@@ -39,6 +49,7 @@ namespace Extinction.Survival
             sb.AppendLine("InfectionStage=" + stats.InfectionStage);
             sb.AppendLine("IsImmune=" + (stats.IsImmune ? "true" : "false"));
             sb.AppendLine("BackpackBonus=" + Math.Max(0, Math.Min(200, backpackBonus)));
+            if (armor >= 0) sb.AppendLine("Armor=" + Math.Max(0, Math.Min(100, armor)).ToString(CultureInfo.InvariantCulture));
             if (infectionLeftMs >= 0) sb.AppendLine("InfectionLeftMs=" + Math.Max(0, infectionLeftMs));
             if (hasSpawn)
             {
@@ -63,6 +74,44 @@ namespace Extinction.Survival
                 {
                     if (string.IsNullOrEmpty(kv.Key) || kv.Value < 0) continue;
                     sb.AppendLine(kv.Key + "=" + kv.Value);
+                }
+            }
+            if (weaponLoadouts != null && weaponLoadouts.Count > 0)
+            {
+                sb.AppendLine("[WeaponLoadouts]");
+                foreach (var kv in weaponLoadouts)
+                {
+                    if (string.IsNullOrEmpty(kv.Key) || !kv.Key.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase) || kv.Value == null) continue;
+                    sb.Append(kv.Key.ToUpperInvariant()).Append('=')
+                        .Append(kv.Value.TintIndex.ToString(CultureInfo.InvariantCulture)).Append('|');
+                    var written = new HashSet<uint>();
+                    bool first = true;
+                    foreach (uint component in kv.Value.Components)
+                    {
+                        if (component == 0 || !written.Add(component)) continue;
+                        if (!first) sb.Append(',');
+                        sb.Append(component.ToString(CultureInfo.InvariantCulture));
+                        first = false;
+                    }
+                    sb.AppendLine();
+                }
+            }
+            if (equipment != null && equipment.Count > 0)
+            {
+                sb.AppendLine("[Equipment]");
+                foreach (var kv in equipment)
+                {
+                    if (string.IsNullOrEmpty(kv.Key) || string.IsNullOrEmpty(kv.Value)) continue;
+                    sb.AppendLine(kv.Key + "=" + kv.Value);
+                }
+            }
+            if (quickSlots != null && quickSlots.Count > 0)
+            {
+                sb.AppendLine("[QuickSlots]");
+                foreach (var kv in quickSlots)
+                {
+                    if (kv.Key < 0 || kv.Key >= Loot.QuickSlotBar.SlotCount || string.IsNullOrWhiteSpace(kv.Value)) continue;
+                    sb.AppendLine(kv.Key.ToString(CultureInfo.InvariantCulture) + "=" + kv.Value);
                 }
             }
             return sb.ToString();
@@ -111,6 +160,12 @@ namespace Extinction.Survival
                         data.BackpackBonus = Math.Max(0, Math.Min(200, bonus));
                         recognized = true;
                     }
+                    else if (key.Equals("Armor", StringComparison.OrdinalIgnoreCase)
+                        && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var armor))
+                    {
+                        data.Armor = Math.Max(0, Math.Min(100, armor));
+                        recognized = true;
+                    }
                     else if (key.Equals("InfectionLeftMs", StringComparison.OrdinalIgnoreCase)
                         && long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var left))
                     {
@@ -133,16 +188,63 @@ namespace Extinction.Survival
                 {
                     if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) && count > 0)
                     {
-                        data.Items[key] = Math.Min(999, count);
+                        int maxCount = key.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase) ? 9999 : 999;
+                        data.Items[key] = Math.Min(maxCount, count);
                         recognized = true;
                     }
                 }
                 else if (section.Equals("Arsenal", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (key.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
-                        && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ammo) && ammo >= 0)
+                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ammo) && ammo >= 0)
                     {
-                        data.Arsenal[key.ToUpperInvariant()] = Math.Min(9999, ammo);
+                        string normalizedWeapon = key.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)
+                            ? key.ToUpperInvariant()
+                            : string.Empty;
+                        if (!string.IsNullOrEmpty(normalizedWeapon))
+                        {
+                            data.Arsenal[normalizedWeapon] = Math.Min(9999, ammo);
+                            recognized = true;
+                        }
+                    }
+                }
+                else if (section.Equals("WeaponLoadouts", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (key.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var parts = value.Split('|');
+                        if (parts.Length == 2
+                            && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var tintIndex)
+                            && tintIndex >= -1)
+                        {
+                            var loadout = new WeaponLoadoutSaveData { TintIndex = tintIndex };
+                            var seen = new HashSet<uint>();
+                            foreach (var rawComponent in parts[1].Split(','))
+                            {
+                                if (loadout.Components.Count >= 256) break;
+                                if (uint.TryParse(rawComponent, NumberStyles.Integer, CultureInfo.InvariantCulture, out var component)
+                                    && component != 0 && seen.Add(component))
+                                    loadout.Components.Add(component);
+                            }
+                            data.WeaponLoadouts[key.ToUpperInvariant()] = loadout;
+                            recognized = true;
+                        }
+                    }
+                }
+                else if (section.Equals("Equipment", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(value))
+                    {
+                        data.Equipment[key] = value;
+                        recognized = true;
+                    }
+                }
+                else if (section.Equals("QuickSlots", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var slot)
+                        && slot >= 0 && slot < Loot.QuickSlotBar.SlotCount
+                        && !string.IsNullOrWhiteSpace(value))
+                    {
+                        data.QuickSlots[slot] = value;
                         recognized = true;
                     }
                 }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Extinction.Loot
@@ -27,6 +28,17 @@ namespace Extinction.Loot
             return next;
         }
 
+        public int AddWithMaximum(string id, int count, int maximum)
+        {
+            if (string.IsNullOrEmpty(id) || count <= 0 || maximum < 1) return Get(id);
+            int current = Get(id);
+            int limit = Math.Max(current, maximum);
+            int next = (int)Math.Min((long)current + count, limit);
+            _counts[id] = next;
+            Version++;
+            return next;
+        }
+
         public bool Consume(string id, int count = 1)
         {
             int current = Get(id);
@@ -36,6 +48,17 @@ namespace Extinction.Loot
             else _counts[id] = next;
             Version++;
             return true;
+        }
+
+        public void Clear()
+        {
+            if (_counts.Count == 0)
+            {
+                Version++;
+                return;
+            }
+            _counts.Clear();
+            Version++;
         }
 
         public IReadOnlyDictionary<string, int> Counts => _counts;

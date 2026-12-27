@@ -70,5 +70,24 @@ namespace Extinction.Tests
                 retaskDistance: 3f,
                 retaskIntervalMs: 0));
         }
+
+        [Fact]
+        public void NegativeClockValuesKeepTheRetaskInterval()
+        {
+            Assert.False(ChaseRetaskPolicy.ShouldRetask(
+                nowMs: -900,
+                lastTaskMs: -1000,
+                hasPreviousTask: true,
+                movedDistance: 0f,
+                retaskDistance: 3f,
+                retaskIntervalMs: 200));
+            Assert.True(ChaseRetaskPolicy.ShouldRetask(
+                nowMs: -800,
+                lastTaskMs: -1000,
+                hasPreviousTask: true,
+                movedDistance: 0f,
+                retaskDistance: 3f,
+                retaskIntervalMs: 200));
+        }
     }
 }

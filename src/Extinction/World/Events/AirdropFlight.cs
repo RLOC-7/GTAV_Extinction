@@ -13,6 +13,8 @@ namespace Extinction.World.Events
     /// the crate falls on its own integration. Game access goes through
     /// <see cref="ISupplyDropWorld"/>; the rules live in
     /// <see cref="AirdropPolicy"/> and <see cref="SupplyDropPolicy"/>.
+    /// Drop state is read through the encapsulated
+    /// <see cref="AirdropDropState"/> properties.
     /// </summary>
     internal sealed class AirdropFlight
     {
@@ -90,8 +92,8 @@ namespace Extinction.World.Events
                 }
                 if (plane != null && _world.ExistsVehicle(plane)) _world.DeleteVehicle(plane);
                 if (drop.Pilot != null && _world.ExistsPed(drop.Pilot)) _world.DeletePed(drop.Pilot);
-                drop.Pilot = null;
-                try { if (plane != null) drop.Vehicles.Remove(plane); } catch { }
+                drop.SetPilot(null);
+                try { if (plane != null) drop.RemoveVehicle(plane); } catch { }
                 _context.Logger.Debug("Event: supply drop flyby exited.");
             }
             catch (Exception ex) { _context.Logger.Debug("Drop flyby exit failed: {0}", ex.Message); }
@@ -122,7 +124,7 @@ namespace Extinction.World.Events
             }
             catch { }
             float dt = Math.Max(0.05f, Math.Min(2f, GameClock.ElapsedMs(nowMs, drop.LastPhysMs) / 1000f));
-            drop.LastPhysMs = nowMs;
+            drop.SetLastPhysMs(nowMs);
             if (_config.Smoke && drop.SmokeHandle == -2)
             {
                 _world.RestartFire(drop.Crate);
@@ -131,16 +133,17 @@ namespace Extinction.World.Events
             try { pos = _world.PropPos(drop.Crate); } catch { return false; }
             Vector3 vel = drop.CrateVelocity;
             long elapsed = GameClock.ElapsedMs(nowMs, drop.FallStartMs);
-            // Swept ground: probe at step start AND end. Hillsides rise
-            // between probes, and a blind probe (fallback) must stop the
+            // Swept ground: probe at step start AND end, using the crate's
+            // current height as the probe reference (not the target Z).
+            // Hillsides rise between probes, and a blind probe must stop the
             // descent for validation instead of tunneling through rock.
-            float startGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, drop.Target.Z, out _);
+            float startGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, pos.Z, out _);
             float stepDt = SupplyDropPolicy.ClampFallDt(dt, -vel.Z, pos.Z - startGround, _config.MaxFallStepM);
             bool landed;
             SupplyDropPolicy.FallStep(ref pos, ref vel, stepDt, elapsed,
                 _config.Gravity, _config.TerminalVelocity, _config.ChuteDelayMs,
                 _config.WindX, _config.WindY, startGround, out landed);
-            float endGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, drop.Target.Z, out bool endValid);
+            float endGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, pos.Z, out bool endValid);
             if (!endValid && collisionLoaded)
             {
                 // Unprobable terrain under loaded collision: stop here and
@@ -156,7 +159,19 @@ namespace Extinction.World.Events
                     landed = true;
                 }
             }
-            drop.CrateVelocity = vel;
+            // Safety: never trust a blind "landed" when the ground under the
+            // crate couldn't be probed and collision isn't loaded — the crate
+            // would end up in limbo (floating or buried). Fall back to let
+            // LandPackage validate on the next pass when the player is near.
+            if (landed && !endValid && !collisionLoaded)
+            {
+                float probeGround = DropGround.ProbeFallGround(_world, pos.X, pos.Y, pos.Z, out bool probeValid);
+                if (!probeValid || Math.Abs(pos.Z - probeGround) > 2f)
+                {
+                    landed = false;
+                }
+            }
+            drop.SetCrateVelocity(vel);
             _world.SetPropPos(drop.Crate, pos);
             if (drop.Chute != null && _world.ExistsProp(drop.Chute))
             {

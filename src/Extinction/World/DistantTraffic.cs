@@ -152,6 +152,27 @@ namespace Extinction.World
             return new WorldPosition(v.X, v.Y, v.Z);
         }
 
+        /// <summary>Libera um veículo (e seu motorista, se não for o player) da gestão de despawn.</summary>
+        public void ReleaseVehicle(Vehicle veh)
+        {
+            if (veh == null) return;
+            int handle = veh.Handle;
+            for (int i = _units.Count - 1; i >= 0; i--)
+            {
+                var unit = _units[i];
+                if (unit.Vehicle != null && unit.Vehicle.Handle == handle)
+                {
+                    if (unit.Driver != null && unit.Driver.Exists() && unit.Driver.Handle != Game.Player?.Character?.Handle)
+                    {
+                        try { unit.Driver.Delete(); } catch { }
+                    }
+                    _units.RemoveAt(i);
+                    Logger.Debug("Distant traffic vehicle {0} released from despawn management.", handle);
+                    return;
+                }
+            }
+        }
+
         public void Shutdown()
         {
             foreach (var unit in _units)

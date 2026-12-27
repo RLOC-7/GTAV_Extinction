@@ -250,6 +250,25 @@ namespace Extinction.World
                 var veh = GTA.World.CreateVehicle(model, new Vector3(pos.X, pos.Y, pos.Z), heading);
                 model.MarkAsNoLongerNeeded();
                 if (veh == null || !veh.Exists()) return null;
+                // Placa determinística para spots fixos: sem isso, o GTA gera
+                // uma placa aleatória a cada sessão e o inventário persistente
+                // do veículo não é reencontrado após reloadscripts.
+                if (spot != null)
+                {
+                    try
+                    {
+                        var seed = spot.Name ?? modelName;
+                        uint h = 2166136261;
+                        foreach (char c in seed)
+                        {
+                            h ^= (uint)char.ToUpperInvariant(c);
+                            h *= 16777619;
+                        }
+                        Function.Call(Hash.SET_VEHICLE_NUMBER_PLATE_TEXT, veh,
+                            "EXT" + (h % 100000u).ToString("D5"));
+                    }
+                    catch { }
+                }
                 veh.EngineHealth = 200f + (float)_rng.NextDouble() * 400f;
                 veh.BodyHealth = 200f + (float)_rng.NextDouble() * 400f;
                 try
@@ -322,6 +341,26 @@ namespace Extinction.World
         private static WorldPosition ToWorld(Vector3 v)
         {
             return new WorldPosition(v.X, v.Y, v.Z);
+        }
+
+        /// <summary>Libera um veículo da gestão de despawn (ex.: quando guardado na garagem).</summary>
+        public void ReleaseVehicle(Vehicle veh)
+        {
+            if (veh == null) return;
+            int handle = veh.Handle;
+            for (int i = _vehicles.Count - 1; i >= 0; i--)
+            {
+                if (_vehicles[i] != null && _vehicles[i].Handle == handle)
+                {
+                    _vehicles.RemoveAt(i);
+                    _vehicleCategory.Remove(handle);
+                    _alarmed.Remove(handle);
+                    foreach (var spot in _spots)
+                        if (spot.LiveHandle == handle) spot.LiveHandle = -1;
+                    Logger.Debug("Abandoned vehicle {0} released from despawn management.", handle);
+                    return;
+                }
+            }
         }
 
         public void Shutdown()

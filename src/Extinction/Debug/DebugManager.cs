@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows.Forms;
 using Extinction.Core;
 using Extinction.Horde;
+using Extinction.Loot;
 using Extinction.Noise;
 using Extinction.Survival;
 using Extinction.Zones;
@@ -38,10 +39,7 @@ namespace Extinction.Debug
         /// <summary>Whether the in-game overlay is visible.</summary>
         public bool OverlayVisible { get; set; }
 
-        /// <summary>Key toggling the admin menu (default: F9, configurable).</summary>
-        public Keys MenuKey { get; set; } = Keys.F9;
-
-        /// <summary>Key toggling the system menu (default: F10, configurable).</summary>
+        /// <summary>Key toggling the system menu and its nested admin menu (default: F10).</summary>
         public Keys SystemMenuKey { get; set; } = Keys.F10;
 
         /// <summary>Key looting a nearby corpse/vehicle/spot (default: E, configurable).</summary>
@@ -56,6 +54,9 @@ namespace Extinction.Debug
         /// <summary>Key closing the inventory panel (default: Backspace, configurable).</summary>
         public Keys InventoryCloseKey { get; set; } = Keys.Back;
 
+        /// <summary>Key toggling the vehicle inventory (default: B, configurable).</summary>
+        public Keys VehicleStorageKey { get; set; } = Keys.B;
+
         private int _sunriseHour = 6;
         private int _sunsetHour = 18;
 
@@ -68,12 +69,17 @@ namespace Extinction.Debug
             IsDebugEnabled = _context.Configuration.GetBool("General", "Debug", false);
             OverlayVisible = _context.Configuration.GetBool("Debug", "DrawOverlay", false);
 
-            MenuKey = ReadKey("Debug", "MenuKey", ReadKey("Debug", "OverlayKey", MenuKey));
+            var legacyMenuKey = _context.Configuration.GetString("Debug", "MenuKey", null);
+            if (!string.IsNullOrWhiteSpace(legacyMenuKey))
+            {
+                _context.Logger.Warning("[Debug] MenuKey is deprecated and ignored; use SystemKey to open the F10 menu.");
+            }
             SystemMenuKey = ReadKey("Debug", "SystemKey", SystemMenuKey);
             LootKey = ReadKey("Loot", "LootKey", LootKey);
             FuelKey = ReadKey("Fuel", "FuelKey", FuelKey);
             InventoryKey = ReadKey("Loot", "InventoryKey", InventoryKey);
             InventoryCloseKey = ReadKey("Loot", "InventoryCloseKey", InventoryCloseKey);
+            VehicleStorageKey = ReadKey("Vehicles", "VehicleStorageKey", VehicleStorageKey);
 
             _sunriseHour = _context.Configuration.GetInt("Director", "SunriseHour", 6);
             _sunsetHour = _context.Configuration.GetInt("Director", "SunsetHour", 18);
@@ -86,9 +92,9 @@ namespace Extinction.Debug
             if (_zoneManager != null) _zoneManager.ZoneChanged += OnZoneChanged;
 
             _context.Logger.Info(
-                "Debug system initialized (enabled={0}, menuKey={1}).",
+                "Debug system initialized (enabled={0}, systemMenuKey={1}).",
                 IsDebugEnabled,
-                MenuKey);
+                SystemMenuKey);
         }
 
         private Keys ReadKey(string section, string key, Keys fallback)
@@ -130,18 +136,11 @@ namespace Extinction.Debug
         }
 
         /// <summary>
-        /// Handles a key press: toggles the debug overlay / debug mode, or runs
-        /// the hotkey actions added in Phase 2 (Story Mode has no chat, so the
-        /// most useful commands are bound to keys).
+        /// Routes the F10 menu and gameplay hotkeys (Story Mode has no chat,
+        /// so the most useful commands are bound to keys).
         /// </summary>
         public void HandleKey(KeyEventArgs e)
         {
-            if (e.KeyCode == MenuKey)
-            {
-                ToggleAdminMenu();
-                return;
-            }
-
             if (e.KeyCode == SystemMenuKey)
             {
                 ToggleSystemMenu();
@@ -149,11 +148,6 @@ namespace Extinction.Debug
             }
 
             if (HandleSystemMenuKey(e.KeyCode, e.Shift))
-            {
-                return;
-            }
-
-            if (HandleAdminMenuKey(e.KeyCode))
             {
                 return;
             }
@@ -166,6 +160,13 @@ namespace Extinction.Debug
             if (e.KeyCode == LootKey)
             {
                 TryLootNearby(e.Shift);
+                return;
+            }
+
+            // Quando o inventario do veiculo esta aberto, suas proprias teclas
+            // tem prioridade (navegacao, transferencia, fechamento).
+            if (HandleVehicleStorageKey(e.KeyCode, e.Shift))
+            {
                 return;
             }
 
@@ -182,6 +183,12 @@ namespace Extinction.Debug
                 return;
             }
 
+            if (e.KeyCode == VehicleStorageKey)
+            {
+                TryOpenVehicleStorage();
+                return;
+            }
+
             if (e.KeyCode == Keys.K || e.KeyCode == Keys.U)
             {
                 OpenInventoryTab(Loot.InventoryHud.Tab.Skills, "Skills");
@@ -191,6 +198,12 @@ namespace Extinction.Debug
             if (e.KeyCode == Keys.L)
             {
                 OpenInventoryTab(Loot.InventoryHud.Tab.Achievements, "Achievements");
+                return;
+            }
+
+            if (e.KeyCode == Keys.R)
+            {
+                try { _survivalManager?.TryReloadHeldWeapon(); } catch { }
                 return;
             }
         }
@@ -252,12 +265,35 @@ namespace Extinction.Debug
             {
                 Survivors.TraderHud shop = null;
                 try { shop = _context.Services.Resolve<Survivors.TraderHud>(); } catch { }
-                if (shop == null || !shop.IsOpen) return false;
-                if (key == InventoryCloseKey || key == InventoryKey) { shop.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
-                if (key == Keys.Up) { shop.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
-                if (key == Keys.Down) { shop.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
-                if (key == Keys.Enter) { shop.BuySelected(); Core.GameAudio.Select(_context.Configuration); return true; }
+                if (shop != null && shop.IsOpen)
+                {
+                    if (key == InventoryCloseKey || key == InventoryKey) { shop.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
+                    if (key == Keys.Up) { shop.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+                    if (key == Keys.Down) { shop.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
+                    if (key == Keys.Enter) { shop.BuySelected(); Core.GameAudio.Select(_context.Configuration); return true; }
+                    return false;
+                }
+
+                int closedQuickSlot = QuickSlotIndex(key);
+                if (!shift && closedQuickSlot >= 0 && hud.UseQuickSlot(closedQuickSlot))
+                {
+                    Core.GameAudio.Select(_context.Configuration);
+                    return true;
+                }
                 return false;
+            }
+            int quickSlot = QuickSlotIndex(key);
+            if (quickSlot >= 0)
+            {
+                if (shift)
+                {
+                    if (hud.AssignSelectedToQuickSlot(quickSlot))
+                        Core.GameAudio.Select(_context.Configuration);
+                    return true;
+                }
+                if (hud.UseQuickSlot(quickSlot))
+                    Core.GameAudio.Select(_context.Configuration);
+                return true;
             }
             if (key == Keys.C) { hud.CycleTab(); Core.GameAudio.Move(_context.Configuration); return true; }
             if (key == Keys.K) { hud.OpenTab(Loot.InventoryHud.Tab.Skills); Core.GameAudio.Select(_context.Configuration); return true; }
@@ -278,6 +314,101 @@ namespace Extinction.Debug
             return false;
         }
 
+        // ====================================================================
+        // Teclas do inventario do veiculo (B abre/fecha, Backspace/Esc fecha,
+        // PgUp/PgDn paginam, Enter confirma quantidade, Shift+Enter move 1).
+        // Navegacao e transferencia por mouse (drag-and-drop, igual a mochila).
+        // ====================================================================
+        private bool HandleVehicleStorageKey(Keys key, bool shift)
+        {
+            VehicleStorageHud hud = null;
+            try { hud = _context.Services.Resolve<Loot.VehicleStorageHud>(); } catch { }
+            if (hud == null || !hud.IsOpen) return false;
+
+            // Fechamento: B ou Esc.
+            if (key == VehicleStorageKey || key == Keys.Escape)
+            {
+                hud.Close();
+                Core.GameAudio.Back(_context.Configuration);
+                return true;
+            }
+
+            // Backspace: apaga digito na confirmacao; fora dela fecha o inventario.
+            if (key == Keys.Back)
+            {
+                if (hud.IsQtyAsking)
+                    hud.HandleQtyBackspace();
+                else
+                {
+                    hud.Close();
+                    Core.GameAudio.Back(_context.Configuration);
+                }
+                return true;
+            }
+
+            // Digitacao de quantidade.
+            var digit = KeyToDigit(key);
+            if (digit >= 0)
+            {
+                hud.HandleQtyKey((char)('0' + digit));
+                return true;
+            }
+
+            // Paginacao (setas nao navegam mais; usa-se o mouse como na mochila).
+            if (key == Keys.PageUp) { hud.ChangePage(-1); return true; }
+            if (key == Keys.PageDown) { hud.ChangePage(1); return true; }
+
+            // Confirmacao / transferencia.
+            if (key == Keys.Enter)
+            {
+                if (shift)
+                    hud.MoveOne();
+                else if (hud.IsQtyAsking)
+                    hud.ConfirmQty();
+                else
+                    hud.RequestQty();
+                return true;
+            }
+
+            return false;
+        }
+
+        private static int KeyToDigit(Keys key)
+        {
+            switch (key)
+            {
+                case Keys.D0: case Keys.NumPad0: return 0;
+                case Keys.D1: case Keys.NumPad1: return 1;
+                case Keys.D2: case Keys.NumPad2: return 2;
+                case Keys.D3: case Keys.NumPad3: return 3;
+                case Keys.D4: case Keys.NumPad4: return 4;
+                case Keys.D5: case Keys.NumPad5: return 5;
+                case Keys.D6: case Keys.NumPad6: return 6;
+                case Keys.D7: case Keys.NumPad7: return 7;
+                case Keys.D8: case Keys.NumPad8: return 8;
+                case Keys.D9: case Keys.NumPad9: return 9;
+                default: return -1;
+            }
+        }
+
+        private static int QuickSlotIndex(Keys key)
+        {
+            switch (key)
+            {
+                case Keys.D1:
+                case Keys.NumPad1: return 0;
+                case Keys.D2:
+                case Keys.NumPad2: return 1;
+                case Keys.D3:
+                case Keys.NumPad3: return 2;
+                case Keys.D4:
+                case Keys.NumPad4: return 3;
+                case Keys.D5:
+                case Keys.NumPad5: return 4;
+                default: return -1;
+            }
+        }
+
         private bool HandleFollowerOrderKey(Keys key)
         {
             Survivors.SurvivorManager survivors = null;
@@ -293,25 +424,10 @@ namespace Extinction.Debug
             return survivors.ApplyPendingOrder(option);
         }
 
-        public void ToggleAdminMenu()
-        {
-            try
-            {
-                try { var other = _context.Services.Resolve<SystemMenuHud>(); if (other != null && other.IsOpen) other.Close(); } catch { }
-                var menu = _context.Services.Resolve<DebugMenuHud>();
-                menu?.Toggle();
-            }
-            catch (Exception ex)
-            {
-                _context.Logger.Debug("Admin menu failed: {0}", ex.Message);
-            }
-        }
-
         public void ToggleSystemMenu()
         {
             try
             {
-                try { var other = _context.Services.Resolve<DebugMenuHud>(); if (other != null && other.IsOpen) other.Close(); } catch { }
                 var menu = _context.Services.Resolve<SystemMenuHud>();
                 menu?.Toggle();
             }
@@ -329,16 +445,6 @@ namespace Extinction.Debug
             if (key == SystemMenuKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
             if (key == InventoryCloseKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
             if (key == Keys.Enter && shift) { menu.ClearSelectedSlot(); Core.GameAudio.Select(_context.Configuration); return true; }
-            return false;
-        }
-
-        public bool HandleAdminMenuKey(Keys key)
-        {
-            DebugMenuHud menu = null;
-            try { menu = _context.Services.Resolve<DebugMenuHud>(); } catch { }
-            if (menu == null || !menu.IsOpen) return false;
-            if (key == MenuKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
-            if (key == InventoryCloseKey) { menu.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
             return false;
         }
 
@@ -467,6 +573,63 @@ namespace Extinction.Debug
             catch (Exception ex)
             {
                 _context.Logger.Debug("Fuel hotkey failed: {0}", ex.Message);
+            }
+        }
+
+        private void TryOpenVehicleStorage()
+        {
+            try
+            {
+                var hud = _context.Services.Resolve<Loot.VehicleStorageHud>();
+                if (hud == null) return;
+                var storageManager = _context.Services.Resolve<Vehicles.VehicleStorageManager>();
+                if (storageManager == null) return;
+
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists()) return;
+
+                Vehicle veh = null;
+                if (player.IsInVehicle())
+                {
+                    veh = player.CurrentVehicle;
+                    if (veh != null && Vehicles.VehicleStorageManager.IsVehicleDestroyed(veh))
+                    {
+                        Notify("Veiculo destruido! Nao e possivel acessar o inventario.");
+                        return;
+                    }
+                }
+                else
+                {
+                    bool sawDestroyed = false;
+                    float bestDist = float.MaxValue;
+                    foreach (var candidate in GTA.World.GetNearbyVehicles(player.Position, 3.5f))
+                    {
+                        if (candidate == null || !candidate.Exists()) continue;
+                        if (Vehicles.VehicleStorageManager.IsVehicleDestroyed(candidate))
+                        {
+                            sawDestroyed = true;
+                            continue;
+                        }
+                        float d = player.Position.DistanceTo(candidate.Position);
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            veh = candidate;
+                        }
+                    }
+                    if (veh == null && sawDestroyed)
+                    {
+                        Notify("Veiculo destruido! Nao e possivel acessar o inventario.");
+                        return;
+                    }
+                }
+
+                if (veh == null || !veh.Exists()) return;
+                hud.OpenForVehicle(veh);
+            }
+            catch (Exception ex)
+            {
+                _context.Logger.Debug("Open vehicle storage failed: {0}", ex.Message);
             }
         }
 
@@ -603,7 +766,7 @@ namespace Extinction.Debug
                     return true;
 
                 case "perf":
-                    ShowPerf();
+                    ShowPerf(Slice(args, 1));
                     return true;
 
                 case "zombies":
@@ -1020,12 +1183,55 @@ namespace Extinction.Debug
         }
 
         /// <summary>Logs per-system tick costs (top consumers first).</summary>
-        private void ShowPerf()
+        private void ShowPerf(IReadOnlyList<string> args)
         {
             try
             {
                 var loop = _context?.GameLoop;
                 if (loop == null) { Notify("Sem loop!"); return; }
+
+                // Subcomando: perf budget <tipo> [ms] — define ou consulta o
+                // orçamento de tempo por tick de um sistema.
+                if (args != null && args.Count > 0 && args[0].ToLowerInvariant() == "budget")
+                {
+                    if (args.Count < 2)
+                    {
+                        _context.Logger.Info("Uso: extinction perf budget <TipoSistema> [ms]");
+                        Notify("Uso no log");
+                        return;
+                    }
+                    var typeName = args[1];
+                    Type targetType = null;
+                    foreach (var sys in _context?.Systems ?? new List<IGameSystem>())
+                    {
+                        if (string.Equals(sys.GetType().Name, typeName, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(sys.GetType().FullName, typeName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            targetType = sys.GetType();
+                            break;
+                        }
+                    }
+                    if (targetType == null)
+                    {
+                        _context.Logger.Warning("Perf: tipo '{0}' não encontrado entre sistemas ativos.", typeName);
+                        Notify("Tipo não encontrado (log)");
+                        return;
+                    }
+                    if (args.Count >= 3 && double.TryParse(args[2], out var ms))
+                    {
+                        loop.SetBudget(targetType, ms);
+                        _context.Logger.Info("Perf: orçamento de {0} definido como {1}ms.", targetType.Name, ms);
+                        Notify($"Orçamento {targetType.Name}: {ms}ms");
+                    }
+                    else
+                    {
+                        var current = loop.GetBudget(targetType);
+                        _context.Logger.Info("Perf: orçamento de {0} = {1}ms.", targetType.Name, current);
+                        Notify($"Orçamento {targetType.Name}: {current}ms");
+                    }
+                    return;
+                }
+
                 var timings = loop.GetTimings(10);
                 if (timings.Count == 0) { Notify("Sem amostras (aguarde ticks)."); return; }
                 foreach (var timing in timings)

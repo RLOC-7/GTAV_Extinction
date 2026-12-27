@@ -2,8 +2,8 @@ namespace Extinction.Core
 {
     /// <summary>
     /// Wrap-safe game-clock math. <see cref="System.Environment.TickCount"/>
-    /// wraps every ~24.9 days, so raw subtraction breaks long sessions;
-    /// all time comparisons go through here.
+    /// becomes negative after ~24.9 days and wraps every ~49.7 days, so raw
+    /// comparisons break long sessions; elapsed-time checks go through here.
     /// </summary>
     public static class GameClock
     {

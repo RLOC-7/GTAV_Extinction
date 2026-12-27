@@ -27,9 +27,26 @@ namespace Extinction.Tests
         [Fact]
         public void GpsLayoutStaysAboveMinimap()
         {
-            var p = GpsPolicy.GpsLayout(1f, 0, 0);
+            var p = GpsPolicy.GpsLayout(0, 0);
             Assert.True(p.X >= 0 && p.X < 400);
             Assert.True(p.Y > 400 && p.Y < 700);
+        }
+
+        [Fact]
+        public void GpsLayoutUsesStableMinimapAnchor()
+        {
+            var p = GpsPolicy.GpsLayout(0, 0);
+
+            Assert.Equal(16f, p.X);
+            Assert.Equal(496f, p.Y);
+        }
+
+        [Fact]
+        public void GpsLayoutRespectsSafeZoneInsets()
+        {
+            var p = GpsPolicy.GpsLayout(0, 0, 86f, 36f);
+            Assert.Equal(102f, p.X);
+            Assert.Equal(532f, p.Y);
         }
     }
 }

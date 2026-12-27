@@ -46,6 +46,13 @@ namespace Extinction.World
     /// </summary>
     public static class RaidersPolicy
     {
+        public const int MaxVehicleCrew = 4;
+
+        public static bool ShouldStartBase(bool eventsEnabled, bool raidersEnabled)
+        {
+            return eventsEnabled && raidersEnabled;
+        }
+
         /// <summary>Whether the raid force reached its target (2D distance).</summary>
         public static bool HasArrived(float dx, float dy, float radiusM)
         {
@@ -56,8 +63,9 @@ namespace Extinction.World
         /// <summary>Raid squad size from a 0..1 roll within [min, max].</summary>
         public static int SquadSize(double roll, int min, int max)
         {
+            min = System.Math.Max(1, System.Math.Min(min, MaxVehicleCrew));
+            max = System.Math.Max(1, System.Math.Min(max, MaxVehicleCrew));
             if (max < min) max = min;
-            if (min < 0) min = 0;
             if (roll < 0) roll = 0;
             if (roll >= 1) roll = 0.999999;
             return min + (int)System.Math.Floor(roll * (max - min + 1));

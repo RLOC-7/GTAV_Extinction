@@ -19,10 +19,12 @@ namespace Extinction.Debug
     {
         private readonly GameContext _context;
         private readonly MenuShellState _shell = new MenuShellState();
+        private DebugMenuHud _adminMenu;
         private ObjectPool _pool;
         private NativeMenu _menu;
         private NativeCheckboxItem _infectionItem;
         private NativeCheckboxItem _blackoutItem;
+        private NativeCheckboxItem _buildEditItem;
         private NativeMenu _vehicleMenu;
         private readonly NativeItem[] _vehicleSlotItems = new NativeItem[World.VehicleGarage.MaxSlots];
         private NativeMenu _partyMenu;
@@ -30,6 +32,7 @@ namespace Extinction.Debug
         private NativeMenu _hudMenu;
         private NativeItem _hudInfoItem;
         private NativeCheckboxItem _fuelBarItem;
+        private MenuTheme _theme = MenuTheme.Default();
         private NativeItem _statusItem;
         private bool _blackout;
         private string _savePath;
@@ -49,7 +52,8 @@ namespace Extinction.Debug
                 return (_menu != null && _menu.Visible)
                     || (_partyMenu != null && _partyMenu.Visible)
                     || (_vehicleMenu != null && _vehicleMenu.Visible)
-                    || (_hudMenu != null && _hudMenu.Visible);
+                    || (_hudMenu != null && _hudMenu.Visible)
+                    || (_adminMenu != null && _adminMenu.IsOpen);
             }
             catch { return false; }
         }
@@ -83,6 +87,7 @@ namespace Extinction.Debug
 
         public void Initialize()
         {
+            _theme = MenuTheme.FromConfig(_context.Configuration);
             _pool = new ObjectPool();
             _menu = new NativeMenu("Extinction", "Extinction v" + ModInfo.Version);
             _pool.Add(_menu);
@@ -95,6 +100,10 @@ namespace Extinction.Debug
             _blackoutItem.CheckboxChanged += (sender, e) => SetBlackout(!_blackout);
             _menu.Add(_blackoutItem);
 
+            _buildEditItem = new NativeCheckboxItem("Modo edicao construcao", false);
+            _buildEditItem.CheckboxChanged += (sender, e) => SetBuildEditMode(_buildEditItem.Checked);
+            _menu.Add(_buildEditItem);
+
             _vehicleMenu = new NativeMenu("Veiculos", "Garagem");
             _pool.Add(_vehicleMenu);
             MenuShell.WireSubmenu("Veiculos", _vehicleMenu, _shell, HideMain, SuppressRestore, RestoreMain);
@@ -104,18 +113,18 @@ namespace Extinction.Debug
                 int slot = i;
                 var item = new NativeItem($"Slot {slot}: -");
                 item.Activated += (sender, e) => ToggleVehicleSlot(slot, false);
-                MenuShell.ApplyNeon(item);
+                MenuShell.ApplyTheme(item, _theme);
                 _vehicleMenu.Add(item);
                 _vehicleSlotItems[i] = item;
             }
 
             var placeGarageItem = new NativeItem("Colocar garagem aqui");
             placeGarageItem.Activated += (sender, e) => PlaceGarage();
-            MenuShell.ApplyNeon(placeGarageItem);
+            MenuShell.ApplyTheme(placeGarageItem, _theme);
             _vehicleMenu.Add(placeGarageItem);
 
             var vehicleEntry = new NativeSubmenuItem(_vehicleMenu, _menu) { Title = "Veiculos" };
-            MenuShell.ApplyNeon(vehicleEntry);
+            MenuShell.ApplyTheme(vehicleEntry, _theme);
             _menu.Add(vehicleEntry);
 
             _partyMenu = new NativeMenu("Party", "Seguidores");
@@ -124,7 +133,7 @@ namespace Extinction.Debug
 
             _partyInfoItem = new NativeItem("Seguidores: ?");
             _partyInfoItem.Activated += (sender, e) => LogPartyStatus();
-            MenuShell.ApplyNeon(_partyInfoItem);
+            MenuShell.ApplyTheme(_partyInfoItem, _theme);
             _partyMenu.Add(_partyInfoItem);
 
             AddPartyItem("Seguir", () => PartyOrderNearest(Survivors.SurvivorManager.FollowerOrder.Follow));
@@ -144,17 +153,23 @@ namespace Extinction.Debug
             AddPartyItem("Curar seguidor", PartyHeal);
 
             var partyEntry = new NativeSubmenuItem(_partyMenu, _menu) { Title = "Party" };
-            MenuShell.ApplyNeon(partyEntry);
+            MenuShell.ApplyTheme(partyEntry, _theme);
             _menu.Add(partyEntry);
 
             BuildHudMenu();
 
+            _adminMenu = _context.Services.Resolve<DebugMenuHud>();
+            if (_adminMenu == null) throw new InvalidOperationException("Admin menu service is unavailable.");
+            _adminMenu.AttachTo(_menu, _pool, _shell, HideMain, SuppressRestore, RestoreMain);
+
             _statusItem = new NativeItem("Status (log)");
             _statusItem.Activated += (sender, e) => LogFullStatus();
+            MenuShell.ApplyTheme(_statusItem, _theme);
             _menu.Add(_statusItem);
 
-            MenuShell.ApplyNeon(_infectionItem);
-            MenuShell.ApplyNeon(_blackoutItem);
+            MenuShell.ApplyTheme(_infectionItem, _theme);
+            MenuShell.ApplyTheme(_blackoutItem, _theme);
+            MenuShell.ApplyTheme(_buildEditItem, _theme);
 
             _infectionItem.Checked = CurrentInfection();
 
@@ -174,7 +189,7 @@ namespace Extinction.Debug
             if (AnyMenuOpen())
             {
                 _suppressRestore = true;
-                try { _shell.HideAll(); _pool?.HideAll(); } catch { }
+                try { _shell.HideAll(); _pool?.HideAll(); _adminMenu?.Close(); } catch { }
                 finally { _suppressRestore = false; }
             }
             else
@@ -188,7 +203,7 @@ namespace Extinction.Debug
         public void Close()
         {
             _suppressRestore = true;
-            try { _shell.HideAll(); _pool?.HideAll(); } catch { }
+            try { _shell.HideAll(); _pool?.HideAll(); _adminMenu?.Close(); } catch { }
             finally { _suppressRestore = false; }
         }
 
@@ -197,7 +212,6 @@ namespace Extinction.Debug
             try { var m = _context.Services.Resolve<Loot.InventoryHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
             try { var m = _context.Services.Resolve<Survivors.TraderHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
             try { var m = _context.Services.Resolve<Shelter.ShelterHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
-            try { var m = _context.Services.Resolve<DebugMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
         }
 
         /// <summary>Clears the vehicle slot under the cursor (Shift+Enter inside the Veiculos submenu).</summary>
@@ -238,6 +252,12 @@ namespace Extinction.Debug
                 if (infection != null && _infectionItem.Checked != infection.IsEnabled)
                 {
                     _infectionItem.Checked = infection.IsEnabled;
+                }
+
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                if (shelter != null && _buildEditItem != null && _buildEditItem.Checked != shelter.BuildEditMode)
+                {
+                    _buildEditItem.Checked = shelter.BuildEditMode;
                 }
 
                 var garage = _context.Services.Resolve<World.VehicleGarage>();
@@ -321,6 +341,22 @@ namespace Extinction.Debug
             );
         }
 
+        private bool _buildEditMode;
+
+        private void SetBuildEditMode(bool enabled)
+        {
+            _buildEditMode = enabled;
+            try
+            {
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                shelter?.SetBuildEditMode(enabled);
+            }
+            catch { }
+            SaveToggles();
+            Logger.Info("Build edit mode {0}.", enabled ? "ON" : "OFF");
+            Notification.Show("Modo edicao construcao " + (enabled ? "ON" : "OFF"));
+        }
+
         private static void ApplyBlackoutState(bool enabled)
         {
             // Single source of truth lives in BlackoutManager (city +
@@ -353,14 +389,22 @@ namespace Extinction.Debug
 
                 text = Core.SaveMigration.Migrate(text);
                 bool curInfection = CurrentInfection();
-                if (!SystemMenuSave.TryParse(text, curInfection, _blackout, out var infection, out var blackout)) return;
+                if (!SystemMenuSave.TryParse(text, curInfection, _blackout, _buildEditMode, out var infection, out var blackout, out var buildEditMode)) return;
 
                 var manager = _context.Services.Resolve<Zombies.Infection.InfectionManager>();
                 if (manager != null) manager.SetEnabled(infection);
                 if (_infectionItem != null) _infectionItem.Checked = infection;
                 if (_blackoutItem != null) _blackoutItem.Checked = blackout;
+                if (_buildEditItem != null) _buildEditItem.Checked = buildEditMode;
                 _blackout = blackout;
-                Logger.Info("System menu toggles restored (infection={0}, blackout={1}).", infection, blackout);
+                _buildEditMode = buildEditMode;
+                try
+                {
+                    var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                    shelter?.SetBuildEditMode(buildEditMode);
+                }
+                catch { }
+                Logger.Info("System menu toggles restored (infection={0}, blackout={1}, buildEditMode={2}).", infection, blackout, buildEditMode);
             }
             catch (Exception ex)
             {
@@ -374,7 +418,7 @@ namespace Extinction.Debug
             try
             {
                 string text = "SaveVersion=" + Core.SaveFiles.SaveVersion + "\r\n"
-                    + SystemMenuSave.Format(CurrentInfection(), _blackout);
+                    + SystemMenuSave.Format(CurrentInfection(), _blackout, _buildEditMode);
                 Core.SaveFiles.WriteAtomic(_savePath, text);
             }
             catch (Exception ex)
@@ -439,7 +483,7 @@ namespace Extinction.Debug
             try
             {
                 MenuShell.AddAction(_partyMenu, title, action,
-                    ex => Logger.Debug("Party action failed: {0}", ex.Message));
+                    ex => Logger.Debug("Party action failed: {0}", ex.Message), _theme);
             }
             catch { }
         }
@@ -457,7 +501,7 @@ namespace Extinction.Debug
             MenuShell.WireSubmenu("HUD", _hudMenu, _shell, HideMain, SuppressRestore, RestoreMain);
 
             _hudInfoItem = new NativeItem("X:0 Y:0 S:1.0");
-            MenuShell.ApplyNeon(_hudInfoItem);
+            MenuShell.ApplyTheme(_hudInfoItem, _theme);
             _hudMenu.Add(_hudInfoItem);
 
             AddHudItem("Mover esquerda", () => Hud()?.NudgeHud(-10f, 0f));
@@ -479,13 +523,13 @@ namespace Extinction.Debug
                 }
                 catch (Exception ex) { Logger.Debug("HUD action failed: {0}", ex.Message); }
             };
-            MenuShell.ApplyNeon(_fuelBarItem);
+            MenuShell.ApplyTheme(_fuelBarItem, _theme);
             _hudMenu.Add(_fuelBarItem);
 
             AddHudItem("Resetar HUD", () => Hud()?.ResetHud());
 
             var hudEntry = new NativeSubmenuItem(_hudMenu, _menu) { Title = "HUD" };
-            MenuShell.ApplyNeon(hudEntry);
+            MenuShell.ApplyTheme(hudEntry, _theme);
             _menu.Add(hudEntry);
         }
 
@@ -494,7 +538,7 @@ namespace Extinction.Debug
             try
             {
                 MenuShell.AddAction(_hudMenu, title, action,
-                    ex => Logger.Debug("HUD action failed: {0}", ex.Message));
+                    ex => Logger.Debug("HUD action failed: {0}", ex.Message), _theme);
             }
             catch { }
         }

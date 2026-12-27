@@ -29,6 +29,16 @@ namespace Extinction.UI
 
         public bool Draw(string file, float x, float y, float size, Color color)
         {
+            return DrawCore(file, x, y, size, color, false);
+        }
+
+        public bool DrawScaled(string file, float x, float y, float size, Color color)
+        {
+            return DrawCore(file, x, y, size, color, true);
+        }
+
+        private bool DrawCore(string file, float x, float y, float size, Color color, bool scaled)
+        {
             if (string.IsNullOrEmpty(file) || string.IsNullOrEmpty(_dir) || size <= 0) return false;
             if (_missing.Contains(file)) return false;
             try
@@ -49,7 +59,8 @@ namespace Extinction.UI
                 spr.Position = new PointF(x, y);
                 spr.Color = color;
                 spr.Size = new SizeF(size, size);
-                spr.Draw();
+                if (scaled) spr.ScaledDraw();
+                else spr.Draw();
                 return true;
             }
             catch { return false; }

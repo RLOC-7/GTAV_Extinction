@@ -13,7 +13,11 @@ namespace Extinction.Zombies
         /// <summary>
         /// Whether the zombie can acquire the target right now.
         /// </summary>
-        public static bool CanAcquire(float targetDistance, bool hasClearLineOfSight, ZombieAIConfig config)
+        /// <param name="targetDistance">3D distance to the target.</param>
+        /// <param name="targetDeltaZ">Absolute vertical difference to the target.</param>
+        /// <param name="hasClearLineOfSight">Whether there is a clear sight line.</param>
+        /// <param name="config">Zombie AI tuning.</param>
+        public static bool CanAcquire(float targetDistance, float targetDeltaZ, bool hasClearLineOfSight, ZombieAIConfig config)
         {
             if (config == null)
             {
@@ -22,6 +26,9 @@ namespace Extinction.Zombies
 
             if (targetDistance <= config.AcquisitionDistance)
             {
+                // Inside acquisition range the zombie "senses" a victim even
+                // behind cover, but not if the victim is unreachably high.
+                if (targetDeltaZ > config.AcquisitionMaxHeightZ) return false;
                 return true;
             }
 

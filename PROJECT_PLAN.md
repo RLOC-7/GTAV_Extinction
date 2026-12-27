@@ -1,5 +1,3 @@
-Claro. Abaixo está um **documento-base de projeto** pensado para você entregar diretamente ao seu agent CLI. A ideia é criar **GTA V: Extinction** do zero, usando _Simple Zombies_ apenas como referência de experiência/mecânicas, sem copiar código ou assets proprietários.
-
  # GTA V: Extinction
 
  > **Projeto:** GTA V: Extinction\
@@ -17,7 +15,7 @@ Claro. Abaixo está um **documento-base de projeto** pensado para você entregar
 
  O jogador deverá sobreviver em uma Los Santos devastada por uma epidemia, enfrentando:
 
- - hordas de infectados;
+- hordas de infectados;
 - escassez de recursos;
 - fome e sede;
 - falta de munição;
@@ -86,7 +84,7 @@ AttackDamage=15
 
  Portanto:
 
- - não criar entidades desnecessariamente;
+- não criar entidades desnecessariamente;
 - limitar quantidade de NPCs;
 - utilizar pooling quando apropriado;
 - atualizar IA em intervalos diferentes;
@@ -128,7 +126,7 @@ Death
 
  Funcionalidades:
 
- - carregamento do mod;
+- carregamento do mod;
 - configuração;
 - logging;
 - identificação do jogador;

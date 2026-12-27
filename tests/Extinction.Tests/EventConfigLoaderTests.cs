@@ -34,6 +34,7 @@ namespace Extinction.Tests
             var config = EventConfigLoader.Load(new Configuration(), Silent);
 
             Assert.True(config.Enabled);
+            Assert.True(config.RaidersEnabled);
             Assert.Equal(250f, config.Drop.RingMin);
             Assert.Equal(600f, config.Drop.RingMax);
             Assert.Equal("TITAN", config.Drop.PlaneModel);
@@ -52,6 +53,24 @@ namespace Extinction.Tests
             var config = EventConfigLoader.Load(Ini("[Events]\nEnabled=false\n"), Silent);
 
             Assert.False(config.Enabled);
+        }
+
+        [Fact]
+        public void RaidersEnabledIsParsed()
+        {
+            var config = EventConfigLoader.Load(Ini("[Events]\nRaidersEnabled=false\n"), Silent);
+
+            Assert.False(config.RaidersEnabled);
+        }
+
+        [Fact]
+        public void RaiderSquadRangeIsClampedToVehicleSeats()
+        {
+            var config = EventConfigLoader.Load(Ini(
+                "[Event.Raiders]\nSquadMin=8\nSquadMax=20\n"), Silent);
+
+            Assert.Equal(RaidersPolicy.MaxVehicleCrew, config.Raiders.SquadMin);
+            Assert.Equal(RaidersPolicy.MaxVehicleCrew, config.Raiders.SquadMax);
         }
 
         [Fact]
