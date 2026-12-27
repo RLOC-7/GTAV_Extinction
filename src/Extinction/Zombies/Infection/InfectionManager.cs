@@ -29,6 +29,7 @@ namespace Extinction.Zombies.Infection
         private Zones.ZoneManager _zoneManager;
         private Progression.ProgressionManager _progressionManager;
         private long _lastSweepMs;
+        private long _lastCleanupMs;
         private long _lastSeedMs;
         private bool _reportedNoZombieSystem;
 
@@ -111,6 +112,7 @@ namespace Extinction.Zombies.Infection
             };
 
             _lastSweepMs = Environment.TickCount;
+            _lastCleanupMs = _lastSweepMs;
             _lastSeedMs = _lastSweepMs;
             _zombieManager = _context.Services.Resolve<ZombieManager>();
             try { _zoneManager = _context.Services.Resolve<Zones.ZoneManager>(); } catch { }
@@ -155,18 +157,38 @@ namespace Extinction.Zombies.Infection
                 ApplyDensityMultiplier();
             }
 
-            if (Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) < _config.IntervalMs)
+            var sweepDue = Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) >= _config.IntervalMs;
+            var trafficCleanupDue = _config.TotalInfection
+                && _config.DeleteTrafficVehicles
+                && Core.GameClock.ElapsedMs(nowMs, _lastCleanupMs) >= _config.CleanupIntervalMs;
+
+            if (!sweepDue && !trafficCleanupDue)
             {
                 return;
             }
-
-            _lastSweepMs = nowMs;
 
             var player = GamePlayer.TryGetPed(_context.Logger);
             if (player == null || !player.Exists())
             {
                 return;
             }
+
+            if (trafficCleanupDue)
+            {
+                _lastCleanupMs = nowMs;
+                var removedVehicles = CleanupAmbientTraffic(player);
+                if (removedVehicles > 0)
+                {
+                    Logger.Debug("Infection traffic cleanup: removed={0}.", removedVehicles);
+                }
+            }
+
+            if (!sweepDue)
+            {
+                return;
+            }
+
+            _lastSweepMs = nowMs;
 
             if (_zombieManager == null)
             {
@@ -325,6 +347,109 @@ namespace Extinction.Zombies.Infection
                 catch (Exception ex)
                 {
                     Logger.Debug("Failed to delete leftover civilian: {0}", ex.Message);
+                }
+            }
+
+            return deleted;
+        }
+
+        /// <summary>
+        /// Removes only civilian-driven traffic vehicles that are confirmed
+        /// off-screen. Empty/parked vehicles, player vehicles, mission vehicles
+        /// and mission drivers are preserved.
+        /// </summary>
+        private int CleanupAmbientTraffic(Ped player)
+        {
+            const int maxDeletesPerPass = 4;
+            var deleted = 0;
+            Vehicle[] vehicles;
+
+            try
+            {
+                var radius = Math.Max(_config.Radius, _config.CleanupRadius);
+                vehicles = GTA.World.GetNearbyVehicles(player.Position, radius);
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Failed to enumerate nearby traffic vehicles: {0}", ex.Message);
+                return deleted;
+            }
+
+            if (vehicles == null || vehicles.Length == 0)
+            {
+                return deleted;
+            }
+
+            Vehicle playerVehicle = null;
+            try { playerVehicle = player.CurrentVehicle; } catch { }
+
+            foreach (var vehicle in vehicles)
+            {
+                if (deleted >= maxDeletesPerPass)
+                {
+                    break;
+                }
+
+                try
+                {
+                    if (vehicle == null || !vehicle.Exists())
+                    {
+                        continue;
+                    }
+
+                    var vehicleHasPlayer = playerVehicle != null
+                        && playerVehicle.Exists()
+                        && playerVehicle.Handle == vehicle.Handle;
+                    var vehicleIsMission = Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, vehicle);
+                    var driverHandle = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, vehicle, -1);
+                    var driverExists = driverHandle != 0
+                        && Function.Call<bool>(Hash.DOES_ENTITY_EXIST, driverHandle);
+                    var driverIsPlayer = driverExists && driverHandle == player.Handle;
+                    var driverIsMission = driverExists
+                        && Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, driverHandle);
+
+                    if (!InfectionPolicy.ShouldDeleteTrafficVehicle(
+                            _config.Enabled,
+                            _config.TotalInfection,
+                            _config.DeleteTrafficVehicles,
+                            driverExists,
+                            driverIsPlayer,
+                            driverIsMission,
+                            vehicleHasPlayer,
+                            vehicleIsMission))
+                    {
+                        continue;
+                    }
+
+                    bool vehicleOnScreen;
+                    bool driverOnScreen;
+                    try
+                    {
+                        vehicleOnScreen = Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, vehicle);
+                        driverOnScreen = Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, driverHandle);
+                    }
+                    catch
+                    {
+                        // Fail closed: never delete traffic if visibility is unknown.
+                        continue;
+                    }
+
+                    if (!InfectionPolicy.ShouldDeleteOffScreenVehicle(true, vehicleOnScreen)
+                        || driverOnScreen)
+                    {
+                        continue;
+                    }
+
+                    new Ped(driverHandle).Delete();
+                    if (vehicle.Exists())
+                    {
+                        vehicle.Delete();
+                    }
+                    deleted++;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Failed to clean up ambient traffic vehicle: {0}", ex.Message);
                 }
             }
 
