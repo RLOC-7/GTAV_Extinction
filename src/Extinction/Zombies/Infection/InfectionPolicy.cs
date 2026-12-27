@@ -231,6 +231,15 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
+        /// Cleanup is allowed only after a successful visibility query confirms
+        /// that the ped is off-screen. Native query failures fail closed.
+        /// </summary>
+        public static bool ShouldDeleteOffScreenPed(bool visibilityQuerySucceeded, bool isOnScreen)
+        {
+            return visibilityQuerySucceeded && !isOnScreen;
+        }
+
+        /// <summary>
         /// Whether an eligible civilian that was not converted must be removed
         /// so the world holds only the infected.
         /// </summary>
