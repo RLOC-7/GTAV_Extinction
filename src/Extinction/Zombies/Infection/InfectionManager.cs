@@ -417,7 +417,12 @@ namespace Extinction.Zombies.Infection
                     var driverIsPolice = driver.IsInPoliceVehicle;
                     var driverIsFleeing = Function.Call<bool>(Hash.IS_PED_FLEEING, driverHandle);
                     var vehicleSirenActive = Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, vehicle);
-                    var distanceFromPlayer = vehicle.Position.DistanceTo(player.Position);
+                    var vehiclePosition = vehicle.Position;
+                    var playerPosition = player.Position;
+                    var dx = vehiclePosition.X - playerPosition.X;
+                    var dy = vehiclePosition.Y - playerPosition.Y;
+                    var dz = vehiclePosition.Z - playerPosition.Z;
+                    var distanceFromPlayer = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
 
                     if (!InfectionPolicy.IsBeyondTrafficCleanupDistance(
                             distanceFromPlayer, _config.MinimumTrafficCleanupDistance))
