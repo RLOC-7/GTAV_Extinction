@@ -129,6 +129,40 @@ namespace Extinction.Tests
             Assert.Equal(1f, InfectionPolicy.EffectivePedDensity(null));
         }
 
+        [Theory]
+        [InlineData(true, false, true)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, false)]
+        [InlineData(false, true, false)]
+        public void ShouldDeleteOffScreenVehicleRequiresSuccessfulVisibilityCheck(
+            bool querySucceeded, bool isOnScreen, bool expected)
+        {
+            Assert.Equal(expected, InfectionPolicy.ShouldDeleteOffScreenVehicle(querySucceeded, isOnScreen));
+        }
+
+        [Fact]
+        public void EffectiveVehicleDensityIsZeroUnderTotalInfection()
+        {
+            var config = Config();
+            config.TotalInfection = true;
+
+            Assert.Equal(0f, InfectionPolicy.EffectiveVehicleDensity(config));
+        }
+
+        [Fact]
+        public void EffectiveVehicleDensityIsNeutralOutsideTotalInfection()
+        {
+            var config = Config();
+            config.TotalInfection = false;
+
+            Assert.Equal(1f, InfectionPolicy.EffectiveVehicleDensity(config));
+            Assert.Equal(1f, InfectionPolicy.EffectiveVehicleDensity(null));
+
+            config.Enabled = false;
+            config.TotalInfection = true;
+            Assert.Equal(1f, InfectionPolicy.EffectiveVehicleDensity(config));
+        }
+
         [Fact]
         public void ShouldDeleteTrafficVehicleForCivilianDriver()
         {
@@ -149,6 +183,29 @@ namespace Extinction.Tests
             Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(config, false, false, false));
             Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(config, true, true, false));
             Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(config, true, false, true));
+        }
+
+        [Theory]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, true)]
+        public void ShouldDeleteTrafficVehiclePreservesPoliceAndPursuit(
+            bool driverIsPolice, bool driverIsFleeing, bool vehicleSirenActive)
+        {
+            Assert.False(InfectionPolicy.ShouldDeleteTrafficVehicle(
+                true, true, true, true, false, false, false, false,
+                driverIsPolice, driverIsFleeing, vehicleSirenActive));
+        }
+
+        [Theory]
+        [InlineData(20f, 120f, false)]
+        [InlineData(119.9f, 120f, false)]
+        [InlineData(120f, 120f, true)]
+        [InlineData(250f, 120f, true)]
+        [InlineData(250f, 0f, true)]
+        public void TrafficCleanupRequiresMinimumDistance(float distance, float minimumDistance, bool expected)
+        {
+            Assert.Equal(expected, InfectionPolicy.IsBeyondTrafficCleanupDistance(distance, minimumDistance));
         }
 
         [Fact]

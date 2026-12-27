@@ -90,6 +90,29 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
+        /// Vehicle density applied on a frame. Total infection suppresses
+        /// ambient traffic; otherwise the native density remains untouched.
+        /// </summary>
+        public static float EffectiveVehicleDensity(InfectionConfig config)
+        {
+            if (config == null || !config.Enabled)
+            {
+                return 1f;
+            }
+
+            return config.TotalInfection ? 0f : 1f;
+        }
+
+        /// <summary>
+        /// Deletes a vehicle only when its visibility check succeeded and it
+        /// is confirmed to be outside the player's view.
+        /// </summary>
+        public static bool ShouldDeleteOffScreenVehicle(bool visibilityQuerySucceeded, bool isOnScreen)
+        {
+            return visibilityQuerySucceeded && !isOnScreen;
+        }
+
+        /// <summary>
         /// Whether a traffic vehicle must go: it has a driver that is neither
         /// the player nor a mission-critical ped.
         /// </summary>
@@ -150,7 +173,10 @@ namespace Extinction.Zombies.Infection
                 driverExists, driverIsPlayer, driverIsMissionEntity, vehicleHasPlayer, false);
         }
 
-        /// <summary>Same, but never touches a mission-critical vehicle (events).</summary>
+        /// <summary>
+        /// Same, while preserving police response, fleeing drivers and vehicles
+        /// with active emergency sirens.
+        /// </summary>
         public static bool ShouldDeleteTrafficVehicle(
             bool featureEnabled,
             bool totalInfection,
@@ -161,14 +187,48 @@ namespace Extinction.Zombies.Infection
             bool vehicleHasPlayer,
             bool vehicleIsMissionEntity)
         {
+            return ShouldDeleteTrafficVehicle(
+                featureEnabled, totalInfection, deleteTraffic,
+                driverExists, driverIsPlayer, driverIsMissionEntity,
+                vehicleHasPlayer, vehicleIsMissionEntity, false, false, false);
+        }
+
+        /// <summary>Extended guard for police and active pursuit traffic.</summary>
+        public static bool ShouldDeleteTrafficVehicle(
+            bool featureEnabled,
+            bool totalInfection,
+            bool deleteTraffic,
+            bool driverExists,
+            bool driverIsPlayer,
+            bool driverIsMissionEntity,
+            bool vehicleHasPlayer,
+            bool vehicleIsMissionEntity,
+            bool driverIsPolice,
+            bool driverIsFleeing,
+            bool vehicleSirenActive)
+        {
             if (!featureEnabled || !totalInfection || !deleteTraffic)
             {
                 return false;
             }
 
-            if (vehicleHasPlayer) return false;
-            if (vehicleIsMissionEntity) return false;
+            if (vehicleHasPlayer || vehicleIsMissionEntity)
+            {
+                return false;
+            }
+
+            if (driverIsPolice || driverIsFleeing || vehicleSirenActive)
+            {
+                return false;
+            }
+
             return driverExists && !driverIsPlayer && !driverIsMissionEntity;
+        }
+
+        /// <summary>Whether an off-screen traffic vehicle is far enough away to be safely cleaned up.</summary>
+        public static bool IsBeyondTrafficCleanupDistance(float distance, float minimumDistance)
+        {
+            return minimumDistance >= 0f && distance >= minimumDistance;
         }
 
         /// <summary>Whether the cop cleanup pass runs on this frame.</summary>

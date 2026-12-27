@@ -16,8 +16,8 @@ namespace Extinction.Zombies.Infection
     /// convert (sparse areas), it seeds fresh zombies via the spawn ring so the
     /// world is never stuck empty. With <c>TotalInfection</c> on, the adapter
     /// instead owns the whole world: densities are zeroed every frame and
-    /// cops/traffic/leftover civilians are swept away, so only the infected
-    /// remain.
+    /// ambient police dispatch is suppressed, distant civilian traffic is cleaned up,
+    /// and leftover civilians are swept away, so only the infected remain.
     /// </summary>
     public sealed class InfectionManager : IGameSystem, IFrequencyTickable
     {
@@ -29,6 +29,7 @@ namespace Extinction.Zombies.Infection
         private Zones.ZoneManager _zoneManager;
         private Progression.ProgressionManager _progressionManager;
         private long _lastSweepMs;
+        private long _lastCleanupMs;
         private long _lastSeedMs;
         private bool _reportedNoZombieSystem;
 
@@ -104,13 +105,15 @@ namespace Extinction.Zombies.Infection
                 DeleteTrafficVehicles = config.GetBool("Infection", "DeleteTrafficVehicles", true),
                 ClearCops = config.GetBool("Infection", "ClearCops", true),
                 WantedLevel = Math.Max(0, config.GetInt("Infection", "WantedLevel", 0)),
-                CleanupRadius = Math.Max(10f, ReadFloat(config, "Infection", "CleanupRadius", 80f)),
+                CleanupRadius = Math.Max(10f, ReadFloat(config, "Infection", "CleanupRadius", 200f)),
+                MinimumTrafficCleanupDistance = Math.Max(0f, ReadFloat(config, "Infection", "MinimumTrafficCleanupDistance", 120f)),
                 CleanupIntervalMs = Math.Max(250, config.GetInt("Infection", "CleanupIntervalMs", 1000)),
                 BiteTurnEnabled = config.GetBool("Infection", "BiteTurnEnabled", true),
                 BiteTurnThreshold = Math.Max(0f, ReadFloat(config, "Infection", "BiteTurnThreshold", 0.25f))
             };
 
             _lastSweepMs = Environment.TickCount;
+            _lastCleanupMs = _lastSweepMs;
             _lastSeedMs = _lastSweepMs;
             _zombieManager = _context.Services.Resolve<ZombieManager>();
             try { _zoneManager = _context.Services.Resolve<Zones.ZoneManager>(); } catch { }
@@ -146,20 +149,47 @@ namespace Extinction.Zombies.Infection
 
             var nowMs = (long)Environment.TickCount;
 
-            if (!_config.TotalInfection) ApplyDensityMultiplier();
+            if (_config.TotalInfection)
+            {
+                ApplyTotalInfectionDensity();
+            }
+            else
+            {
+                ApplyDensityMultiplier();
+            }
 
-            if (Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) < _config.IntervalMs)
+            var sweepDue = Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) >= _config.IntervalMs;
+            var trafficCleanupDue = _config.TotalInfection
+                && _config.DeleteTrafficVehicles
+                && Core.GameClock.ElapsedMs(nowMs, _lastCleanupMs) >= _config.CleanupIntervalMs;
+
+            if (!sweepDue && !trafficCleanupDue)
             {
                 return;
             }
-
-            _lastSweepMs = nowMs;
 
             var player = GamePlayer.TryGetPed(_context.Logger);
             if (player == null || !player.Exists())
             {
                 return;
             }
+
+            if (trafficCleanupDue)
+            {
+                _lastCleanupMs = nowMs;
+                var removedVehicles = CleanupAmbientTraffic(player);
+                if (removedVehicles > 0)
+                {
+                    Logger.Debug("Infection traffic cleanup: removed={0}.", removedVehicles);
+                }
+            }
+
+            if (!sweepDue)
+            {
+                return;
+            }
+
+            _lastSweepMs = nowMs;
 
             if (_zombieManager == null)
             {
@@ -325,6 +355,133 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
+        /// Removes only civilian-driven traffic vehicles that are confirmed
+        /// off-screen. Empty/parked vehicles, player vehicles, mission vehicles
+        /// and mission drivers are preserved.
+        /// </summary>
+        private int CleanupAmbientTraffic(Ped player)
+        {
+            const int maxDeletesPerPass = 4;
+            var deleted = 0;
+            Vehicle[] vehicles;
+
+            try
+            {
+                var radius = Math.Max(_config.Radius, _config.CleanupRadius);
+                vehicles = GTA.World.GetNearbyVehicles(player.Position, radius);
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Failed to enumerate nearby traffic vehicles: {0}", ex.Message);
+                return deleted;
+            }
+
+            if (vehicles == null || vehicles.Length == 0)
+            {
+                return deleted;
+            }
+
+            Vehicle playerVehicle = null;
+            try { playerVehicle = player.CurrentVehicle; } catch { }
+
+            foreach (var vehicle in vehicles)
+            {
+                if (deleted >= maxDeletesPerPass)
+                {
+                    break;
+                }
+
+                try
+                {
+                    if (vehicle == null || !vehicle.Exists())
+                    {
+                        continue;
+                    }
+
+                    var vehicleHasPlayer = playerVehicle != null
+                        && playerVehicle.Exists()
+                        && playerVehicle.Handle == vehicle.Handle;
+                    var vehicleIsMission = Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, vehicle);
+                    var driverHandle = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, vehicle, -1);
+                    var driverExists = driverHandle != 0
+                        && Function.Call<bool>(Hash.DOES_ENTITY_EXIST, driverHandle);
+                    var driverIsPlayer = driverExists && driverHandle == player.Handle;
+                    var driverIsMission = driverExists
+                        && Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, driverHandle);
+                    var driver = driverExists ? Entity.FromHandle(driverHandle) as Ped : null;
+                    if (driver == null || !driver.Exists())
+                    {
+                        continue;
+                    }
+
+                    var driverIsPolice = driver.IsInPoliceVehicle;
+                    var driverIsFleeing = Function.Call<bool>(Hash.IS_PED_FLEEING, driverHandle);
+                    var vehicleSirenActive = Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, vehicle);
+                    var vehiclePosition = vehicle.Position;
+                    var playerPosition = player.Position;
+                    var dx = vehiclePosition.X - playerPosition.X;
+                    var dy = vehiclePosition.Y - playerPosition.Y;
+                    var dz = vehiclePosition.Z - playerPosition.Z;
+                    var distanceFromPlayer = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+
+                    if (!InfectionPolicy.IsBeyondTrafficCleanupDistance(
+                            distanceFromPlayer, _config.MinimumTrafficCleanupDistance))
+                    {
+                        continue;
+                    }
+
+                    if (!InfectionPolicy.ShouldDeleteTrafficVehicle(
+                            _config.Enabled,
+                            _config.TotalInfection,
+                            _config.DeleteTrafficVehicles,
+                            driverExists,
+                            driverIsPlayer,
+                            driverIsMission,
+                            vehicleHasPlayer,
+                            vehicleIsMission,
+                            driverIsPolice,
+                            driverIsFleeing,
+                            vehicleSirenActive))
+                    {
+                        continue;
+                    }
+
+                    bool vehicleOnScreen;
+                    bool driverOnScreen;
+                    try
+                    {
+                        vehicleOnScreen = Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, vehicle);
+                        driverOnScreen = Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, driverHandle);
+                    }
+                    catch
+                    {
+                        // Fail closed: never delete traffic if visibility is unknown.
+                        continue;
+                    }
+
+                    if (!InfectionPolicy.ShouldDeleteOffScreenVehicle(true, vehicleOnScreen)
+                        || driverOnScreen)
+                    {
+                        continue;
+                    }
+
+                    driver.Delete();
+                    if (vehicle.Exists())
+                    {
+                        vehicle.Delete();
+                    }
+                    deleted++;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Failed to clean up ambient traffic vehicle: {0}", ex.Message);
+                }
+            }
+
+            return deleted;
+        }
+
+        /// <summary>
         /// Boosts ambient civilian density for this frame so conversion sweeps
         /// have peds to turn. Runs every frame while the configured multiplier
         /// is above 1.0.
@@ -344,6 +501,40 @@ namespace Extinction.Zombies.Infection
             catch (Exception ex)
             {
                 Logger.Debug("Failed to apply ped density multiplier: {0}", ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Suppresses ambient pedestrians and traffic while total infection is
+        /// active. These native multipliers are frame-scoped and must be applied
+        /// continuously, before the slower conversion/cleanup cadence checks.
+        /// </summary>
+        private void ApplyTotalInfectionDensity()
+        {
+            try
+            {
+                Function.Call(Hash.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+                Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+                Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
+                Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
+                Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
+
+                if (InfectionPolicy.ShouldClearCops(_config))
+                {
+                    try
+                    {
+                        Function.Call(Hash.SET_CREATE_RANDOM_COPS, false);
+                        Function.Call(Hash.SET_DISPATCH_COPS_FOR_PLAYER, Game.Player.Handle, false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Debug("Failed to suppress ambient police dispatch: {0}", ex.Message);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Failed to suppress ambient world density: {0}", ex.Message);
             }
         }
 
