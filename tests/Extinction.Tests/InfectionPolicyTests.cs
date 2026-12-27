@@ -130,6 +130,29 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void EffectiveVehicleDensityIsZeroUnderTotalInfection()
+        {
+            var config = Config();
+            config.TotalInfection = true;
+
+            Assert.Equal(0f, InfectionPolicy.EffectiveVehicleDensity(config));
+        }
+
+        [Fact]
+        public void EffectiveVehicleDensityIsNeutralOutsideTotalInfection()
+        {
+            var config = Config();
+            config.TotalInfection = false;
+
+            Assert.Equal(1f, InfectionPolicy.EffectiveVehicleDensity(config));
+            Assert.Equal(1f, InfectionPolicy.EffectiveVehicleDensity(null));
+
+            config.Enabled = false;
+            config.TotalInfection = true;
+            Assert.Equal(1f, InfectionPolicy.EffectiveVehicleDensity(config));
+        }
+
+        [Fact]
         public void ShouldDeleteTrafficVehicleForCivilianDriver()
         {
             var config = Config();
