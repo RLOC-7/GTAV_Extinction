@@ -56,6 +56,7 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 - [ ] Pipebomb usada pelo acesso rápido pode ser lançada; após o uso, não deixa arma vazia na roda.
 - [X] Ícones de armas e itens ficam maiores e continuam centralizados/legíveis nos slots da mochila em diferentes resoluções.
 - [X] Conferir que `assets\weapons` é copiada para `scripts` e que todas as armas, inclusive variantes MK2, mostram o ícone correto na mochila, craft e abrigo (sem fallback para texto).
+- [ ] Mochila equipada exibe skin visual no personagem (`[Survival] BackpackVisual*`): desenho da mochila aparece nas costas do player; `BackpackVisualDrawable=4` usa a skin `mpjanuary2016/hand_004_u` (ajuste o drawable se necessário in-game).
 - [X] `Shift+1`–`Shift+5` atribui/remove o item selecionado no acesso rápido; `1`–`5` usa o item com a mochila aberta ou fechada, e as atribuições sobrevivem a reloadscripts.
 - [X] Progresso da conquista selecionada acompanha kills, loot, crafting, nível, seguidores e nível do abrigo; eventos de zona refletem o desbloqueio salvo.
 - [!!] GPS compacto fica alinhado à área do minimapa e respeita safe-area em resoluções/aspect ratios diferentes.

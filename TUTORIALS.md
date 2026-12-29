@@ -466,6 +466,25 @@ SeedBatchSize=2
 PedDensityMultiplier=1.5
 ```
 
+**`[Survival]` — Visual da mochila (Backpack)**
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `BackpackVisualEnabled` | `true` / `false` | `true` | Liga/desliga a visual da mochila no personagem quando equipada. |
+| `BackpackVisualComponent` | `-1` / `5` / `9` | `-1` | Componente da roupa para a mochila. `-1` usa padrão: `5` (Freemode) ou `9` (Story Mode). |
+| `BackpackVisualDrawable` | `0`..`500` | `-1` | ID do drawable da mochila. Para `mpjanuary2016/hand_004_u` use `4`. Ajuste no jogo se necessário. |
+| `BackpackVisualTexture` | `0`..`50` | `0` | ID da textura da mochila. |
+| `BackpackParachuteTint` | `-1` / `0`..`13` | `-1` | Cor do paraquedas vanilla (apenas Freemode). `-1` = padrão. |
+
+Exemplo para usar a skin `mpjanuary2016/hand_004_u` (gtahash.com/pt/clothes/male/bags/mpjanuary2016/hand_004_u):
+```
+[Survival]
+BackpackVisualEnabled=true
+BackpackVisualComponent=-1
+BackpackVisualDrawable=4
+BackpackVisualTexture=0
+```
+
 ### Descrição das chaves
 
 **`[General]`**
