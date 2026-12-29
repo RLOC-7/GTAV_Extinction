@@ -321,6 +321,18 @@ namespace Extinction.Survivors
             _pedHandles.Remove(handle);
         }
 
+        /// <summary>Releases a tracked ped: deletes it and unregisters from the survivor system.</summary>
+        public void ReleasePed(Ped ped)
+        {
+            if (ped == null) return;
+            try
+            {
+                if (ped.Exists()) ped.Delete();
+            }
+            catch { }
+            UnregisterPed(ped.Handle);
+        }
+
         public bool TryShop()
         {
             var player = GamePlayer.TryGetPed();

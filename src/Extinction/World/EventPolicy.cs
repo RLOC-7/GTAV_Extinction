@@ -9,7 +9,9 @@ namespace Extinction.World
         Looters = 4,
         Rescue = 5,
         Raiders = 6,
-        Hunters = 7
+        Hunters = 7,
+        FriendlySurvivors = 8,
+        Merryweather = 9
     }
 
     public struct EventStatus

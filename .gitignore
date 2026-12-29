@@ -30,10 +30,12 @@ config/extinction_progression.ini
 config/extinction_progression_*.ini
 config/extinction_system.ini
 config/extinction_shops.ini
+docs/SP_ZombiesMod
 
 # Local session notes (opencode resume handles, never commit)
 /sessões.txt
 
 # IDE
 .idea/
+.opencode
 .vscode/

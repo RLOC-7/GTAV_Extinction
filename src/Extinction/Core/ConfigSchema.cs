@@ -286,6 +286,11 @@ namespace Extinction.Core
             Chance("PatrolChance"); Dist("PatrolRadius");
             Num("PatrolGroupMin", 0.0, 100.0); Num("PatrolGroupMax", 0.0, 100.0);
 
+            Add("SurvivorEvents");
+            Flag("Enabled"); Ms("IntervalSeconds"); Chance("SpawnChance");
+            Ms("MerryweatherTimeoutSeconds");
+            Flag("AllowFriendly"); Flag("AllowHostile"); Flag("AllowMerryweather");
+
             Add("Survivor.*");
             Text("Models"); Chance("Chance"); Text("Faction", "Friendly", "Neutral", "Hostile");
             Text("Weapon"); Num("MaxHealth", 1.0, 100000.0);

@@ -11,6 +11,7 @@ using Extinction.Survival;
 using Extinction.Zones;
 using Extinction.Zombies;
 using Extinction.Zombies.Infection;
+using Extinction.World.Events;
 using GTA;
 
 namespace Extinction
@@ -220,6 +221,25 @@ namespace Extinction
                     "StreetRecruitment",
                     ctx => new Survivors.StreetRecruitment(ctx),
                     new[] { typeof(Survivors.StreetRecruitment) }),
+                new SystemDescriptor(
+                    "SurvivorEvents",
+                    ctx =>
+                    {
+                        var cfg = new SurvivorEventConfig
+                        {
+                            Enabled = ctx.Configuration.GetBool("SurvivorEvents", "Enabled", false),
+                            IntervalSeconds = Math.Max(10, ctx.Configuration.GetInt("SurvivorEvents", "IntervalSeconds", 30)),
+                            SpawnChance = Math.Max(0f, Math.Min(1f, (float)ctx.Configuration.GetDouble("SurvivorEvents", "SpawnChance", 0.7))),
+                            MerryweatherTimeoutSeconds = Math.Max(30, ctx.Configuration.GetInt("SurvivorEvents", "MerryweatherTimeoutSeconds", 120)),
+                            AllowFriendly = ctx.Configuration.GetBool("SurvivorEvents", "AllowFriendly", true),
+                            AllowHostile = ctx.Configuration.GetBool("SurvivorEvents", "AllowHostile", true),
+                            AllowMerryweather = ctx.Configuration.GetBool("SurvivorEvents", "AllowMerryweather", true)
+                        };
+                        var rng = new Random();
+                        var world = new SurvivorEventWorldAdapter(ctx, rng);
+                        return new SurvivorEventController(ctx, cfg, rng, world);
+                    },
+                    new[] { typeof(SurvivorEventController) }),
                 new SystemDescriptor(
                     "Trader",
                     ctx => new Survivors.TraderHud(ctx),
