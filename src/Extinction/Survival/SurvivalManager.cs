@@ -166,6 +166,7 @@ namespace Extinction.Survival
             _vestVisualComponent = cfg.GetInt("Survival", "VestVisualComponent", -1);
             _vestVisualDrawable = cfg.GetInt("Survival", "VestVisualDrawable", -1);
             _vestVisualTexture = Math.Max(0, cfg.GetInt("Survival", "VestVisualTexture", 0));
+            _vestVisualAutoDetect = cfg.GetBool("Survival", "VestVisualAutoDetect", true);
 
             _baseMaxPerItem = cfg.GetInt("Loot", "MaxPerItem", 99);
             RefreshBackpackCapacity();
@@ -717,6 +718,7 @@ namespace Extinction.Survival
         private int _vestVisualComponent = -1;
         private int _vestVisualDrawable = -1;
         private int _vestVisualTexture;
+        private bool _vestVisualAutoDetect = true;
         private bool _vestComponentApplied;
         private int _appliedVestComponent = -1;
         private int _vestPedHandle = -1;
@@ -981,20 +983,53 @@ namespace Extinction.Survival
                 return;
             }
 
+            bool applied = TryApplyVestVisual(player, kind, sel);
+
+            // Auto-detect: if configured drawable invalid, scan for a valid one on the same component.
+            if (!applied && _vestVisualAutoDetect)
+            {
+                int count = 0;
+                try
+                {
+                    count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, sel.Component);
+                }
+                catch { }
+                for (int d = 0; d < count && d < 50; d++)
+                {
+                    if (d == _vestVisualDrawable) continue; // already tried
+                    var trial = new PedComponentSelection(sel.Component, d, sel.Texture);
+                    if (TryApplyVestVisual(player, kind, trial))
+                    {
+                        applied = true;
+                        Logger.Info("Vest visual auto-detect: found valid drawable {0} for {1} (comp={2}).",
+                            d, kind, sel.Component);
+                        break;
+                    }
+                }
+            }
+
+            if (!applied)
+            {
+                Logger.Warning("Vest visual: could not apply any drawable for {0} (comp={1}, draw={2}). " +
+                    "Set VestVisualAutoDetect=true to scan for a valid drawable, or adjust VestVisualDrawable manually.",
+                    kind, sel.Component, sel.Drawable);
+            }
+        }
+
+        /// <summary>
+        /// Attempts to apply a vest component variation. Returns true when successfully applied.
+        /// Saves the current variation so it can be restored on RemoveVestVisual.
+        /// </summary>
+        private bool TryApplyVestVisual(Ped player, Core.PlayerPedKind kind, PedComponentSelection sel)
+        {
+            if (!sel.IsValid) return false;
+
             try
             {
                 int count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, sel.Component);
-                if (sel.Drawable >= count
-                    || !Function.Call<bool>(Hash.IS_PED_COMPONENT_VARIATION_VALID, player, sel.Component, sel.Drawable, sel.Texture, 0))
-                {
-                    if (!_vestMissingWarned)
-                    {
-                        _vestMissingWarned = true;
-                        Logger.Debug("Ped model has no valid vest drawable (kind={0}, comp={1}, draw={2}, count={3}).",
-                            kind, sel.Component, sel.Drawable, count);
-                    }
-                    return;
-                }
+                if (sel.Drawable >= count) return false;
+                if (!Function.Call<bool>(Hash.IS_PED_COMPONENT_VARIATION_VALID, player, sel.Component, sel.Drawable, sel.Texture, 0))
+                    return false;
 
                 _savedVestDrawable = Function.Call<int>(Hash.GET_PED_DRAWABLE_VARIATION, player, sel.Component);
                 _savedVestTexture = Function.Call<int>(Hash.GET_PED_TEXTURE_VARIATION, player, sel.Component);
@@ -1003,28 +1038,75 @@ namespace Extinction.Survival
                 _appliedVestComponent = sel.Component;
                 _vestComponentApplied = true;
                 _vestPedHandle = player.Handle;
-                _vestMissingWarned = false;
+                Logger.Info("Vest visual applied: kind={0}, comp={1}, draw={2}, tex={3}.",
+                    kind, sel.Component, sel.Drawable, sel.Texture);
+                return true;
             }
             catch (Exception ex)
             {
-                Logger.Debug("Vest visual apply failed: {0}", ex.Message);
+                Logger.Debug("Vest component variation failed: {0}", ex.Message);
+                return false;
             }
         }
 
         private void RemoveVestVisual(Ped player)
         {
-            if (_vestComponentApplied)
+            // Always re-resolve the player so we don't depend on a possibly-stale reference.
+            player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists())
             {
-                try
-                {
-                    if (player != null && player.Exists() && _appliedVestComponent >= 0 && _savedVestDrawable >= 0)
-                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, _appliedVestComponent, _savedVestDrawable, _savedVestTexture, _savedVestPalette);
-                }
-                catch { }
+                // Still clear internal state so next equip starts clean.
                 _vestComponentApplied = false;
                 _appliedVestComponent = -1;
                 _savedVestDrawable = -1;
+                _savedVestTexture = -1;
+                _savedVestPalette = -1;
+                _vestPedHandle = -1;
+                return;
             }
+
+            var kind = DetectPlayerPedKind(player);
+
+            // Always clear the vest component on unequip. Use the component that was
+            // applied (or the configured/default one) and set drawable 0 to remove the vest.
+            int comp;
+            if (_appliedVestComponent >= 0)
+            {
+                comp = _appliedVestComponent;
+            }
+            else if (_vestVisualComponent >= 0)
+            {
+                comp = _vestVisualComponent;
+            }
+            else
+            {
+                comp = kind == Core.PlayerPedKind.Freemode ? 9 : 9;
+            }
+
+            try
+            {
+                // If we saved the original state, restore it; otherwise clear with drawable 0.
+                if (_savedVestDrawable >= 0 && _appliedVestComponent >= 0)
+                {
+                    Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, comp,
+                        _savedVestDrawable, _savedVestTexture, _savedVestPalette);
+                }
+                else
+                {
+                    int count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, comp);
+                    if (count > 0)
+                    {
+                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, comp, 0, 0, 0);
+                    }
+                }
+            }
+            catch { }
+
+            _vestComponentApplied = false;
+            _appliedVestComponent = -1;
+            _savedVestDrawable = -1;
+            _savedVestTexture = -1;
+            _savedVestPalette = -1;
             _vestPedHandle = -1;
         }
 

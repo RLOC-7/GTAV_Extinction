@@ -54,5 +54,12 @@ namespace Extinction.Survival
         public FatigueMode FatigueMode = FatigueMode.Custom;
         public double StaminaRegenBoost = 8.0;
         public bool SprintLockedWhenExhausted = true;
+
+        // Visual do colete
+        public bool VestVisualEnabled = true;
+        public int VestVisualComponent = -1;
+        public int VestVisualDrawable = -1;
+        public int VestVisualTexture = 0;
+        public bool VestVisualAutoDetect = true;
     }
 }

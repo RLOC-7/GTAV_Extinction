@@ -252,6 +252,7 @@ namespace Extinction.Core
             Flag("VestVisualEnabled");
             Num("VestVisualComponent", -1.0, 11.0);
             Num("VestVisualDrawable", -1.0, 500.0); Num("VestVisualTexture", 0.0, 50.0);
+            Flag("VestVisualAutoDetect");
             Num("BackpackOffsetX", -2.0, 2.0); Num("BackpackOffsetY", -2.0, 2.0); Num("BackpackOffsetZ", -2.0, 2.0);
             Num("BackpackRotX", -360.0, 360.0); Num("BackpackRotY", -360.0, 360.0); Num("BackpackRotZ", -360.0, 360.0);
 
