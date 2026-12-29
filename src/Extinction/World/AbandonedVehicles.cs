@@ -24,6 +24,7 @@ namespace Extinction.World
         private float _despawnDistance = 500f;
         private float _spotSpawnDistance = 800f;
         private long _spawnIntervalMs = 10000;
+        private double _wreckedChance = 0.0;
         private long _lastSpawnMs;
 
         public AbandonedVehicles(GameContext context) { _context = context; }
@@ -68,6 +69,7 @@ namespace Extinction.World
             _despawnDistance = Math.Max(100f, (float)cfg.GetDouble("Abandoned", "DespawnDistance", 500.0));
             _spotSpawnDistance = Math.Max(200f, (float)cfg.GetDouble("Abandoned", "SpotSpawnDistance", 800.0));
             _spawnIntervalMs = Math.Max(2000, cfg.GetInt("Abandoned", "SpawnIntervalMs", 10000));
+            _wreckedChance = Math.Max(0.0, Math.Min(1.0, cfg.GetDouble("Abandoned", "WreckedChance", 0.0)));
 
             _categories.Clear();
             foreach (var section in cfg.GetSectionNames())
@@ -282,48 +284,66 @@ namespace Extinction.World
                     }
                     catch { }
                 }
-                veh.EngineHealth = 200f + (float)_rng.NextDouble() * 400f;
-                veh.BodyHealth = 200f + (float)_rng.NextDouble() * 400f;
+                bool isWreck = _rng.NextDouble() < _wreckedChance;
+                veh.EngineHealth = isWreck ? 0f : 200f + (float)_rng.NextDouble() * 400f;
+                veh.BodyHealth = isWreck ? 100f + (float)_rng.NextDouble() * 300f : 200f + (float)_rng.NextDouble() * 400f;
                 try
                 {
                     double fuel = FuelPolicy.RollInitialFuel(_rng.NextDouble(),
                         Math.Min(category.FuelMin, category.FuelMax),
                         Math.Max(category.FuelMin, category.FuelMax));
-                    veh.FuelLevel = (float)Math.Max(0, Math.Min(100.0, fuel));
+                    veh.FuelLevel = isWreck ? 0f : (float)Math.Max(0, Math.Min(100.0, fuel));
                 }
                 catch { }
-                try
+                if (!isWreck)
                 {
-                    if (_rng.NextDouble() < category.LockedChance)
-                        veh.LockStatus = VehicleLockStatus.CannotEnter;
-                }
-                catch { }
-                try
-                {
-                    if (_rng.NextDouble() < category.AlarmChance)
-                        _alarmed.Add(veh.Handle);
-                }
-                catch { }
-                // Adicionar motorista ao veículo para evitar veículos "fantasma" sem ped
-                try
-                {
-                    var pedModel = new Model("a_m_y_skater_01");
-                    pedModel.Request(1000);
-                    if (pedModel.IsLoaded)
+                    try
                     {
-                        var ped = Function.Call<Ped>(Hash.CREATE_PED, pedModel.Hash,
-                            veh.Position.X, veh.Position.Y, veh.Position.Z, veh.Heading, true, false);
-                        if (ped != null && ped.Exists())
-                        {
-                            Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, veh, -1); // Assento do motorista
-                            Function.Call(Hash.SET_PED_AS_NO_LONGER_NEEDED, ped);
-                        }
+                        if (_rng.NextDouble() < category.LockedChance)
+                            veh.LockStatus = VehicleLockStatus.CannotEnter;
                     }
-                    pedModel.MarkAsNoLongerNeeded();
+                    catch { }
+                    try
+                    {
+                        if (_rng.NextDouble() < category.AlarmChance)
+                            _alarmed.Add(veh.Handle);
+                    }
+                    catch { }
                 }
-                catch (Exception ex)
+                // Wreck: broken windows, random door open, no driver, no lock/alarm.
+                if (isWreck)
                 {
-                    Logger.Debug("Could not create ped driver for vehicle: {0}", ex.Message);
+                    try
+                    {
+                        SmashRandomWindow(veh);
+                        if (_rng.NextDouble() < 0.5) SmashRandomWindow(veh);
+                        if (_rng.NextDouble() < 0.2) OpenRandomDoor(veh);
+                    }
+                    catch { }
+                }
+                else
+                {
+                    // Adicionar motorista ao veículo para evitar veículos "fantasma" sem ped
+                    try
+                    {
+                        var pedModel = new Model("a_m_y_skater_01");
+                        pedModel.Request(1000);
+                        if (pedModel.IsLoaded)
+                        {
+                            var ped = Function.Call<Ped>(Hash.CREATE_PED, pedModel.Hash,
+                                veh.Position.X, veh.Position.Y, veh.Position.Z, veh.Heading, true, false);
+                            if (ped != null && ped.Exists())
+                            {
+                                Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, veh, -1); // Assento do motorista
+                                Function.Call(Hash.SET_PED_AS_NO_LONGER_NEEDED, ped);
+                            }
+                        }
+                        pedModel.MarkAsNoLongerNeeded();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Debug("Could not create ped driver for vehicle: {0}", ex.Message);
+                    }
                 }
 
                 Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true);
@@ -335,6 +355,28 @@ namespace Extinction.World
                 return veh;
             }
             catch (Exception ex) { Logger.Debug("Abandoned spawn failed: {0}", ex.Message); return null; }
+        }
+
+        private void SmashRandomWindow(Vehicle veh)
+        {
+            try
+            {
+                var windows = (VehicleWindowIndex[])Enum.GetValues(typeof(VehicleWindowIndex));
+                var window = windows[_rng.Next(windows.Length)];
+                veh.Windows[window].Smash();
+            }
+            catch { }
+        }
+
+        private void OpenRandomDoor(Vehicle veh)
+        {
+            try
+            {
+                var doors = veh.Doors.ToArray();
+                var door = doors[_rng.Next(doors.Length)];
+                door.Open(loose: false, instantly: true);
+            }
+            catch { }
         }
 
         private AbandonedCategory PickCategory()

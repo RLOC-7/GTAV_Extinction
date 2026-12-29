@@ -280,7 +280,7 @@ namespace Extinction.Core
             Num("BgOpacity", 0.0, 255.0); Num("SlotOpacity", 0.0, 255.0); Num("Scale", 0.1, 10.0);
 
             Add("Survivors");
-            Flag("Enabled"); Num("MaxSurvivors", 0.0, 1000.0); Num("MaxFollowers", 0.0, 1000.0);
+            Flag("Enabled"); Flag("StreetRecruitmentEnabled"); Num("MaxSurvivors", 0.0, 1000.0); Num("MaxFollowers", 0.0, 1000.0);
             Ms("SpawnIntervalMs"); Dist("SpawnRingMin"); Dist("SpawnRingMax");
             Dist("OrderRadius"); Dist("FollowerVehicleRadius");
             Chance("PatrolChance"); Dist("PatrolRadius");
@@ -295,6 +295,7 @@ namespace Extinction.Core
 
             Add("Loot");
             Dist("PromptRadius"); Ms("ScanMs"); Ms("SpotCooldownMs"); Ms("RepairMs");
+            Flag("AmmoCraftEnabled"); Flag("WeaponCrateEnabled");
             Num("DefaultAmmo", 0.0, 100000.0); Num("MaxPerItem", 1.0, 100000.0);
             Text("LootKey"); Text("InventoryKey"); Text("InventoryCloseKey");
             Num("GridCols", 1.0, 100.0); Num("GridRows", 1.0, 100.0);
@@ -326,6 +327,7 @@ namespace Extinction.Core
             Add("Abandoned");
             Flag("Enabled"); Num("Count", 0.0, 1000.0); Dist("RingMin"); Dist("RingMax");
             Dist("DespawnDistance"); Ms("SpawnIntervalMs"); Dist("SpotSpawnDistance");
+            Chance("WreckedChance");
 
             Add("Abandoned.*");
             Text("Kind", "Land", "Air", "Water"); Text("Models"); Chance("Chance");

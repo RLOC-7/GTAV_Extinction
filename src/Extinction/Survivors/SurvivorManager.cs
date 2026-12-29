@@ -57,6 +57,9 @@ namespace Extinction.Survivors
 
         public int SurvivorCount => _instances.Count;
 
+        /// <summary>Maximum followers allowed (configurable).</summary>
+        public int GetMaxFollowers() => _maxFollowers;
+
         public int FollowerCount
         {
             get
@@ -492,6 +495,63 @@ namespace Extinction.Survivors
             try { Survival.PlayerAnims.TryPlay(player, _context.Configuration, "Wave"); } catch { }
             SaveFollowers();
             return true;
+        }
+
+        /// <summary>
+        /// Recruits an existing street ped (civilian not yet tracked by the
+        /// survivor system) as a follower. Returns false when blocked.
+        /// </summary>
+        public bool RecruitStreetPed(Ped ped)
+        {
+            if (ped == null || !ped.Exists() || ped.IsDead) return false;
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists()) return false;
+
+            try
+            {
+                if (ped.Handle == player.Handle) return false;
+                if (ped.IsInCombatAgainst(player)) return false;
+                if (World.AnimalPed.IsAnimal(ped)) return false;
+                if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, ped)) return false;
+                if (_pedHandles.Contains(ped.Handle)) return false;
+                if (FollowerCount >= _maxFollowers) return false;
+            }
+            catch { return false; }
+
+            try
+            {
+                var status = new SurvivorStatus(_nextId++, SurvivorType.Civilian, SurvivorFaction.Friendly,
+                    ToWorld(ped.Position), Environment.TickCount)
+                {
+                    MaxHealth = ped.MaxHealth,
+                    Health = ped.Health,
+                    IsFollower = true,
+                    State = SurvivorState.Follow,
+                    GuardPoint = ToWorld(ped.Position),
+                    ModelName = ped.Model.Hash.ToString()
+                };
+                var entity = new SurvivorEntity(ped, status, _aiConfig, _context.Logger);
+                _instances.Add(new SurvivorInstance(entity));
+                _pedHandles.Add(ped.Handle);
+
+                try
+                {
+                    if (_survivorGroup != null) ped.RelationshipGroup = _survivorGroup;
+                }
+                catch { }
+
+                try { Extinction.Survival.PlayerAnims.TryPlay(player, _context.Configuration, "Wave"); } catch { }
+
+                SaveFollowers();
+                Logger.Info("Street ped {0} recruited as follower ({1}/{2}).", ped.Handle, FollowerCount, _maxFollowers);
+                Notify.Show($"Recrutado ({FollowerCount}/{_maxFollowers})");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Street ped recruit failed: {0}", ex.Message);
+                return false;
+            }
         }
 
         public enum FollowerOrder

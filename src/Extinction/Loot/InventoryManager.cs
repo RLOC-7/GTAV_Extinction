@@ -55,6 +55,7 @@ namespace Extinction.Loot
             Registrar(AmmoCaliberPolicy.Caliber12g, "Balas 12g", InventoryItemType.Ammo, 0.04, 500);
             Registrar(AmmoCaliberPolicy.CaliberSniper, "Balas Sniper", InventoryItemType.Ammo, 0.04, 500);
             Registrar(AmmoCaliberPolicy.CaliberHeavy, "Balas Pesada", InventoryItemType.Ammo, 0.15, 200);
+            Registrar("weaponparts", "Partes de Arma", InventoryItemType.Material, 0.5, 99);
         }
 
         public void Registrar(string id, string displayName, InventoryItemType type, double unitKg, int maxStack = 99, string iconFile = null)

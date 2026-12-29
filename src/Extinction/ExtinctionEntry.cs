@@ -217,6 +217,10 @@ namespace Extinction
                     ctx => new Survivors.SurvivorManager(ctx),
                     new[] { typeof(Survivors.SurvivorManager) }),
                 new SystemDescriptor(
+                    "StreetRecruitment",
+                    ctx => new Survivors.StreetRecruitment(ctx),
+                    new[] { typeof(Survivors.StreetRecruitment) }),
+                new SystemDescriptor(
                     "Trader",
                     ctx => new Survivors.TraderHud(ctx),
                     new[] { typeof(Survivors.TraderHud) }),
@@ -245,6 +249,14 @@ namespace Extinction
                     "Loot",
                     ctx => new Loot.LootManager(ctx),
                     new[] { typeof(Loot.LootManager) }),
+                new SystemDescriptor(
+                    "AmmoCraft",
+                    ctx => new Loot.AmmoCraftMenu(ctx),
+                    new[] { typeof(Loot.AmmoCraftMenu) }),
+                new SystemDescriptor(
+                    "WeaponCrate",
+                    ctx => new Loot.WeaponCrate(ctx),
+                    new[] { typeof(Loot.WeaponCrate) }),
                 new SystemDescriptor(
                     "InventoryMgr",
                     ctx => new Loot.InventoryManager(ctx),

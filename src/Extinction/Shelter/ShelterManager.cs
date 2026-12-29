@@ -1603,6 +1603,17 @@ namespace Extinction.Shelter
             SaveShelter();
             Logger.Info("Placed {0} at {1} (ghost matched).", def.Id, _ghostPos);
             Notify.Show($"{def.Label} colocada!");
+
+            // Registra caixa de armas no sistema de WeaponCrate.
+            if (def.Id.Equals("BUILD_WEAPONCRATE", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var wc = _context.Services.Resolve<Loot.WeaponCrate>();
+                    wc?.AddCrate(_ghostPos, prop);
+                }
+                catch { }
+            }
         }
 
         private void SnapGhostToGround()

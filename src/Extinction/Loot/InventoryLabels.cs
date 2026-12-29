@@ -81,6 +81,7 @@ namespace Extinction.Loot
                 case "EMPTYJERRYCAN": return "Galao vazio";
                 case "NAILS": return "Pregos";
                 case "BARBEDWIRE": return "Arame farpado";
+                case "WEAPONPARTS": return "Partes de arma";
             }
             if (id.StartsWith("AMMO:", System.StringComparison.OrdinalIgnoreCase))
             {
