@@ -885,14 +885,33 @@ namespace Extinction.Survival
                 _parachuteBagGiven = false;
             }
 
-            // Always restore the saved variation, even if _backpackComponentApplied is false
-            // (e.g. when the configured drawable was invalid and nothing was applied).
-            if (_appliedBagComponent >= 0 && _savedBagDrawable >= 0 && player != null && player.Exists())
+            var kind = player != null && player.Exists() ? DetectPlayerPedKind(player) : Core.PlayerPedKind.Other;
+
+            // Always remove the backpack visual from the ped when unequipping.
+            // First try to restore the saved original variation (if we have one),
+            // otherwise set drawable 0 (no bag) on the backpack component to clear it.
+            if (player != null && player.Exists())
             {
                 try
                 {
-                    Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, _appliedBagComponent,
-                        _savedBagDrawable, _savedBagTexture, _savedBagPalette);
+                    int comp = _appliedBagComponent >= 0 ? _appliedBagComponent
+                        : (kind == Core.PlayerPedKind.Freemode ? 5 : 9);
+
+                    if (_savedBagDrawable >= 0 && _appliedBagComponent >= 0)
+                    {
+                        // Restore the exact variation that was there before we applied ours.
+                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, comp,
+                            _savedBagDrawable, _savedBagTexture, _savedBagPalette);
+                    }
+                    else
+                    {
+                        // No saved state: clear the bag by setting drawable 0 on the component.
+                        int count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, comp);
+                        if (count > 0)
+                        {
+                            Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, comp, 0, 0, 0);
+                        }
+                    }
                 }
                 catch { }
             }
