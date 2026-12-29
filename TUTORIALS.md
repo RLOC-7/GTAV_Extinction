@@ -472,22 +472,22 @@ PedDensityMultiplier=1.5
 | --- | --- | --- | --- |
 | `BackpackVisualEnabled` | `true` / `false` | `true` | Liga/desliga a visual da mochila no personagem quando equipada. |
 | `BackpackVisualComponent` | `-1` / `5` / `9` | `-1` | Componente da roupa para a mochila. `-1` usa padrão: `5` (Freemode) ou `9` (Story Mode). |
-| `BackpackVisualDrawable` | `0`..`500` | `-1` | ID do drawable da mochila. Para `mpjanuary2016/hand_004_u` use `4`. Ajuste no jogo se necessário. |
+| `BackpackVisualDrawable` | `0`..`500` | `0` | ID do drawable da mochila. Para `accs_010_u` (Franklin/player_one undershirt) tente valores até aparecer. Use `BackpackVisualAutoDetect=true` para escanear automaticamente. |
 | `BackpackVisualTexture` | `0`..`50` | `0` | ID da textura da mochila. |
-| `BackpackVisualAutoDetect` | `true` / `false` | `false` | Quando `true`, escaneia automaticamente drawables validos para a mochila se o configurado for invalido. Útil para Story Mode (Franklin/Michael/Trevor) onde nem todo drawable existe no comp 9. |
+| `BackpackVisualAutoDetect` | `true` / `false` | `true` | Quando `true`, escaneia automaticamente drawables validos para a mochila se o configurado for invalido. Recomendado TRUE para Story Mode (Franklin/Michael/Trevor). |
 | `BackpackParachuteTint` | `-1` / `0`..`13` | `-1` | Cor do paraquedas vanilla (apenas Freemode). `-1` = padrão. |
 
-Exemplo para usar a skin `mpjanuary2016/hand_004_u` (gtahash.com/pt/clothes/male/bags/mpjanuary2016/hand_004_u):
+Exemplo para usar a skin `accs_010_u` (Franklin/player_one undershirt, gtahash.com/pt/clothes/npc/player_one/undershirts/accs_010_u):
 ```
 [Survival]
 BackpackVisualEnabled=true
 BackpackVisualComponent=-1
-BackpackVisualDrawable=4
+BackpackVisualDrawable=0
 BackpackVisualTexture=0
 BackpackVisualAutoDetect=true
 ```
 
-Se o drawable 4 não aparecer para o seu ped (ex. Franklin no Story Mode), defina `BackpackVisualAutoDetect=true`. O mod vai escanear automaticamente os drawables disponíveis no componente de mochila e aplicar o primeiro valido que encontrar.
+Com `BackpackVisualAutoDetect=true` o mod escanea automaticamente os drawables disponíveis no componente de mochila e aplica o primeiro valido que encontrar para o seu ped (Franklin, Michael ou Trevor).
 
 ### Descrição das chaves
 
