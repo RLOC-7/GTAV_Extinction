@@ -161,6 +161,7 @@ namespace Extinction.Survival
             _backpackVisualComponent = cfg.GetInt("Survival", "BackpackVisualComponent", -1);
             _backpackVisualDrawable = cfg.GetInt("Survival", "BackpackVisualDrawable", -1);
             _backpackVisualTexture = Math.Max(0, cfg.GetInt("Survival", "BackpackVisualTexture", 0));
+            _backpackVisualAutoDetect = cfg.GetBool("Survival", "BackpackVisualAutoDetect", false);
             _vestVisualEnabled = cfg.GetBool("Survival", "VestVisualEnabled", true);
             _vestVisualComponent = cfg.GetInt("Survival", "VestVisualComponent", -1);
             _vestVisualDrawable = cfg.GetInt("Survival", "VestVisualDrawable", -1);
@@ -703,6 +704,7 @@ namespace Extinction.Survival
         private int _backpackVisualComponent = -1;
         private int _backpackVisualDrawable = -1;
         private int _backpackVisualTexture;
+        private bool _backpackVisualAutoDetect = false;
         private bool _parachuteBagGiven;
         private int _backpackPedHandle = -1;
         private bool _backpackComponentApplied;
@@ -758,33 +760,49 @@ namespace Extinction.Survival
             LogPedVisualCapabilities(player, kind);
             var sel = Core.PedVisualPolicy.ResolveBackpack(kind, _backpackVisualComponent, _backpackVisualDrawable, _backpackVisualTexture);
 
-            // Apply component-based bag visual (comp 5 on Freemode, comp 9 drawable 1 on Story Mode).
-            if (!_backpackComponentApplied && sel.IsValid)
+            // Try the configured drawable first.
+            bool applied = TryApplyBackpackVisual(player, kind, sel);
+
+            // Auto-detect: if configured drawable invalid, scan for a valid one on the same component.
+            if (!applied && _backpackVisualAutoDetect)
             {
+                int count = 0;
                 try
                 {
-                    int count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, sel.Component);
-                    if (sel.Drawable < count
-                        && Function.Call<bool>(Hash.IS_PED_COMPONENT_VARIATION_VALID, player, sel.Component, sel.Drawable, sel.Texture, 0))
-                    {
-                        _savedBagDrawable = Function.Call<int>(Hash.GET_PED_DRAWABLE_VARIATION, player, sel.Component);
-                        _savedBagTexture = Function.Call<int>(Hash.GET_PED_TEXTURE_VARIATION, player, sel.Component);
-                        _savedBagPalette = Function.Call<int>(Hash.GET_PED_PALETTE_VARIATION, player, sel.Component);
-                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, sel.Component, sel.Drawable, sel.Texture, 0);
-                        _appliedBagComponent = sel.Component;
-                        _backpackComponentApplied = true;
-                        _backpackPedHandle = player.Handle;
-                    }
-                    else
-                    {
-                        Logger.Debug("Backpack component variation invalid (kind={0}, comp={1}, draw={2}, count={3}).",
-                            kind, sel.Component, sel.Drawable, count);
-                    }
+                    count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, sel.Component);
                 }
-                catch (Exception ex)
+                catch { }
+                for (int d = 0; d < count && d < 50; d++)
                 {
-                    Logger.Debug("Backpack component variation failed: {0}", ex.Message);
+                    if (d == _backpackVisualDrawable) continue; // already tried
+                    var trial = new PedComponentSelection(sel.Component, d, sel.Texture);
+                    if (TryApplyBackpackVisual(player, kind, trial))
+                    {
+                        applied = true;
+                        Logger.Info("Backpack visual auto-detect: found valid drawable {0} for {1} (comp={2}).",
+                            d, kind, sel.Component);
+                        break;
+                    }
                 }
+            }
+
+            // Fallback: try drawable 0 (no bag) so we don't leave the ped in a half-applied state.
+            if (!applied && _backpackVisualDrawable != 0)
+            {
+                var fallback = new PedComponentSelection(sel.Component, 0, sel.Texture);
+                applied = TryApplyBackpackVisual(player, kind, fallback);
+                if (applied)
+                {
+                    Logger.Info("Backpack visual: configured drawable {0} invalid for {1}; fell back to drawable 0.",
+                        _backpackVisualDrawable, kind);
+                }
+            }
+
+            if (!applied)
+            {
+                Logger.Warning("Backpack visual: could not apply any drawable for {0} (comp={1}, draw={2}). " +
+                    "Set BackpackVisualAutoDetect=true to scan for a valid drawable, or adjust BackpackVisualDrawable manually.",
+                    kind, sel.Component, sel.Drawable);
             }
 
             // Also ensure the vanilla parachute gadget is equipped when using Freemode or tint.
@@ -817,6 +835,39 @@ namespace Extinction.Survival
             }
         }
 
+        /// <summary>
+        /// Attempts to apply a backpack component variation. Returns true when successfully applied.
+        /// Saves the current variation so it can be restored on RemoveBackpackVisual.
+        /// </summary>
+        private bool TryApplyBackpackVisual(Ped player, Core.PlayerPedKind kind, PedComponentSelection sel)
+        {
+            if (!sel.IsValid) return false;
+
+            try
+            {
+                int count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, sel.Component);
+                if (sel.Drawable >= count) return false;
+                if (!Function.Call<bool>(Hash.IS_PED_COMPONENT_VARIATION_VALID, player, sel.Component, sel.Drawable, sel.Texture, 0))
+                    return false;
+
+                _savedBagDrawable = Function.Call<int>(Hash.GET_PED_DRAWABLE_VARIATION, player, sel.Component);
+                _savedBagTexture = Function.Call<int>(Hash.GET_PED_TEXTURE_VARIATION, player, sel.Component);
+                _savedBagPalette = Function.Call<int>(Hash.GET_PED_PALETTE_VARIATION, player, sel.Component);
+                Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, sel.Component, sel.Drawable, sel.Texture, 0);
+                _appliedBagComponent = sel.Component;
+                _backpackComponentApplied = true;
+                _backpackPedHandle = player.Handle;
+                Logger.Info("Backpack visual applied: kind={0}, comp={1}, draw={2}, tex={3}.",
+                    kind, sel.Component, sel.Drawable, sel.Texture);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Backpack component variation failed: {0}", ex.Message);
+                return false;
+            }
+        }
+
         private void RemoveBackpackVisual(Ped player)
         {
             if (_parachuteBagGiven)
@@ -834,19 +885,23 @@ namespace Extinction.Survival
                 _parachuteBagGiven = false;
             }
 
-            if (_backpackComponentApplied)
+            // Always restore the saved variation, even if _backpackComponentApplied is false
+            // (e.g. when the configured drawable was invalid and nothing was applied).
+            if (_appliedBagComponent >= 0 && _savedBagDrawable >= 0 && player != null && player.Exists())
             {
                 try
                 {
-                    if (player != null && player.Exists() && _appliedBagComponent >= 0 && _savedBagDrawable >= 0)
-                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, _appliedBagComponent, _savedBagDrawable, _savedBagTexture, _savedBagPalette);
+                    Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, _appliedBagComponent,
+                        _savedBagDrawable, _savedBagTexture, _savedBagPalette);
                 }
                 catch { }
-                _backpackComponentApplied = false;
-                _appliedBagComponent = -1;
-                _savedBagDrawable = -1;
             }
 
+            _backpackComponentApplied = false;
+            _appliedBagComponent = -1;
+            _savedBagDrawable = -1;
+            _savedBagTexture = -1;
+            _savedBagPalette = -1;
             _backpackPedHandle = -1;
         }
 

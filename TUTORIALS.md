@@ -474,6 +474,7 @@ PedDensityMultiplier=1.5
 | `BackpackVisualComponent` | `-1` / `5` / `9` | `-1` | Componente da roupa para a mochila. `-1` usa padrão: `5` (Freemode) ou `9` (Story Mode). |
 | `BackpackVisualDrawable` | `0`..`500` | `-1` | ID do drawable da mochila. Para `mpjanuary2016/hand_004_u` use `4`. Ajuste no jogo se necessário. |
 | `BackpackVisualTexture` | `0`..`50` | `0` | ID da textura da mochila. |
+| `BackpackVisualAutoDetect` | `true` / `false` | `false` | Quando `true`, escaneia automaticamente drawables validos para a mochila se o configurado for invalido. Útil para Story Mode (Franklin/Michael/Trevor) onde nem todo drawable existe no comp 9. |
 | `BackpackParachuteTint` | `-1` / `0`..`13` | `-1` | Cor do paraquedas vanilla (apenas Freemode). `-1` = padrão. |
 
 Exemplo para usar a skin `mpjanuary2016/hand_004_u` (gtahash.com/pt/clothes/male/bags/mpjanuary2016/hand_004_u):
@@ -483,7 +484,10 @@ BackpackVisualEnabled=true
 BackpackVisualComponent=-1
 BackpackVisualDrawable=4
 BackpackVisualTexture=0
+BackpackVisualAutoDetect=true
 ```
+
+Se o drawable 4 não aparecer para o seu ped (ex. Franklin no Story Mode), defina `BackpackVisualAutoDetect=true`. O mod vai escanear automaticamente os drawables disponíveis no componente de mochila e aplicar o primeiro valido que encontrar.
 
 ### Descrição das chaves
 

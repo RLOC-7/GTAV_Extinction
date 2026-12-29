@@ -180,9 +180,9 @@ trocas de ini quando a chave só lê no `Initialize` (todas as `[Event.*]`;
 - [ ] Horda pode spawnar mesmo quando população ambiente está cheia (hordas têm caminho separado).
 
 ## Percepção e comportamento dos zumbis (PR 4 — improve perception and behavior)
-- [ ] Zumbi investiga múltiplas posições conhecidas em sequência (não fica parado em um só lugar).
+- [X] Zumbi investiga múltiplas posições conhecidas em sequência (não fica parado em um só lugar).
 - [ ] Novo ruído enquanto investiga redireciona o zumbi para a nova posição.
-- [ ] Zumbi não vê alvo silencioso (sneaking) fora da distância de revelação.
+- [X] Zumbi não vê alvo silencioso (sneaking) fora da distância de revelação.
 - [ ] Runner ouve ruídos de longe (HearingMultiplier > 1), Soldier vê mais longe (VisionMultiplier > 1).
 - [ ] Memória de posições: zumbi lembra até N últimas posições onde viu/ouviu o player.
 - [melhorar] Diferentes tipos de ruído (passos, tiro, veículo, grito) são distinguíveis.
