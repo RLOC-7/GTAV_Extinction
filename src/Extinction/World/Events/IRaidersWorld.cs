@@ -10,7 +10,7 @@ namespace Extinction.World.Events
     /// lives in the scheduler (EventManager); tests use fakes with null
     /// entity tokens.
     /// </summary>
-    public interface IRaidersWorld : IDropProbes
+    public interface IRaidersWorld : IDropProbes, IHostileMotorizedWorld
     {
         /// <summary>Raw [Events] RaidersBase config for parsing.</summary>
         string BaseConfigRaw();
@@ -101,9 +101,6 @@ namespace Extinction.World.Events
 
         /// <summary>Deletes a raid truck.</summary>
         void DeleteVehicle(Vehicle veh);
-
-        /// <summary>True when a raider sits in a truck (exception-safe false).</summary>
-        bool IsInVehicle(Ped ped);
 
         /// <summary>Orders melee combat against a target.</summary>
         void CombatPed(Ped ped, Ped target);

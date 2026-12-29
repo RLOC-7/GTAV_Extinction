@@ -268,6 +268,32 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
+        /// Whether a civilian that has been visible, eligible and unconverted
+        /// for <paramref name="consecutiveVisibleSweeps"/> sweeps should now be
+        /// removed. Keeps the on-screen check for immediate deletion but allows
+        /// a graceful transition so civilians are not deleted the moment they
+        /// appear, nor linger indefinitely in the active area.
+        /// </summary>
+        public static bool ShouldRemoveLingeringCivilian(InfectionConfig config, int consecutiveVisibleSweeps)
+        {
+            if (config == null || !config.Enabled) return false;
+            return consecutiveVisibleSweeps >= config.MaxVisibleSweeps;
+        }
+
+        /// <summary>
+        /// Effective scan radius when accounting for player movement speed.
+        /// When the player moves faster than <see cref="InfectionConfig.SpeedThresholdMps"/>,
+        /// the bonus radius is added so newly reached areas are screened sooner.
+        /// </summary>
+        public static float EffectiveScanRadius(InfectionConfig config, float baseRadius, float playerSpeedMps)
+        {
+            if (config == null || !config.Enabled) return baseRadius;
+            if (playerSpeedMps > config.SpeedThresholdMps)
+                return baseRadius + config.MaxSpeedRadiusBonus;
+            return baseRadius;
+        }
+
+        /// <summary>
         /// Whether a bitten ped turns: the feature and the bite rule are on,
         /// the victim is a living on-foot civilian at or below the health
         /// threshold, and the world has headroom for one more zombie.

@@ -23,16 +23,30 @@ namespace Extinction.World.Events
             VehicleSeat.RightRear
         };
 
+        private sealed class HostileVehicleBlip
+        {
+            public Vehicle Vehicle;
+            public Blip Blip;
+        }
+
         private sealed class Convoy
         {
             private readonly List<Vehicle> _vehicles = new List<Vehicle>();
             private readonly List<Ped> _peds = new List<Ped>();
             private readonly List<Blip> _blips = new List<Blip>();
+            private readonly List<Blip> _pedBlips = new List<Blip>();
+            private readonly List<Ped> _leaders = new List<Ped>();
+            private readonly List<HostileVehicleBlip> _escortBlips = new List<HostileVehicleBlip>();
+            private bool _escortBlipsCreated;
 
             public WorldPosition Target { get; private set; }
             public IReadOnlyList<Vehicle> Vehicles => _vehicles;
             public IReadOnlyList<Ped> Peds => _peds;
             public IReadOnlyList<Blip> Blips => _blips;
+            public IReadOnlyList<Blip> PedBlips => _pedBlips;
+            public IReadOnlyList<Ped> Leaders => _leaders;
+            public IReadOnlyList<HostileVehicleBlip> EscortBlips => _escortBlips;
+            public bool EscortBlipsCreated => _escortBlipsCreated;
             public int Phase { get; private set; }
             public long ExpireMs { get; private set; }
             public long LastRetaskMs { get; private set; }
@@ -46,6 +60,35 @@ namespace Extinction.World.Events
             public void AddVehicle(Vehicle veh) => _vehicles.Add(veh);
             public void AddPed(Ped ped) => _peds.Add(ped);
             public void AddBlip(Blip blip) => _blips.Add(blip);
+            public void AddPedBlip(Blip blip) => _pedBlips.Add(blip);
+            public void AddLeader(Ped leader) { if (leader != null) _leaders.Add(leader); }
+            public bool RemoveLeader(Ped leader)
+            {
+                for (int i = _leaders.Count - 1; i >= 0; i--)
+                {
+                    if (ReferenceEquals(_leaders[i], leader)) { _leaders.RemoveAt(i); return true; }
+                }
+                return false;
+            }
+            public void AddEscortBlip(Vehicle veh, Blip blip)
+            {
+                if (blip == null) return;
+                _escortBlips.Add(new HostileVehicleBlip { Vehicle = veh, Blip = blip });
+                _blips.Add(blip);
+            }
+            public void MarkEscortBlipsCreated() => _escortBlipsCreated = true;
+
+            public Blip RemovePedAt(int index)
+            {
+                Blip blip = null;
+                if (index >= 0 && index < _pedBlips.Count)
+                {
+                    blip = _pedBlips[index];
+                    _pedBlips.RemoveAt(index);
+                }
+                if (index >= 0 && index < _peds.Count) _peds.RemoveAt(index);
+                return blip;
+            }
 
             public void SetPhase(int phase) => Phase = phase;
             public void SetExpireMs(long ms) => ExpireMs = ms;
@@ -98,6 +141,7 @@ namespace Extinction.World.Events
             convoy.SetWaypointIndex(1);
             convoy.SetRouteIndex(routeIdx);
             convoy.SetLastRetaskMs(nowMs);
+            var hostile = _world.GetHostileTuning();
             string[] models = _config.Models.Length > 0 ? _config.Models : new[] { "CRUSADER" };
             int crewIndex = 0;
             for (int i = 0; i < models.Length; i++)
@@ -109,6 +153,7 @@ namespace Extinction.World.Events
                 _world.MakeMission(veh);
                 convoy.AddVehicle(veh);
                 Ped driver = null;
+                var vehiclePeds = new List<Ped>();
                 for (int s = 0; s < _config.CrewPerVehicle && s < CrewSeats.Length; s++)
                 {
                     var seat = CrewSeats[s];
@@ -117,6 +162,7 @@ namespace Extinction.World.Events
                     if (trooper == null) continue;
                     _world.MakeMission(trooper);
                     convoy.AddPed(trooper);
+                    vehiclePeds.Add(trooper);
                     try
                     {
                         if (_world.ArmTrooper(trooper, _world.PickGun(crewIndex))) crewIndex++;
@@ -124,8 +170,21 @@ namespace Extinction.World.Events
                     catch (Exception ex) { _context.Logger.Debug("Convoy arm failed: {0}", ex.Message); }
                     if (_world.SeatPed(trooper, veh, seat) && seat == VehicleSeat.Driver) driver = trooper;
                 }
+                if (hostile.BlipEnabled)
+                {
+                    for (int p = 0; p < vehiclePeds.Count; p++)
+                    {
+                        var pedBlip = _world.CreatePedBlip(vehiclePeds[p]);
+                        convoy.AddPedBlip(pedBlip);
+                        // Stealth: hide every crew blip until the convoy is revealed.
+                        if (pedBlip != null) _world.SetBlipAlpha(pedBlip, 0);
+                    }
+                }
                 if (driver == null) driver = _world.GetDriver(veh);
                 if (driver == null) continue;
+                convoy.AddLeader(driver);
+                int groupMax = HostileMotorizedPolicy.ClampPedGroupMax(hostile.PedGroupMax);
+                if (groupMax > 0) _world.BindHostileGroup(driver, vehiclePeds, groupMax);
                 _world.DriveTo(driver, veh, first, _config.Speed);
             }
             if (convoy.Vehicles.Count == 0 && convoy.Peds.Count == 0) return false;
@@ -167,6 +226,8 @@ namespace Extinction.World.Events
         private bool UpdateConvoy(Convoy convoy, WorldPosition playerPos, long nowMs)
         {
             var tuning = _world.GetUpdateTuning();
+            var hostile = _world.GetHostileTuning();
+            ApplyDeleteRange(convoy, hostile, playerPos);
             bool anyAlive = false;
             foreach (var ped in convoy.Peds)
             {
@@ -194,6 +255,8 @@ namespace Extinction.World.Events
                 var revealed = _world.CreateCargoBlip(cargo);
                 if (revealed != null) convoy.AddBlip(revealed);
             }
+            if (hostile.BlipEnabled && convoy.BlipRevealed) EnsureEscortBlips(convoy, cargo);
+            UpdateHostileBlips(convoy, hostile);
             if (convoy.Phase == 0)
             {
                 if (ConvoyEventPolicy.ShouldAlert(playerDist, tuning.DetectM))
@@ -279,14 +342,82 @@ namespace Extinction.World.Events
                 if (!_world.IsAliveVehicle(veh)) continue;
                 var driver = _world.GetDriver(veh);
                 if (!_world.IsAlivePed(driver)) continue;
+                if (!HostileMotorizedPolicy.ShouldDrive(true, _world.IsInCombat(driver))) continue;
                 _world.DriveTo(driver, veh, dest, _config.Speed);
+            }
+        }
+
+        private void ApplyDeleteRange(Convoy convoy, HostileMotorizedTuning hostile, WorldPosition playerPos)
+        {
+            float maxRange = HostileMotorizedPolicy.ClampDeleteRangeM(hostile.DeleteRangeM);
+            if (maxRange <= 0f) return;
+            for (int i = convoy.Peds.Count - 1; i >= 0; i--)
+            {
+                var ped = convoy.Peds[i];
+                if (!_world.IsAlivePed(ped)) continue;
+                if (_world.IsInVehicle(ped)) continue;
+                float dist = (float)_world.PedPos(ped).DistanceTo(playerPos);
+                if (!HostileMotorizedPolicy.ShouldDeleteByRange(dist, maxRange)) continue;
+                convoy.RemoveLeader(ped);
+                _world.ReleaseHostileGroup(ped);
+                var blip = convoy.RemovePedAt(i);
+                if (blip != null) _world.DeleteBlip(blip);
+                _world.ReleasePed(ped);
+            }
+        }
+
+        private void EnsureEscortBlips(Convoy convoy, Vehicle cargo)
+        {
+            if (convoy.EscortBlipsCreated) return;
+            convoy.MarkEscortBlipsCreated();
+            foreach (var veh in convoy.Vehicles)
+            {
+                if (ReferenceEquals(veh, cargo)) continue;
+                if (!_world.IsAliveVehicle(veh)) continue;
+                var blip = _world.CreateHostileVehicleBlip(veh);
+                if (blip != null) convoy.AddEscortBlip(veh, blip);
+            }
+        }
+
+        private void UpdateHostileBlips(Convoy convoy, HostileMotorizedTuning hostile)
+        {
+            if (!hostile.BlipEnabled) return;
+            foreach (var entry in convoy.EscortBlips)
+            {
+                if (entry == null || entry.Blip == null) continue;
+                Vehicle veh = entry.Vehicle;
+                var driver = _world.IsAliveVehicle(veh) ? _world.GetDriver(veh) : null;
+                _world.SetBlipAlpha(entry.Blip,
+                    HostileMotorizedPolicy.VehicleBlipAlpha(_world.IsAlivePed(driver)));
+            }
+            int count = Math.Min(convoy.Peds.Count, convoy.PedBlips.Count);
+            for (int i = 0; i < count; i++)
+            {
+                var blip = convoy.PedBlips[i];
+                if (blip == null) continue;
+                var ped = convoy.Peds[i];
+                int alpha = convoy.BlipRevealed
+                    ? HostileMotorizedPolicy.PedBlipAlpha(_world.IsInVehicle(ped), !_world.IsAlivePed(ped))
+                    : 0;
+                _world.SetBlipAlpha(blip, alpha);
             }
         }
 
         private void ReleaseConvoy(Convoy convoy)
         {
+            foreach (var leader in convoy.Leaders)
+            {
+                try { _world.ReleaseHostileGroup(leader); }
+                catch { }
+            }
             foreach (var blip in convoy.Blips)
             {
+                try { _world.DeleteBlip(blip); }
+                catch { }
+            }
+            foreach (var blip in convoy.PedBlips)
+            {
+                if (blip == null) continue;
                 try { _world.DeleteBlip(blip); }
                 catch { }
             }

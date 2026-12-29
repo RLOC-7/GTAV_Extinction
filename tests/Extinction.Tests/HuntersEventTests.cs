@@ -48,6 +48,13 @@ namespace Extinction.Tests
             public int PedsReleased;
             public readonly List<string> Notified = new List<string>();
             public readonly List<string> Cues = new List<string>();
+            public HostileMotorizedTuning HostileTuning = new HostileMotorizedTuning();
+            public WorldPosition PedPosResult = new WorldPosition(200f, 0f, 30f);
+            public bool PedInVehicle;
+            public bool PedInCombat;
+            public int PedBlipsCreated;
+            public int GroupsBound;
+            public readonly List<int> BlipAlphas = new List<int>();
 
             bool IHuntersWorld.HasSurvivors => HasSurvivors;
             HuntersFireTuning IHuntersWorld.GetFireTuning() => FireTuning;
@@ -125,6 +132,22 @@ namespace Extinction.Tests
             void IHuntersWorld.Notify(string text) => Notified.Add(text);
 
             void IHuntersWorld.Cue(string sound, string soundSet) => Cues.Add(sound + "@" + soundSet);
+
+            HostileMotorizedTuning IHostileMotorizedWorld.GetHostileTuning() => HostileTuning;
+            Blip IHostileMotorizedWorld.CreatePedBlip(Ped ped)
+            {
+                PedBlipsCreated++;
+                return Token<Blip>();
+            }
+            void IHostileMotorizedWorld.SetBlipAlpha(Blip blip, int alpha) => BlipAlphas.Add(alpha);
+            void IHostileMotorizedWorld.BindHostileGroup(Ped leader, IReadOnlyList<Ped> members, int maxMembers)
+            {
+                GroupsBound++;
+            }
+            void IHostileMotorizedWorld.ReleaseHostileGroup(Ped leader) { }
+            bool IHostileMotorizedWorld.IsInVehicle(Ped ped) => PedInVehicle;
+            bool IHostileMotorizedWorld.IsInCombat(Ped ped) => PedInCombat;
+            WorldPosition IHostileMotorizedWorld.PedPos(Ped ped) => PedPosResult;
         }
 
         private static GameContext CreateContext()
@@ -354,6 +377,91 @@ namespace Extinction.Tests
             Assert.Equal(1, world.VehiclesDeleted);
             Assert.Equal(1, world.BlipsDeleted);
             Assert.Equal(2, world.PedsReleased);
+        }
+
+        [Fact]
+        public void HostileBlipsAndGroupAreAppliedWhenEnabled()
+        {
+            var world = new FakeWorld
+            {
+                PedInVehicle = true,
+                HostileTuning = new HostileMotorizedTuning { BlipEnabled = true, PedGroupMax = 4 }
+            };
+            var ev = Create(world);
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+            Assert.Equal(2, world.PedBlipsCreated);
+            Assert.Equal(1, world.GroupsBound);
+            Assert.Contains(0, world.BlipAlphas);
+            Assert.Contains(255, world.BlipAlphas);
+
+            world.BlipAlphas.Clear();
+            world.PedInVehicle = false;
+            ev.Update(null, PlayerPos, 1000);
+            Assert.NotEmpty(world.BlipAlphas);
+            Assert.All(world.BlipAlphas, a => Assert.Equal(255, a));
+        }
+
+        [Fact]
+        public void HostilePedGroupDisabledWhenMaxZero()
+        {
+            var world = new FakeWorld
+            {
+                HostileTuning = new HostileMotorizedTuning { BlipEnabled = true, PedGroupMax = 0 }
+            };
+            var ev = Create(world);
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+
+            Assert.Equal(0, world.GroupsBound);
+            Assert.Equal(2, world.PedBlipsCreated);
+        }
+
+        [Fact]
+        public void HostileDriverInCombatSkipsDriveRetask()
+        {
+            var world = new FakeWorld { PedInCombat = true };
+            var ev = Create(world);
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+            Assert.Equal(1, world.DriveTos);
+
+            ev.Update(null, PlayerPos, 6000);
+            Assert.Equal(1, world.DriveTos);
+
+            world.PedInCombat = false;
+            ev.Update(null, PlayerPos, 12000);
+            Assert.Equal(2, world.DriveTos);
+        }
+
+        [Fact]
+        public void HostileDeleteRangeRemovesOnFootPeds()
+        {
+            var world = new FakeWorld
+            {
+                HostileTuning = new HostileMotorizedTuning { DeleteRangeM = 100f },
+                PedPosResult = new WorldPosition(500f, 0f, 30f)
+            };
+            var ev = Create(world);
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+
+            ev.Update(null, PlayerPos, 1000);
+            Assert.Equal(0, ev.ActiveCount);
+            Assert.Equal(2, world.PedsReleased);
+        }
+
+        [Fact]
+        public void HostileDeleteRangeSkipsPedsInVehicle()
+        {
+            var world = new FakeWorld
+            {
+                PedInVehicle = true,
+                HostileTuning = new HostileMotorizedTuning { DeleteRangeM = 100f },
+                PedPosResult = new WorldPosition(500f, 0f, 30f)
+            };
+            var ev = Create(world);
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+
+            ev.Update(null, PlayerPos, 1000);
+            Assert.Equal(1, ev.ActiveCount);
+            Assert.Equal(0, world.PedsReleased);
         }
 
         [Fact]

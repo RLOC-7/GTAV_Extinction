@@ -143,39 +143,47 @@ namespace Extinction.Loot
 
         public void OpenForVehicle(Vehicle veh)
         {
-            if (veh == null || !veh.Exists()) return;
-            if (Vehicles.VehicleStorageManager.IsVehicleDestroyed(veh))
+            try
             {
-                UI.Notify.Show("Veiculo destruido! Nao e possivel acessar o inventario.");
-                Core.GameAudio.Error(Context.Configuration);
-                return;
+                if (veh == null || !veh.Exists()) return;
+                if (Vehicles.VehicleStorageManager.IsVehicleDestroyed(veh))
+                {
+                    UI.Notify.Show("Veiculo destruido! Nao e possivel acessar o inventario.");
+                    Core.GameAudio.Error(Context.Configuration);
+                    return;
+                }
+                var storageManager = StorageManager();
+                if (storageManager == null) return;
+
+                _targetVehicle = veh;
+                _storage = storageManager.GetOrCreateForVehicle(veh);
+                if (_storage == null) return;
+
+                // Move a munição de armas NÃO equipadas do ped para a mochila e
+                // grava imediatamente, garantindo que o arquivo de save exista.
+                try { Survival()?.SyncPedAmmoToInventory(); } catch { }
+                try { storageManager.SaveAll(); } catch { }
+
+                CloseOtherMenus();
+                _isOpen = true;
+                _focus = Focus.Vehicle;
+                _playerCursor = 0;
+                _vehicleCursor = 0;
+                _playerPage = 0;
+                _vehiclePage = 0;
+                _categoryFilter = -1;
+                ResetPointer();
+                ClearClickHistory();
+                _qtyMode = QtyMode.None;
+                _qtyText = string.Empty;
+                _message = null;
+                Core.GameAudio.Select(Context.Configuration);
             }
-            var storageManager = StorageManager();
-            if (storageManager == null) return;
-
-            _targetVehicle = veh;
-            _storage = storageManager.GetOrCreateForVehicle(veh);
-            if (_storage == null) return;
-
-            // Move a munição de armas NÃO equipadas do ped para a mochila e
-            // grava imediatamente, garantindo que o arquivo de save exista.
-            try { Survival()?.SyncPedAmmoToInventory(); } catch { }
-            try { storageManager.SaveAll(); } catch { }
-
-            CloseOtherMenus();
-            _isOpen = true;
-            _focus = Focus.Vehicle;
-            _playerCursor = 0;
-            _vehicleCursor = 0;
-            _playerPage = 0;
-            _vehiclePage = 0;
-            _categoryFilter = -1;
-            ResetPointer();
-            ClearClickHistory();
-            _qtyMode = QtyMode.None;
-            _qtyText = string.Empty;
-            _message = null;
-            Core.GameAudio.Select(Context.Configuration);
+            catch (Exception ex)
+            {
+                Context.Logger?.Error("VehicleStorageHud.OpenForVehicle falhou: {0}", ex.Message);
+                Close();
+            }
         }
 
         public void Close()
@@ -340,15 +348,22 @@ namespace Extinction.Loot
 
             if (_storage == null) return false;
             int vi = 0;
-            foreach (var wp in _storage.Weapons)
+            try
             {
-                if (vi == absolute) { itemId = wp.WeaponId; count = 1; return true; }
-                vi++;
+                foreach (var wp in _storage.Weapons)
+                {
+                    if (vi == absolute) { itemId = wp.WeaponId; count = 1; return true; }
+                    vi++;
+                }
+                foreach (var stack in _storage.Items)
+                {
+                    if (vi == absolute) { itemId = stack.ItemId; count = stack.Count; return true; }
+                    vi++;
+                }
             }
-            foreach (var stack in _storage.Items)
+            catch
             {
-                if (vi == absolute) { itemId = stack.ItemId; count = stack.Count; return true; }
-                vi++;
+                return false;
             }
             return false;
         }
@@ -561,6 +576,7 @@ namespace Extinction.Loot
         public void RequestQty()
         {
             if (!_isOpen || _storage == null) return;
+            if (_targetVehicle == null || !_targetVehicle.Exists() || Vehicles.VehicleStorageManager.IsVehicleDestroyed(_targetVehicle)) return;
             if (!GetSelected(out var itemId, out _, out var isWeapon)) return;
 
             // Armas são instâncias únicas: transfere direto, sem confirmação de quantidade.
@@ -649,6 +665,7 @@ namespace Extinction.Loot
             var storageManager = StorageManager();
             var survival = Survival();
             if (survival == null) return;
+            if (_targetVehicle == null || !_targetVehicle.Exists() || Vehicles.VehicleStorageManager.IsVehicleDestroyed(_targetVehicle)) return;
 
             if (_focus == Focus.Vehicle)
             {
@@ -703,9 +720,11 @@ namespace Extinction.Loot
         /// <summary>Confirma transferencia com a quantidade digitada/selecionada.</summary>
         public void ConfirmQty()
         {
-            if (_qtyMode != QtyMode.Asking || string.IsNullOrEmpty(_qtyItemId)) return;
             try
             {
+                if (_qtyMode != QtyMode.Asking || string.IsNullOrEmpty(_qtyItemId)) return;
+                if (_storage == null) { _qtyMode = QtyMode.None; _qtyText = string.Empty; _qtyItemId = null; return; }
+
                 int qty = CurrentQty();
                 if (qty <= 0) return;
 
@@ -816,31 +835,41 @@ namespace Extinction.Loot
         {
             if (!_isOpen) return;
 
-            var player = GamePlayer.TryGetPed();
-            if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
-
-            if (_targetVehicle == null || Vehicles.VehicleStorageManager.IsVehicleDestroyed(_targetVehicle)) { Close(); return; }
-
-            if (!player.IsInVehicle())
+            try
             {
-                try
-                {
-                    float radius = ReadVehicleStorageRadius();
-                    if (player.Position.DistanceTo(_targetVehicle.Position) > radius)
-                    {
-                        Close();
-                        return;
-                    }
-                }
-                catch { Close(); return; }
-            }
+                var player = GamePlayer.TryGetPed();
+                if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
 
-            DisableControls();
-            UpdateFrontendLayoutCore();
-            HandleFrontendPointer();
-            DrawHud();
-            Hud.CursorSprite = CursorSprite.Normal;
-            Hud.ShowCursorThisFrame();
+                if (_targetVehicle == null || !_targetVehicle.Exists() || Vehicles.VehicleStorageManager.IsVehicleDestroyed(_targetVehicle)) { Close(); return; }
+
+                if (_storage == null) { Close(); return; }
+
+                if (!player.IsInVehicle())
+                {
+                    try
+                    {
+                        float radius = ReadVehicleStorageRadius();
+                        if (player.Position.DistanceTo(_targetVehicle.Position) > radius)
+                        {
+                            Close();
+                            return;
+                        }
+                    }
+                    catch { Close(); return; }
+                }
+
+                DisableControls();
+                UpdateFrontendLayoutCore();
+                HandleFrontendPointer();
+                DrawHud();
+                Hud.CursorSprite = CursorSprite.Normal;
+                Hud.ShowCursorThisFrame();
+            }
+            catch (Exception ex)
+            {
+                Context.Logger?.Error("VehicleStorageHud.Tick falhou: {0}", ex.Message);
+                Close();
+            }
         }
 
         private float ReadVehicleStorageRadius()
@@ -868,57 +897,64 @@ namespace Extinction.Loot
 
         private void DrawHud()
         {
-            if (_storage == null) return;
-
-            // Confirmacao aberta: desenha APENAS o overlay opaco, sem os paineis
-            // do inventario, para que nada se misture ou prejudique a leitura.
-            if (_qtyMode == QtyMode.Asking)
+            try
             {
-                DrawQtyOverlay();
-                return;
+                if (_storage == null) return;
+
+                // Confirmacao aberta: desenha APENAS o overlay opaco, sem os paineis
+                // do inventario, para que nada se misture ou prejudique a leitura.
+                if (_qtyMode == QtyMode.Asking)
+                {
+                    DrawQtyOverlay();
+                    return;
+                }
+
+                FrontendRectDraw(new RectangleF(0f, 0f, _frontendWidth, _frontendHeight), FrontBackdrop);
+
+                float leftX = PanelX(Pane.Player);
+                float rightX = PanelX(Pane.Vehicle);
+
+                FrontendPanel(leftX, 0f, PanelWidth, FrontendHeight);
+                FrontendPanel(rightX, 0f, PanelWidth, FrontendHeight);
+
+                FrontendText("MOCHILA", _frontendOriginX + (leftX + 20f) * _frontendScale,
+                    _frontendOriginY + 18f * _frontendScale, 0.39f, _focus == Focus.Player ? _theme.Text : _theme.Muted,
+                    Font.ChaletComprimeCologne, Alignment.Left);
+
+                string vehLabel = _targetVehicle != null ? (_targetVehicle.DisplayName ?? _targetVehicle.Model.ToString()) : "?";
+                FrontendText("VEICULO - " + vehLabel, _frontendOriginX + (rightX + 20f) * _frontendScale,
+                    _frontendOriginY + 18f * _frontendScale, 0.39f, _focus == Focus.Vehicle ? _theme.Text : _theme.Muted,
+                    Font.ChaletComprimeCologne, Alignment.Left);
+
+                int used = _storage.UsedSlots;
+                FrontendText($"Slots: {used}/1000", _frontendOriginX + (rightX + PanelWidth - 20f) * _frontendScale,
+                    _frontendOriginY + 22f * _frontendScale, 0.25f, used >= 1000 ? FrontHealth : _theme.Muted,
+                    Font.ChaletLondon, Alignment.Right);
+
+                DrawCategoryFilters(leftX);
+                DrawPanelGrid(Pane.Player);
+                DrawPanelGrid(Pane.Vehicle);
+
+                string hint = "ARRASTE ou DÊ DUPLO CLIQUE para mover  ·  PgUp/PgDn paginam  ·  B/Backspace/Esc fecha";
+                FrontendText(hint, _frontendOriginX + 20f * _frontendScale,
+                    _frontendOriginY + 734f * _frontendScale, 0.20f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
+
+                if (!string.IsNullOrEmpty(_message) && Environment.TickCount < _messageUntilMs)
+                {
+                    FrontendText(_message, _frontendOriginX + FrontendWidth * 0.5f * _frontendScale,
+                        _frontendOriginY + 762f * _frontendScale, 0.24f, FrontHealth, Font.ChaletComprimeCologne, Alignment.Center);
+                }
+
+                if (_isDragging && _qtyMode == QtyMode.None)
+                    DrawFrontendDragGhost(FrontendCursor());
+
+                if (_qtyMode == QtyMode.Asking)
+                    DrawQtyOverlay();
             }
-
-            FrontendRectDraw(new RectangleF(0f, 0f, _frontendWidth, _frontendHeight), FrontBackdrop);
-
-            float leftX = PanelX(Pane.Player);
-            float rightX = PanelX(Pane.Vehicle);
-
-            FrontendPanel(leftX, 0f, PanelWidth, FrontendHeight);
-            FrontendPanel(rightX, 0f, PanelWidth, FrontendHeight);
-
-            FrontendText("MOCHILA", _frontendOriginX + (leftX + 20f) * _frontendScale,
-                _frontendOriginY + 18f * _frontendScale, 0.39f, _focus == Focus.Player ? _theme.Text : _theme.Muted,
-                Font.ChaletComprimeCologne, Alignment.Left);
-
-            string vehLabel = _targetVehicle != null ? (_targetVehicle.DisplayName ?? _targetVehicle.Model.ToString()) : "?";
-            FrontendText("VEICULO - " + vehLabel, _frontendOriginX + (rightX + 20f) * _frontendScale,
-                _frontendOriginY + 18f * _frontendScale, 0.39f, _focus == Focus.Vehicle ? _theme.Text : _theme.Muted,
-                Font.ChaletComprimeCologne, Alignment.Left);
-
-            int used = _storage.UsedSlots;
-            FrontendText($"Slots: {used}/1000", _frontendOriginX + (rightX + PanelWidth - 20f) * _frontendScale,
-                _frontendOriginY + 22f * _frontendScale, 0.25f, used >= 1000 ? FrontHealth : _theme.Muted,
-                Font.ChaletLondon, Alignment.Right);
-
-            DrawCategoryFilters(leftX);
-            DrawPanelGrid(Pane.Player);
-            DrawPanelGrid(Pane.Vehicle);
-
-            string hint = "ARRASTE ou DÊ DUPLO CLIQUE para mover  ·  PgUp/PgDn paginam  ·  B/Backspace/Esc fecha";
-            FrontendText(hint, _frontendOriginX + 20f * _frontendScale,
-                _frontendOriginY + 734f * _frontendScale, 0.20f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
-
-            if (!string.IsNullOrEmpty(_message) && Environment.TickCount < _messageUntilMs)
+            catch (Exception ex)
             {
-                FrontendText(_message, _frontendOriginX + FrontendWidth * 0.5f * _frontendScale,
-                    _frontendOriginY + 762f * _frontendScale, 0.24f, FrontHealth, Font.ChaletComprimeCologne, Alignment.Center);
+                Context.Logger?.Error("VehicleStorageHud.DrawHud falhou: {0}", ex.Message);
             }
-
-            if (_isDragging && _qtyMode == QtyMode.None)
-                DrawFrontendDragGhost(FrontendCursor());
-
-            if (_qtyMode == QtyMode.Asking)
-                DrawQtyOverlay();
         }
 
         /// <summary>

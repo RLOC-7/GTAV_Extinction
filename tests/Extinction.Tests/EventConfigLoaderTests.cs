@@ -45,6 +45,45 @@ namespace Extinction.Tests
             Assert.Equal(4, config.RaiderGuns.Length);
             Assert.Equal(3, config.ConvoyGuns.Length);
             Assert.Empty(config.AirdropLocations);
+            Assert.True(config.HostileBlipEnabled);
+            Assert.Equal(6, config.HostilePedGroupMax);
+            Assert.Equal("EXT_HOSTILES", config.HostileRelationshipGroup);
+            Assert.Equal(600f, config.Hunters.HostileDeleteRangeM);
+            Assert.Equal(600f, config.Raiders.HostileDeleteRangeM);
+            Assert.Equal(800f, config.Convoy.HostileDeleteRangeM);
+        }
+
+        [Fact]
+        public void HostileMotorizedKeysAreParsedAndClamped()
+        {
+            var config = EventConfigLoader.Load(Ini(
+                "[Events]\n" +
+                "HostileBlipEnabled=false\n" +
+                "HostilePedGroupMax=99\n" +
+                "HostileRelationshipGroup= CUSTOM_HOSTILES \n" +
+                "[Event.Hunters]\n" +
+                "HostileDeleteRangeM=-10\n" +
+                "[Event.Raiders]\n" +
+                "HostileDeleteRangeM=450\n" +
+                "[Event.Convoy]\n" +
+                "HostileDeleteRangeM=0\n"), Silent);
+
+            Assert.False(config.HostileBlipEnabled);
+            Assert.Equal(12, config.HostilePedGroupMax);
+            Assert.Equal("CUSTOM_HOSTILES", config.HostileRelationshipGroup);
+            Assert.Equal(0f, config.Hunters.HostileDeleteRangeM);
+            Assert.Equal(450f, config.Raiders.HostileDeleteRangeM);
+            Assert.Equal(0f, config.Convoy.HostileDeleteRangeM);
+        }
+
+        [Fact]
+        public void HostilePedGroupMaxZeroDisablesGroup()
+        {
+            var config = EventConfigLoader.Load(Ini(
+                "[Events]\n" +
+                "HostilePedGroupMax=0\n"), Silent);
+
+            Assert.Equal(0, config.HostilePedGroupMax);
         }
 
         [Fact]

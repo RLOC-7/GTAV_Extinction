@@ -39,6 +39,10 @@ namespace Extinction.World
         public string NotifyRaid = "Saqueadores avistados!";
         public string NotifyBaseRaid = "Saqueadores a caminho da sua base!";
         public string NotifyArrived = "Saqueadores desembarcaram!";
+        // Logica hostil compartilhada (lida no init pelo adapter).
+        public bool HostileBlipEnabled = true;
+        public float HostileDeleteRangeM = HostileMotorizedPolicy.DefaultRaidersDeleteRangeM;
+        public int HostilePedGroupMax = HostileMotorizedPolicy.DefaultPedGroupMax;
     }
 
     /// <summary>

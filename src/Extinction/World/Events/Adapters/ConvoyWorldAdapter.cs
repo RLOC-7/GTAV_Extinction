@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Extinction.Core;
 using Extinction.Noise;
 using GTA;
@@ -10,8 +11,13 @@ namespace Extinction.World.Events.Adapters
     internal sealed class ConvoyWorldAdapter : IConvoyWorld
     {
         private readonly EventManager _manager;
+        private readonly HostileMotorizedAdapter _hostile;
 
-        public ConvoyWorldAdapter(EventManager manager) { _manager = manager; }
+        public ConvoyWorldAdapter(EventManager manager)
+        {
+            _manager = manager;
+            _hostile = new HostileMotorizedAdapter(manager);
+        }
 
         public long GetLifeMs()
         {
@@ -59,6 +65,7 @@ namespace Extinction.World.Events.Adapters
             {
                 string skin = HostileLoadoutPolicy.PickSkin(_manager._rng.NextDouble(), true);
                 var ped = _manager.SpawnPed(skin, pos, 0f) ?? _manager.SpawnPed(_manager._convoy.CrewModel, pos, 0f);
+                if (ped != null) _hostile.ApplyHostileAttitude(ped);
                 return ped;
             }
             catch { return null; }
@@ -78,7 +85,6 @@ namespace Extinction.World.Events.Adapters
                 ped.Accuracy = stats.Accuracy;
                 Function.Call(Hash.SET_PED_SHOOT_RATE, ped, stats.ShootRate);
                 Function.Call(Hash.SET_PED_COMBAT_ABILITY, ped, stats.CombatAbility);
-                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 5, true);
                 try { Function.Call(Hash.SET_PED_WEAPON_TINT_INDEX, ped, (uint)gun, stats.TintIndex); } catch { }
                 foreach (uint comp in HostileLoadoutPolicy.GetAttachmentsFor(gun))
                 {
@@ -124,6 +130,18 @@ namespace Extinction.World.Events.Adapters
                 return blip;
             }
             catch (Exception ex) { _manager.Logger.Debug("Convoy blip failed: {0}", ex.Message); return null; }
+        }
+
+        public Blip CreateHostileVehicleBlip(Vehicle veh)
+        {
+            try
+            {
+                return _hostile.CreateEntityBlip(veh, BlipSprite.Standard,
+                    _manager.ParseBlipColor(_manager._convoy.BlipColor, BlipColor.Red),
+                    EventText.OrDefault(_manager._convoy.BlipName, "Comboio militar"),
+                    "Convoy escort");
+            }
+            catch (Exception ex) { _manager.Logger.Debug("Convoy escort blip failed: {0}", ex.Message); return null; }
         }
 
         public void DeleteBlip(Blip blip)
@@ -201,5 +219,32 @@ namespace Extinction.World.Events.Adapters
         public void Notify(string text) => _manager.NotifyEvent(text);
 
         public void Cue(string sound, string soundSet) => _manager.CueAudio(sound, soundSet);
+
+        // Shared hostile motorized seam (IHostileMotorizedWorld).
+        public Events.HostileMotorizedTuning GetHostileTuning()
+        {
+            var cfg = _manager._convoy;
+            return new Events.HostileMotorizedTuning
+            {
+                BlipEnabled = cfg.HostileBlipEnabled,
+                DeleteRangeM = cfg.HostileDeleteRangeM,
+                PedGroupMax = cfg.HostilePedGroupMax
+            };
+        }
+
+        public Blip CreatePedBlip(Ped ped) => _hostile.CreatePedBlip(ped);
+
+        public void SetBlipAlpha(Blip blip, int alpha) => _hostile.SetBlipAlpha(blip, alpha);
+
+        public void BindHostileGroup(Ped leader, IReadOnlyList<Ped> members, int maxMembers)
+        {
+            _hostile.BindGroup(leader, members, maxMembers);
+        }
+
+        public void ReleaseHostileGroup(Ped leader) => _hostile.ReleaseGroup(leader);
+
+        public bool IsInCombat(Ped ped) => _hostile.IsInCombat(ped);
+
+        public WorldPosition PedPos(Ped ped) => _hostile.PedPos(ped);
     }
 }

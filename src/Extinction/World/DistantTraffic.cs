@@ -40,6 +40,19 @@ namespace Extinction.World
         {
             var cfg = _context.Configuration;
             _enabled = cfg.GetBool("DistantTraffic", "Enabled", false);
+
+            // Dead world takes precedence: no distant traffic while the world
+            // is being emptied.
+            try
+            {
+                var deadWorld = _context.Services.Resolve<World.ApocalypseProfile>();
+                if (deadWorld != null && deadWorld.IsDeadWorldActive)
+                {
+                    _enabled = false;
+                    Logger.Info("Distant traffic disabled: dead world is active.");
+                }
+            }
+            catch { }
             _targetCount = Math.Max(0, cfg.GetInt("DistantTraffic", "Count", 3));
             _ringMin = Math.Max(100f, (float)cfg.GetDouble("DistantTraffic", "RingMin", 500.0));
             _ringMax = Math.Max(_ringMin + 50f, (float)cfg.GetDouble("DistantTraffic", "RingMax", 1000.0));

@@ -15,6 +15,7 @@ namespace Extinction.Zombies
         private long _stateEnteredAtMs;
         private long _lastAttackMs;
         private bool _hasCompletedAttack;
+        private int _memoryIndex; // index into LastKnownTargetPositions for round-robin investigation
 
         /// <summary>Initializes the state machine with the given tuning.</summary>
         public ZombieAI(ZombieAIConfig config)
@@ -86,7 +87,9 @@ namespace Extinction.Zombies
         {
             if (perception != null && perception.HasTarget && perception.CanSeeTarget)
             {
+                RememberPosition(zombie, perception.TargetPosition);
                 zombie.LastKnownTargetPosition = perception.TargetPosition;
+                zombie.TargetWasSneaking = perception.TargetSneaking;
                 Enter(zombie, ZombieState.Chasing, nowMs);
                 return;
             }
@@ -94,7 +97,10 @@ namespace Extinction.Zombies
             if (perception != null && perception.HeardNoise)
             {
                 zombie.LastKnownTargetPosition = perception.NoisePosition;
+                RememberPosition(zombie, perception.NoisePosition);
+                zombie.TargetWasSneaking = perception.TargetSneaking;
                 Enter(zombie, ZombieState.Investigating, nowMs);
+                return;
             }
         }
 
@@ -102,14 +108,37 @@ namespace Extinction.Zombies
         {
             if (perception != null && perception.HasTarget && perception.CanSeeTarget)
             {
+                RememberPosition(zombie, perception.TargetPosition);
                 zombie.LastKnownTargetPosition = perception.TargetPosition;
+                zombie.TargetWasSneaking = perception.TargetSneaking;
                 Enter(zombie, ZombieState.Chasing, nowMs);
                 return;
             }
 
-            if (GameClock.ElapsedMs(nowMs, _stateEnteredAtMs) >= _config.InvestigateTimeoutMs)
+            // A new noise while investigating redirects attention to it.
+            if (perception != null && perception.HeardNoise)
+            {
+                RememberPosition(zombie, perception.NoisePosition);
+                zombie.LastKnownTargetPosition = perception.NoisePosition;
+                zombie.TargetWasSneaking = perception.TargetSneaking;
+                _stateEnteredAtMs = nowMs; // reset timeout for the new stimulus
+                return;
+            }
+
+            // Investigate known positions round-robin, one per tick while no
+            // fresh stimulus arrives. This makes the zombie check several
+            // places instead of walking straight to one spot.
+            if (zombie.LastKnownTargetPositions.Count > 0)
+            {
+                var next = zombie.LastKnownTargetPositions[_memoryIndex % zombie.LastKnownTargetPositions.Count];
+                _memoryIndex++;
+                zombie.LastKnownTargetPosition = next;
+            }
+
+            if (GameClock.ElapsedMs(nowMs, _stateEnteredAtMs) >= _config.InvestigateTimeoutMs * _config.HearingMultiplier)
             {
                 Enter(zombie, ZombieState.Idle, nowMs);
+                _memoryIndex = 0;
             }
         }
 
@@ -165,6 +194,7 @@ namespace Extinction.Zombies
                 return;
             }
 
+            RememberPosition(zombie, perception.TargetPosition);
             zombie.LastKnownTargetPosition = perception.TargetPosition;
         }
 
@@ -229,15 +259,36 @@ namespace Extinction.Zombies
         {
             if (perception != null && perception.HasTarget && perception.CanSeeTarget)
             {
+                RememberPosition(zombie, perception.TargetPosition);
                 zombie.LastKnownTargetPosition = perception.TargetPosition;
+                zombie.TargetWasSneaking = perception.TargetSneaking;
                 Enter(zombie, ZombieState.Chasing, nowMs);
                 return;
             }
 
-            if (GameClock.ElapsedMs(nowMs, _stateEnteredAtMs) >= _config.SearchTimeoutMs)
+            // While searching, keep visiting remembered positions round-robin
+            // so the zombie doesn't just stand at one spot.
+            if (zombie.LastKnownTargetPositions.Count > 0)
+            {
+                var next = zombie.LastKnownTargetPositions[_memoryIndex % zombie.LastKnownTargetPositions.Count];
+                _memoryIndex++;
+                zombie.LastKnownTargetPosition = next;
+            }
+
+            if (GameClock.ElapsedMs(nowMs, _stateEnteredAtMs) >= _config.SearchTimeoutMs * _config.HearingMultiplier)
             {
                 Enter(zombie, ZombieState.Idle, nowMs);
+                _memoryIndex = 0;
             }
+        }
+
+        private void RememberPosition(ZombieStatus zombie, WorldPosition position)
+        {
+            // Avoid duplicate consecutive positions.
+            if (zombie.LastKnownTargetPositions.Count > 0 && zombie.LastKnownTargetPositions[0].Equals(position)) return;
+            zombie.LastKnownTargetPositions.Insert(0, position);
+            while (zombie.LastKnownTargetPositions.Count > _config.MemorySize)
+                zombie.LastKnownTargetPositions.RemoveAt(zombie.LastKnownTargetPositions.Count - 1);
         }
 
         private void Enter(ZombieStatus zombie, ZombieState state, long nowMs)

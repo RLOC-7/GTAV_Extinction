@@ -329,5 +329,83 @@ namespace Extinction.Tests
             config.MaxConvertsPerTick = 3;
             Assert.Equal(expected, InfectionPolicy.ClampBudget(config, budget, headroom));
         }
+
+        [Fact]
+        public void ShouldRemoveLingeringCivilianDefaultsToFourSweeps()
+        {
+            var config = Config(); // MaxVisibleSweeps = 4 por padrão
+
+            Assert.False(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 0));
+            Assert.False(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 1));
+            Assert.False(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 3));
+            Assert.True(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 4));
+            Assert.True(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 10));
+        }
+
+        [Fact]
+        public void ShouldRemoveLingeringCivilianRespectsConfiguredSweeps()
+        {
+            var config = Config();
+            config.MaxVisibleSweeps = 1;
+
+            Assert.False(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 0));
+            Assert.True(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 1));
+
+            config.MaxVisibleSweeps = 10;
+            Assert.False(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 9));
+            Assert.True(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 10));
+        }
+
+        [Fact]
+        public void ShouldRemoveLingeringCivilianIsFalseWhenDisabled()
+        {
+            var config = Config();
+            config.Enabled = false;
+
+            Assert.False(InfectionPolicy.ShouldRemoveLingeringCivilian(config, 100));
+        }
+
+        [Fact]
+        public void ShouldRemoveLingeringCivilianIsFalseWhenConfigNull()
+        {
+            Assert.False(InfectionPolicy.ShouldRemoveLingeringCivilian(null, 100));
+        }
+
+        [Fact]
+        public void EffectiveScanRadiusReturnsBaseRadiusWhenDisabled()
+        {
+            var config = Config();
+            config.Enabled = false;
+
+            Assert.Equal(60f, InfectionPolicy.EffectiveScanRadius(config, 60f, 20f));
+        }
+
+        [Fact]
+        public void EffectiveScanRadiusStaysBaseBelowThreshold()
+        {
+            var config = Config();
+            config.SpeedThresholdMps = 5f;
+            config.MaxSpeedRadiusBonus = 40f;
+
+            Assert.Equal(60f, InfectionPolicy.EffectiveScanRadius(config, 60f, 5f));
+            Assert.Equal(60f, InfectionPolicy.EffectiveScanRadius(config, 60f, 0f));
+        }
+
+        [Fact]
+        public void EffectiveScanRadiusAddsBonusAboveThreshold()
+        {
+            var config = Config();
+            config.SpeedThresholdMps = 5f;
+            config.MaxSpeedRadiusBonus = 40f;
+
+            Assert.Equal(100f, InfectionPolicy.EffectiveScanRadius(config, 60f, 5.1f));
+            Assert.Equal(100f, InfectionPolicy.EffectiveScanRadius(config, 60f, 20f));
+        }
+
+        [Fact]
+        public void EffectiveScanRadiusIsBaseWhenConfigNull()
+        {
+            Assert.Equal(60f, InfectionPolicy.EffectiveScanRadius(null, 60f, 20f));
+        }
     }
 }

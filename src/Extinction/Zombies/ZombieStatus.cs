@@ -30,14 +30,44 @@ namespace Extinction.Zombies
         /// <summary>True while the AI wants the adapter to perform one attack swing.</summary>
         public bool AttackRequested { get; set; }
 
-        /// <summary>Last position where the target was known to be.</summary>
-        public WorldPosition LastKnownTargetPosition { get; set; }
+        /// <summary>Last positions where the target was known to be, newest first.</summary>
+        public System.Collections.Generic.List<WorldPosition> LastKnownTargetPositions { get; } = new System.Collections.Generic.List<WorldPosition>();
+
+        /// <summary>Most recent known target position (shortcut for LastKnownTargetPositions[0]).</summary>
+        public WorldPosition LastKnownTargetPosition
+        {
+            get => LastKnownTargetPositions.Count > 0 ? LastKnownTargetPositions[0] : WorldPosition.Zero;
+            set
+            {
+                if (LastKnownTargetPositions.Count > 0 && LastKnownTargetPositions[0].Equals(value)) return;
+                LastKnownTargetPositions.Insert(0, value);
+                while (LastKnownTargetPositions.Count > MemorySize) LastKnownTargetPositions.RemoveAt(LastKnownTargetPositions.Count - 1);
+            }
+        }
 
         /// <summary>Game-clock millisecond the zombie was spawned.</summary>
         public long SpawnTimeMs { get; }
 
+        /// <summary>Type of the last noise heard.</summary>
+        public ZombieNoiseType LastHeardNoiseType { get; set; }
+
+        /// <summary>Position of the last noise heard.</summary>
+        public WorldPosition LastHeardNoisePosition { get; set; }
+
+        /// <summary>Game-clock millisecond the last noise was heard.</summary>
+        public long LastHeardNoiseMs { get; set; }
+
+        /// <summary>True when the target was last seen sneaking (quiet movement).</summary>
+        public bool TargetWasSneaking { get; set; }
+
+        /// <summary>Maximum number of last-known target positions the zombie remembers.</summary>
+        public int MemorySize { get; set; } = 3;
+
         /// <summary>Game-clock millisecond of the last AI update.</summary>
         public long LastUpdateMs { get; set; }
+
+        /// <summary>Game-clock millisecond of the last AI state-machine update (distributed across ticks).</summary>
+        public long LastAIUpdateMs { get; set; }
 
         /// <summary>Game-clock millisecond of the last damage received.</summary>
         public long LastDamageTimeMs { get; set; }

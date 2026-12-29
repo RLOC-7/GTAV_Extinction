@@ -56,7 +56,7 @@ namespace Extinction.World.Events.Adapters
 
         public void Scream(WorldPosition position, float radius)
         {
-            _manager.Noise()?.Emit(NoiseType.Scream, position, radius);
+            _manager.Noise()?.Emit(Extinction.Noise.NoiseType.Scream, position, radius);
         }
 
         public Blip CreateBlip(WorldPosition pos)

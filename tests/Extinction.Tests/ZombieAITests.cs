@@ -265,5 +265,135 @@ namespace Extinction.Tests
 
             ai.Update(null, new ZombiePerception(), nowMs: 100);
         }
+
+        [Fact]
+        public void InvestigatingRemembersMultiplePositionsRoundRobin()
+        {
+            var config = new ZombieAIConfig { InvestigateTimeoutMs = 60000, MemorySize = 3 };
+            var ai = new ZombieAI(config);
+            var zombie = Zombie(P(0, 0));
+
+            // First noise at position A
+            ai.Update(zombie,
+                new ZombiePerception { HeardNoise = true, NoisePosition = P(10, 0), NoiseType = ZombieNoiseType.Footsteps, NoiseVolume = 1f },
+                nowMs: 100);
+            Assert.Equal(ZombieState.Investigating, zombie.State);
+            Assert.Equal(P(10, 0), zombie.LastKnownTargetPosition);
+
+            // Second noise at position B while still investigating
+            ai.Update(zombie,
+                new ZombiePerception { HeardNoise = true, NoisePosition = P(20, 0), NoiseType = ZombieNoiseType.Gunshot, NoiseVolume = 1f },
+                nowMs: 200);
+            Assert.Equal(ZombieState.Investigating, zombie.State);
+            Assert.Equal(P(20, 0), zombie.LastKnownTargetPosition);
+
+            // Third noise at position C
+            ai.Update(zombie,
+                new ZombiePerception { HeardNoise = true, NoisePosition = P(30, 0), NoiseType = ZombieNoiseType.Vehicle, NoiseVolume = 1f },
+                nowMs: 300);
+            Assert.Equal(ZombieState.Investigating, zombie.State);
+            Assert.Equal(P(30, 0), zombie.LastKnownTargetPosition);
+
+            // Verify memory contains all three positions
+            Assert.Equal(3, zombie.LastKnownTargetPositions.Count);
+            Assert.Equal(P(30, 0), zombie.LastKnownTargetPositions[0]);
+            Assert.Equal(P(20, 0), zombie.LastKnownTargetPositions[1]);
+            Assert.Equal(P(10, 0), zombie.LastKnownTargetPositions[2]);
+        }
+
+        [Fact]
+        public void HearingMultiplierExtendsInvestigateTimeout()
+        {
+            var config = new ZombieAIConfig { InvestigateTimeoutMs = 6000, HearingMultiplier = 2.0f };
+            var ai = new ZombieAI(config);
+            var zombie = Zombie(P(0, 0));
+
+            ai.Update(zombie,
+                new ZombiePerception { HeardNoise = true, NoisePosition = P(10, 0) },
+                nowMs: 100);
+            Assert.Equal(ZombieState.Investigating, zombie.State);
+
+            // At 7000ms (6000 * 1.0) should still be investigating with multiplier 2.0 -> 12000ms
+            ai.Update(zombie, new ZombiePerception(), nowMs: 7000);
+            Assert.Equal(ZombieState.Investigating, zombie.State);
+
+            // At 13000ms should time out
+            ai.Update(zombie, new ZombiePerception(), nowMs: 13000);
+            Assert.Equal(ZombieState.Idle, zombie.State);
+        }
+
+        [Fact]
+        public void SneakingTargetNotSeenOutsideRevealDistance()
+        {
+            var config = new ZombieAIConfig { VisionDistance = 90f, SneakRevealDistance = 6f, SneakArcDeg = 100f };
+            var ai = new ZombieAI(config);
+            var zombie = Zombie(P(0, 0));
+
+            // Sneaking target at 50f distance, outside reveal distance, should not be seen
+            ai.Update(zombie,
+                new ZombiePerception { HasTarget = true, TargetPosition = P(50, 0), TargetDistance = 50f, CanSeeTarget = false, TargetSneaking = true },
+                nowMs: 100);
+
+            Assert.Equal(ZombieState.Idle, zombie.State);
+        }
+
+        [Fact]
+        public void SneakingTargetSeenWithinRevealDistance()
+        {
+            var config = new ZombieAIConfig { VisionDistance = 90f, SneakRevealDistance = 6f, SneakArcDeg = 100f };
+            var ai = new ZombieAI(config);
+            var zombie = Zombie(P(0, 0));
+
+            // Sneaking target at 3f distance, within reveal distance, should be seen
+            ai.Update(zombie,
+                new ZombiePerception { HasTarget = true, TargetPosition = P(3, 0), TargetDistance = 3f, CanSeeTarget = true, TargetSneaking = true },
+                nowMs: 100);
+
+            Assert.Equal(ZombieState.Chasing, zombie.State);
+        }
+
+        [Fact]
+        public void WorldPositionZeroIsOrigin()
+        {
+            Assert.Equal(0f, WorldPosition.Zero.X);
+            Assert.Equal(0f, WorldPosition.Zero.Y);
+            Assert.Equal(0f, WorldPosition.Zero.Z);
+        }
+
+        [Fact]
+        public void AiConfigPerformanceDefaults()
+        {
+            var config = new ZombieAIConfig();
+
+            Assert.Equal(250L, config.EngagedUpdateMs);
+            Assert.Equal(2000L, config.DistantIdleUpdateMs);
+            Assert.Equal(12, config.MaxUpdatesPerTick);
+            Assert.Equal(120f, config.DistantThreshold);
+        }
+
+        [Fact]
+        public void AiConfigPerformanceCustomValues()
+        {
+            var config = new ZombieAIConfig
+            {
+                EngagedUpdateMs = 100,
+                DistantIdleUpdateMs = 1000,
+                MaxUpdatesPerTick = 8,
+                DistantThreshold = 80f
+            };
+
+            Assert.Equal(100L, config.EngagedUpdateMs);
+            Assert.Equal(1000L, config.DistantIdleUpdateMs);
+            Assert.Equal(8, config.MaxUpdatesPerTick);
+            Assert.Equal(80f, config.DistantThreshold);
+        }
+
+        [Fact]
+        public void ZombieStatusLastAIUpdateMsDefaultsToZero()
+        {
+            var status = new ZombieStatus(1, ZombieType.Walker, P(0, 0), spawnTimeMs: 0);
+
+            Assert.Equal(0L, status.LastAIUpdateMs);
+        }
     }
 }

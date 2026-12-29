@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Extinction.Core;
 using GTA;
 using GTA.Math;
@@ -9,11 +10,13 @@ namespace Extinction.World.Events.Adapters
     internal sealed class RaidersWorldAdapter : IRaidersWorld
     {
         private readonly EventManager _manager;
-        private RelationshipGroup _raiderGroup;
-        private int _linkedPlayerGroup;
-        private bool _relationshipsReady;
+        private readonly HostileMotorizedAdapter _hostile;
 
-        public RaidersWorldAdapter(EventManager manager) { _manager = manager; }
+        public RaidersWorldAdapter(EventManager manager)
+        {
+            _manager = manager;
+            _hostile = new HostileMotorizedAdapter(manager);
+        }
 
         private RaidersConfig Raiders => _manager._raiders;
         private Logger Logger => _manager._context.Logger;
@@ -56,7 +59,7 @@ namespace Extinction.World.Events.Adapters
                 {
                     var ped = _manager.SpawnPed(model, pos, heading);
                     if (ped == null) continue;
-                    SetHostileToPlayer(ped);
+                    _hostile.ApplyHostileAttitude(ped);
                     try { Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true); } catch { }
                     try
                     {
@@ -83,26 +86,6 @@ namespace Extinction.World.Events.Adapters
                 catch { }
             }
             return null;
-        }
-
-        private void SetHostileToPlayer(Ped ped)
-        {
-            try
-            {
-                if (_raiderGroup == null) _raiderGroup = GTA.World.AddRelationshipGroup("EXT_RAIDERS");
-                ped.RelationshipGroup = _raiderGroup;
-
-                var player = GamePlayer.TryGetPed();
-                if (player == null || !player.Exists()) return;
-                int playerGroup = player.RelationshipGroup.Hash;
-                if (_relationshipsReady && _linkedPlayerGroup == playerGroup) return;
-
-                Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, Relationship.Hate, _raiderGroup.Hash, playerGroup);
-                Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, Relationship.Hate, playerGroup, _raiderGroup.Hash);
-                _linkedPlayerGroup = playerGroup;
-                _relationshipsReady = true;
-            }
-            catch (Exception ex) { Logger.Debug("Raider hostility setup failed: {0}", ex.Message); }
         }
 
         public int PickHeading() => _manager._rng.Next(360);
@@ -321,5 +304,32 @@ namespace Extinction.World.Events.Adapters
         public void Notify(string text) => _manager.NotifyEvent(text);
 
         public void Cue(string sound, string soundSet) => _manager.CueAudio(sound, soundSet);
+
+        // Shared hostile motorized seam (IHostileMotorizedWorld).
+        public Events.HostileMotorizedTuning GetHostileTuning()
+        {
+            var cfg = _manager._raiders;
+            return new Events.HostileMotorizedTuning
+            {
+                BlipEnabled = cfg.HostileBlipEnabled,
+                DeleteRangeM = cfg.HostileDeleteRangeM,
+                PedGroupMax = cfg.HostilePedGroupMax
+            };
+        }
+
+        public Blip CreatePedBlip(Ped ped) => _hostile.CreatePedBlip(ped);
+
+        public void SetBlipAlpha(Blip blip, int alpha) => _hostile.SetBlipAlpha(blip, alpha);
+
+        public void BindHostileGroup(Ped leader, IReadOnlyList<Ped> members, int maxMembers)
+        {
+            _hostile.BindGroup(leader, members, maxMembers);
+        }
+
+        public void ReleaseHostileGroup(Ped leader) => _hostile.ReleaseGroup(leader);
+
+        public bool IsInCombat(Ped ped) => _hostile.IsInCombat(ped);
+
+        public WorldPosition PedPos(Ped ped) => _hostile.PedPos(ped);
     }
 }

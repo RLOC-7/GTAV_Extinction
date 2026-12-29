@@ -59,8 +59,24 @@ namespace Extinction.Zombies
         private bool _hasPlayedZombieAudio;
         private int _zombieSoundsThisTick;
         private const int MaxZombieSoundsPerTick = 3;
+        private readonly List<string> _globalRecentSoundIds = new List<string>();
+        private const int MaxGlobalRecentSoundIds = 8;
         private readonly List<ZombieInstance> _screamAudioCandidates = new List<ZombieInstance>();
         private readonly List<ZombieInstance> _huntAudioCandidates = new List<ZombieInstance>();
+
+        /// <summary>
+        /// Records a sound ID played by any zombie so the same sound is not
+        /// repeated back-to-back across different zombies. Keeps a small ring
+        /// buffer; oldest entries drop off when <see cref="MaxGlobalRecentSoundIds"/>
+        /// is exceeded.
+        /// </summary>
+        private void RegisterGlobalSound(string soundId)
+        {
+            if (string.IsNullOrEmpty(soundId)) return;
+            _globalRecentSoundIds.Add(soundId);
+            while (_globalRecentSoundIds.Count > MaxGlobalRecentSoundIds)
+                _globalRecentSoundIds.RemoveAt(0);
+        }
 
         private RelationshipGroup _zombieRelationshipGroup;
         private bool _relationshipEstablished;
@@ -70,6 +86,13 @@ namespace Extinction.Zombies
         private Loot.LootManager _lootManager;
         private readonly Dictionary<int, Blip> _hunterBlips = new Dictionary<int, Blip>();
         private bool _hunterBlipEnabled;
+
+        // PR 6: desempenho - atualizacoes distribuídas de IA por zumbi
+        private long _engagedUpdateMs = 250;
+        private long _distantIdleUpdateMs = 2000;
+        private int _maxUpdatesPerTick = 12;
+        private float _distantThreshold = 120f;
+        private int _updateIndex;
 
         private bool PlayerHasMap()
         {
@@ -261,20 +284,43 @@ namespace Extinction.Zombies
         /// <summary>Hard global cap on the active population.</summary>
         public int MaxGlobal => _spawnerConfig.MaxGlobal;
 
-        /// <summary>Current spawn ceiling. With infection active the ceiling is
-        /// the hard global cap (the converted world decides density); otherwise
-        /// the director's day/night target clamped by the hard cap applies.</summary>
+        /// <summary>Number of living zombies currently active in the world.</summary>
+        public int ActivePopulation => AliveCount;
+
+        /// <summary>Number of spawn requests waiting in the pipeline or in-flight.</summary>
+        public int PendingPopulation
+        {
+            get
+            {
+                int queued = 0;
+                int pending = 0;
+                try { queued = _spawnPipeline.QueuedCount; } catch { }
+                try { pending = _spawnPipeline.HasPending ? 1 : 0; } catch { }
+                return queued + pending;
+            }
+        }
+
+        /// <summary>Day/night target population from the director, clamped by
+        /// <see cref="MaxGlobal"/>. When infection is active this is used as a
+        /// soft target instead of the hard cap, so the director still controls
+        /// density even while the world converts.</summary>
+        public int DesiredPopulation
+        {
+            get
+            {
+                var desired = _populationDirector?.DesiredPopulation ?? 0;
+                return Math.Max(0, Math.Min(desired, MaxGlobal));
+            }
+        }
+
+        /// <summary>Current spawn ceiling. The director's day/night target
+        /// clamped by the hard global cap applies regardless of infection state;
+        /// infection no longer bypasses the director entirely.</summary>
         public int TargetPopulation
         {
             get
             {
-                if (_infectionManager != null && _infectionManager.IsEnabled)
-                {
-                    return _spawnerConfig.MaxGlobal;
-                }
-
-                var desired = _populationDirector?.DesiredPopulation ?? 0;
-                return PopulationGate.ResolveCeiling(desired, _spawnerConfig.MaxGlobal);
+                return PopulationGate.ResolveCeiling(DesiredPopulation, MaxGlobal);
             }
         }
 
@@ -439,6 +485,13 @@ namespace Extinction.Zombies
             _targetScanIntervalMs = Math.Max(250, config.GetInt("Zombie", "TargetScanIntervalMs", 2000));
             _packCallRadius = Math.Max(0f, ReadFloat(config, "Zombie", "PackCallRadius", 30f));
             _hunterBlipEnabled = config.GetBool("Zombie", "HunterBlipEnabled", false);
+
+            // PR 6: desempenho - atualizacoes distribuídas de IA por zumbi
+            _engagedUpdateMs = Math.Max(100, config.GetInt("Zombie", "EngagedUpdateMs", 250));
+            _distantIdleUpdateMs = Math.Max(500, config.GetInt("Zombie", "DistantIdleUpdateMs", 2000));
+            _maxUpdatesPerTick = Math.Max(1, config.GetInt("Zombie", "MaxUpdatesPerTick", 12));
+            _distantThreshold = Math.Max(10f, ReadFloat(config, "Zombie", "DistantThreshold", 120f));
+            _updateIndex = 0;
 
             _lastSpawnAttemptMs = Environment.TickCount;
             _lastTelemetryMs = _lastSpawnAttemptMs;
@@ -1042,6 +1095,10 @@ namespace Extinction.Zombies
             try { hour = (float)GTA.World.CurrentTimeOfDay.TotalHours; } catch { }
             _zombieSoundsThisTick = 0;
 
+            var toUpdate = new List<ZombieInstance>();
+
+            // Primeira passagem: remover invalidos, sincronizar posicao e selecionar
+            // zumbis para atualizacao de AI completa (distribuida por tick)
             for (var i = _instances.Count - 1; i >= 0; i--)
             {
                 var instance = _instances[i];
@@ -1056,9 +1113,6 @@ namespace Extinction.Zombies
                     bool wasHorde = status.IsHordeMember;
                     int wasHordeId = status.HordeId;
                     RemoveAt(i);
-                    // The engine deleted this ped (streaming/mission cleanup):
-                    // re-queue only if the stale spot is still a legal spawn,
-                    // preserving horde membership so hordes don't thin out.
                     if (wasAlive && AliveCount < _spawnerConfig.MaxGlobal
                         && !IsSafePosition(lastPos) && !IsNearBuildable(lastPos)
                         && IsSpawnLegal(lastPos)
@@ -1069,6 +1123,7 @@ namespace Extinction.Zombies
                     continue;
                 }
 
+                // Sempre sincroniza do jogo para manter posicao atualizada (barato)
                 entity.SyncFromGame(nowMs);
                 if (status.State != ZombieState.Dead)
                 {
@@ -1077,6 +1132,39 @@ namespace Extinction.Zombies
                     if (onFire) status.Health = 0;
                 }
                 UpdateHunterBlip(status, entity.Ped, playerPos);
+
+                // Decide se este zumbi recebe AI completa neste tick
+                bool isEngaged = status.State == ZombieState.Investigating
+                    || status.State == ZombieState.Chasing
+                    || status.State == ZombieState.Attacking
+                    || status.State == ZombieState.Searching;
+
+                float distToPlayer = status.Position.DistanceTo(playerPos);
+                bool isDistant = distToPlayer > _distantThreshold;
+                long updateInterval = isEngaged ? _engagedUpdateMs
+                    : isDistant ? _distantIdleUpdateMs : _distantIdleUpdateMs;
+
+                bool dueForUpdate = Core.GameClock.ElapsedMs(nowMs, status.LastAIUpdateMs) >= updateInterval;
+
+                if (dueForUpdate)
+                {
+                    toUpdate.Add(instance);
+                    status.LastAIUpdateMs = nowMs;
+                }
+                else
+                {
+                    // Nao eh hora de atualizar AI completa: mantem estado minimo
+                    continue;
+                }
+            }
+
+            // Segunda passagem: atualizacao completa de AI apenas para os selecionados
+            int updated = 0;
+            for (var i = 0; i < toUpdate.Count && updated < _maxUpdatesPerTick; i++)
+            {
+                var instance = toUpdate[i];
+                var entity = instance.Entity;
+                var status = entity.Status;
 
                 var target = _targetSelector.ResolveTarget(instance, player, nowMs);
                 var perception = BuildPerception(instance, target, nowMs);
@@ -1170,7 +1258,7 @@ namespace Extinction.Zombies
                     _huntAudioCandidates.Add(instance);
                 }
 
-                var engaged = status.State == ZombieState.Investigating
+                var isEngagedNow = status.State == ZombieState.Investigating
                     || status.State == ZombieState.Chasing
                     || status.State == ZombieState.Attacking
                     || status.State == ZombieState.Searching;
@@ -1192,7 +1280,7 @@ namespace Extinction.Zombies
                     nowMs,
                     status,
                     playerPos,
-                    engaged,
+                    isEngagedNow,
                     false,
                     status.IsHordeMember,
                     lastSeenMs,
@@ -1211,7 +1299,7 @@ namespace Extinction.Zombies
                         nowMs,
                         status,
                         playerPos,
-                        engaged,
+                        isEngagedNow,
                         onScreen,
                         status.IsHordeMember,
                         lastSeenMs,
@@ -1219,10 +1307,19 @@ namespace Extinction.Zombies
                 }
                 if (shouldDespawn)
                 {
-                    entity.Delete();
-                    RemoveAt(i);
+                    RemoveAt(_instances.IndexOf(instance));
                 }
+                _population.RefreshPositions(new[] { status.Position });
+                updated++;
             }
+
+            // Se nao atualizamos todos os devidos, avanca o indice para o proximo tick
+            // pegar os restantes (round-robin leve)
+            if (toUpdate.Count > updated)
+            {
+                _updateIndex = (_updateIndex + 1) % _instances.Count;
+            }
+
             PlayScheduledZombieAudio(nowMs);
             RefreshPopulation();
         }
@@ -1243,19 +1340,26 @@ namespace Extinction.Zombies
         {
             if (!_zombieAudioEnabled) return;
 
-            // Gritos têm prioridade máxima: um por tick, respeitando o cooldown global.
+            // Gritos têm prioridade máxima: um por tick, respeitando o cooldown
+            // global e evitando repetição do mesmo som entre zumbis diferentes.
             if (_screamAudioCandidates.Count > 0
                 && ZombieAudioPolicy.CanPlay(
                     nowMs, _lastZombieAudioMs, _hasPlayedZombieAudio, _zombieAudioGlobalCooldownMs))
             {
                 var scream = _screamAudioCandidates[0];
                 _screamAudioCandidates.Clear();
-                if (scream.Entity.IsValid && scream.Entity.TryPlayScreamAudio(nowMs))
+                if (scream.Entity.IsValid
+                    && !ZombieAudioPolicy.IsRecentSound(
+                        scream.Entity.ScreamSpeech ?? string.Empty,
+                        _globalRecentSoundIds,
+                        MaxGlobalRecentSoundIds)
+                    && scream.Entity.TryPlayScreamAudio(nowMs))
                 {
                     scream.Entity.Status.PendingScreamAudio = false;
                     _lastZombieAudioMs = nowMs;
                     _hasPlayedZombieAudio = true;
                     _zombieSoundsThisTick++;
+                    RegisterGlobalSound(scream.Entity.ScreamSpeech);
                 }
             }
             else
@@ -1265,7 +1369,7 @@ namespace Extinction.Zombies
 
             // Sons de caça: até MaxZombieSoundsPerTick por tick, respeitando
             // o cooldown individual de cada zumbi (CanPlayHuntAudio já filtra
-            // pelo intervalo de 5s por zumbi).
+            // pelo intervalo de 5s por zumbi) e evitando repetição global.
             for (var i = 0; i < _huntAudioCandidates.Count && _zombieSoundsThisTick < MaxZombieSoundsPerTick; i++)
             {
                 var hunt = _huntAudioCandidates[i];
@@ -1276,6 +1380,7 @@ namespace Extinction.Zombies
                     // Atualiza o cooldown global apenas para evitar spam absoluto.
                     _lastZombieAudioMs = nowMs;
                     _hasPlayedZombieAudio = true;
+                    RegisterGlobalSound("PAIN");
                 }
             }
             _huntAudioCandidates.Clear();
@@ -1612,7 +1717,7 @@ namespace Extinction.Zombies
                 return;
             }
 
-            _noiseManager.Emit(NoiseType.Scream, status.Position, typeConfig.ScreamRadius);
+            _noiseManager.Emit(Extinction.Noise.NoiseType.Scream, status.Position, typeConfig.ScreamRadius);
             status.NextScreamMs = nowMs + typeConfig.ScreamCooldownMs;
             status.HasScreamCooldown = true;
             QueueScreamAudio(instance);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Extinction.Core;
 using GTA;
 using GTA.Math;
@@ -29,6 +30,9 @@ namespace Extinction.Zombies
         private bool _hasPlayedHuntAudio;
         private bool _hasMutedSpeech;
         private bool _hasSpeechResumeWindow;
+        private string _lastPlayedSoundId;
+        private readonly List<string> _recentSoundIds = new List<string>();
+        private const int MaxRecentSoundIds = 4;
         private bool _hasLastChaseTask;
         private bool _hasLastNavTask;
         private bool _feeding;
@@ -388,6 +392,7 @@ namespace Extinction.Zombies
         private void TryPlayAttackImpact()
         {
             if (string.IsNullOrWhiteSpace(AttackImpactSound)) return;
+            if (ZombieAudioPolicy.IsRecentSound(AttackImpactSound, _recentSoundIds, MaxRecentSoundIds)) return;
             try
             {
                 Function.Call(
@@ -398,6 +403,7 @@ namespace Extinction.Zombies
                     0,
                     0,
                     0);
+                RegisterPlayedSound(AttackImpactSound);
             }
             catch (Exception ex)
             {
@@ -408,6 +414,7 @@ namespace Extinction.Zombies
         private void TryPlayDeathMoan()
         {
             if (string.IsNullOrWhiteSpace(DeathMoanSound)) return;
+            if (ZombieAudioPolicy.IsRecentSound(DeathMoanSound, _recentSoundIds, MaxRecentSoundIds)) return;
             try
             {
                 Function.Call(
@@ -418,6 +425,7 @@ namespace Extinction.Zombies
                     0,
                     0,
                     0);
+                RegisterPlayedSound(DeathMoanSound);
             }
             catch (Exception ex)
             {
@@ -437,17 +445,19 @@ namespace Extinction.Zombies
             if (Core.GameClock.ElapsedMs(nowMs, _lastIdleMoanMs) < IdleMoanIntervalMs) return false;
             if (_random.NextDouble() > IdleMoanChance) return false;
 
+            var sound = !string.IsNullOrWhiteSpace(ScreamSpeech) ? ScreamSpeech : "PAIN_LOW";
+            if (ZombieAudioPolicy.IsRecentSound(sound, _recentSoundIds, MaxRecentSoundIds)) return false;
+
             _lastIdleMoanMs = nowMs;
             try
             {
-                // Use a pain/groan sound as idle moan; varies by type via ScreamSpeech if available.
-                var sound = !string.IsNullOrWhiteSpace(ScreamSpeech) ? ScreamSpeech : "PAIN_LOW";
                 Function.Call(
                     Hash.PLAY_PED_AMBIENT_SPEECH_NATIVE,
                     Ped,
                     sound,
                     "SPEECH_PARAMS_FORCE_NORMAL",
                     0);
+                RegisterPlayedSound(sound);
                 return true;
             }
             catch (Exception ex)
@@ -556,8 +566,12 @@ namespace Extinction.Zombies
         /// </summary>
         private void MaybeMuteSpeech(long nowMs)
         {
+            // Be conservative with STOP_PED_SPEAKING so third-party audio
+            // mods (e.g. WalkersSounds) are not silenced inadvertently. Only
+            // mute when audio is explicitly disabled for this zombie or the
+            // global audio flag is off.
             bool shouldMute = !AudioEnabled || MuteSpeech;
-            if (!shouldMute || (SpeechMuteMs <= 0 && AudioEnabled)) return;
+            if (!shouldMute) return;
             if (_hasSpeechResumeWindow)
             {
                 if (Core.GameClock.ElapsedMs(nowMs, _speechResumeUntilMs) < 0) return;
@@ -593,12 +607,17 @@ namespace Extinction.Zombies
         {
             if (!CanPlayHuntAudio(nowMs)) return false;
 
+            // Hunt audio uses PAIN; avoid repeating the same sound back-to-back.
+            const string huntSoundId = "PAIN";
+            if (ZombieAudioPolicy.IsRecentSound(huntSoundId, _recentSoundIds, MaxRecentSoundIds)) return false;
+
             try
             {
                 Function.Call(Hash.PLAY_PAIN, Ped, 8, 0, 0);
                 Function.Call(Hash.PLAY_FACIAL_ANIM, Ped, "burning_1", "facials@gen_male@base");
                 _lastAudioMs = nowMs;
                 _hasPlayedHuntAudio = true;
+                RegisterPlayedSound(huntSoundId);
                 return true;
             }
             catch (Exception ex)
@@ -608,6 +627,21 @@ namespace Extinction.Zombies
             }
         }
 
+        /// <summary>
+        /// Records a played sound ID so the same sound is not repeated
+        /// back-to-back. Keeps a small ring buffer; oldest entries drop off
+        /// when <see cref="MaxRecentSoundIds"/> is exceeded.
+        /// </summary>
+        private void RegisterPlayedSound(string soundId)
+        {
+            if (string.IsNullOrEmpty(soundId)) return;
+            if (_lastPlayedSoundId == soundId) return;
+            _recentSoundIds.Add(soundId);
+            while (_recentSoundIds.Count > MaxRecentSoundIds)
+                _recentSoundIds.RemoveAt(0);
+            _lastPlayedSoundId = soundId;
+        }
+
         public bool TryPlayScreamAudio(long nowMs)
         {
             if (!AudioEnabled || !PlayAudio || !IsValid || Ped.IsDead
@@ -615,6 +649,9 @@ namespace Extinction.Zombies
             {
                 return false;
             }
+
+            // Avoid repeating the same scream ID back-to-back.
+            if (ZombieAudioPolicy.IsRecentSound(ScreamSpeech, _recentSoundIds, MaxRecentSoundIds)) return false;
 
             try
             {
@@ -634,6 +671,7 @@ namespace Extinction.Zombies
                         : ScreamSpeechParam,
                     0);
                 Function.Call(Hash.PLAY_FACIAL_ANIM, Ped, "burning_1", "facials@gen_male@base");
+                RegisterPlayedSound(ScreamSpeech);
                 return true;
             }
             catch (Exception ex)

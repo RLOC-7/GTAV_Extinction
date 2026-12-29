@@ -65,7 +65,7 @@ namespace Extinction.Shelter
         {
             new Buildable("BUILD_WALL", "Parede", false, 30f, "cs4_02_sydoor004", "prop_fncsec_01", "prop_barrier_work01"),
             new Buildable("BUILD_BARRICADE", "Barricada", false, 30f, "prop_barier_conc_05b", "prop_barrier_work06b", "prop_roadcone02"),
-            new Buildable("BUILD_STAIRS", "Escada", false, 30f, "bh1_39_stairrailing", "prop_barrier_work01"),
+            new Buildable("BUILD_STAIRS", "Escada", false, 30f, "cs6_01_247_market_railing", "prop_barrier_work01"),
             new Buildable("BUILD_DOOR", "Portão", true, 30f, "prop_ld_garaged_01", "prop_barrier_work01"),
             new Buildable("BUILD_IRONGATE", "Portão de ferro", true, 30f, 4f, "prop_gate_prison_01", "prop_fncsec_01", "prop_barrier_work01"),
             new Buildable("BUILD_FENCEGATE", "Portão de grade", true, 30f, "prop_fnclink_09gate1", "prop_barrier_work01"),
@@ -73,7 +73,7 @@ namespace Extinction.Shelter
             new Buildable("BUILD_WOODENBRIDGE", "Ponte de pallet", false, 30f, "bkr_prop_coke_pallet_01a", "cs1_11b_bridge_sml", "prop_barrier_work01"),
             new Buildable("BUILD_SANDYFENCE", "Cerca", true, 30f, "prop_fnclink_03c", "prop_fncwood_01a", "prop_barrier_work01"),
             new Buildable("BUILD_FENCE", "Cerca de madeira", false, 30f, "prop_fncwood_01a", "prop_barrier_work01"),
-            new Buildable("BUILD_IRONGRILLE", "Grade de ferro", false, 30f, "prop_fnclink_02gate01", "prop_fncsec_04", "prop_barrier_work01"),
+            new Buildable("BUILD_IRONGRILLE", "Grade de ferro", false, 30f, "cs6_04_temp_fence_01", "cs6_04_temp_fence_01", "cs6_04_temp_fence_01"),
             new Buildable("BUILD_WEAPONCRATE", "Caixa de armas", false, true, 30f, "prop_box_wood05a", "prop_crate_01a", "prop_barrier_work01"),
             new Buildable("BUILD_CAMPFIRE", "Fogueira", false, 30f, "prop_beach_fire", "prop_barrier_work01"),
             new Buildable("BUILD_WOODENBARRICADE", "Barricada de madeira", false, 30f, "prop_fncwood_16b", "prop_fncwood_01a", "prop_barrier_work01"),

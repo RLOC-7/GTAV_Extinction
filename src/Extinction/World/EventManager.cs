@@ -46,6 +46,7 @@ namespace Extinction.World
         internal RaidersConfig _raiders = new RaidersConfig();
         internal HuntersConfig _hunters = new HuntersConfig();
         internal ConvoyConfig _convoy = new ConvoyConfig();
+        internal string _hostileRelationshipGroup = HostileMotorizedPolicy.DefaultRelationshipGroup;
         internal WeaponHash[] _raiderGuns = new WeaponHash[0];
         internal WeaponHash[] _convoyGuns = new WeaponHash[0];
         internal SupplyDropConfig _dropConfig = new SupplyDropConfig();
@@ -73,6 +74,7 @@ namespace Extinction.World
             _raiders = config.Raiders;
             _hunters = config.Hunters;
             _convoy = config.Convoy;
+            _hostileRelationshipGroup = config.HostileRelationshipGroup;
             _dropConfig = config.Drop;
             _heliConfig = config.Helicopter;
             _raiderGuns = config.RaiderGuns;

@@ -9,7 +9,7 @@ namespace Extinction.World.Events
     /// noise and notifications. The production implementation lives in the
     /// scheduler (EventManager); tests use fakes with null entity tokens.
     /// </summary>
-    public interface IConvoyWorld
+    public interface IConvoyWorld : IHostileMotorizedWorld
     {
         /// <summary>Live convoy lifetime.</summary>
         long GetLifeMs();
@@ -56,6 +56,9 @@ namespace Extinction.World.Events
         /// <summary>Creates the cargo blip; null when the cargo is gone or creation failed.</summary>
         Blip CreateCargoBlip(Vehicle cargo);
 
+        /// <summary>Creates an escort-vehicle hostile blip; null on failure.</summary>
+        Blip CreateHostileVehicleBlip(Vehicle veh);
+
         /// <summary>Deletes a convoy blip.</summary>
         void DeleteBlip(Blip blip);
 
@@ -73,9 +76,6 @@ namespace Extinction.World.Events
 
         /// <summary>True when a trooper exists and is not dead (null-safe).</summary>
         bool IsAlivePed(Ped ped);
-
-        /// <summary>True when a trooper sits in a vehicle (exception-safe false, matching the legacy combat loop).</summary>
-        bool IsInVehicle(Ped ped);
 
         /// <summary>Orders a trooper out of its vehicle (null/dead-safe).</summary>
         void DismountPed(Ped ped);

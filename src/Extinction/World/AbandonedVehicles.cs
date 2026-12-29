@@ -49,6 +49,19 @@ namespace Extinction.World
         {
             var cfg = _context.Configuration;
             _enabled = cfg.GetBool("Abandoned", "Enabled", true);
+
+            // Dead world takes precedence: no abandoned cars (and no skater
+            // drivers) while the world is being emptied.
+            try
+            {
+                var deadWorld = _context.Services.Resolve<World.ApocalypseProfile>();
+                if (deadWorld != null && deadWorld.IsDeadWorldActive)
+                {
+                    _enabled = false;
+                    Logger.Info("Abandoned vehicles disabled: dead world is active.");
+                }
+            }
+            catch { }
             _targetCount = Math.Max(0, cfg.GetInt("Abandoned", "Count", 6));
             _ringMin = Math.Max(20f, (float)cfg.GetDouble("Abandoned", "RingMin", 60.0));
             _ringMax = Math.Max(_ringMin + 10f, (float)cfg.GetDouble("Abandoned", "RingMax", 120.0));
@@ -291,6 +304,28 @@ namespace Extinction.World
                         _alarmed.Add(veh.Handle);
                 }
                 catch { }
+                // Adicionar motorista ao veículo para evitar veículos "fantasma" sem ped
+                try
+                {
+                    var pedModel = new Model("a_m_y_skater_01");
+                    pedModel.Request(1000);
+                    if (pedModel.IsLoaded)
+                    {
+                        var ped = Function.Call<Ped>(Hash.CREATE_PED, pedModel.Hash,
+                            veh.Position.X, veh.Position.Y, veh.Position.Z, veh.Heading, true, false);
+                        if (ped != null && ped.Exists())
+                        {
+                            Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, veh, -1); // Assento do motorista
+                            Function.Call(Hash.SET_PED_AS_NO_LONGER_NEEDED, ped);
+                        }
+                    }
+                    pedModel.MarkAsNoLongerNeeded();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Could not create ped driver for vehicle: {0}", ex.Message);
+                }
+
                 Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true);
                 _vehicles.Add(veh);
                 _vehicleCategory[veh.Handle] = category.Name;

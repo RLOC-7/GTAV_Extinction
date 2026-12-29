@@ -65,9 +65,20 @@ Game-state-free infrastructure, designed to run without GTA V:
   relationship/visuals and handles death/despawn. It also exposes
   `ConvertPed(Ped)` — the in-place conversion of an existing civilian into a
   tracked zombie (relationship group, cleared tasks, zombie FSM) with
-  `IsPedConverted(Ped)` lookup and handle tracking. The target population is the
-  `MaxGlobal` cap while infection is enabled, otherwise the minimum of the
-  global cap and the plugged-in `IPopulationDirector`.
+  `IsPedConverted(Ped)` lookup and handle tracking.
+- **Population targets (unified):**
+  - `MaxGlobal`: hard absolute cap on active zombies.
+  - `DesiredPopulation`: day/night target from `IPopulationDirector`, clamped to
+    `MaxGlobal`; applies regardless of infection state (infection no longer
+    bypasses the director entirely).
+  - `ActivePopulation`: living zombie count (`AliveCount`).
+  - `PendingPopulation`: queued + in-flight spawn requests.
+  - `TargetPopulation`: effective spawn ceiling = `PopulationGate.ResolveCeiling(DesiredPopulation, MaxGlobal)`.
+  - `AvailableSpawnHeadroom`: `MaxGlobal - ActivePopulation - PendingPopulation` free slots.
+  - Infection conversion budget now uses `TargetPopulation` instead of `MaxGlobal`,
+    so horde/day-night targeting still applies while infection is active.
+  - The director's target never deletes existing zombies when it drops; it only
+    stops new conversions/spawns until the active count settles.
 - `ZombieSight`: pure acquisition rules — acquisition is **proximity-based**: a
   zombie acquires the player anywhere inside `VisionDistance`, with no line-of
   -sight requirement, so urban zombies never freeze behind buildings.
@@ -77,6 +88,32 @@ Game-state-free infrastructure, designed to run without GTA V:
 - `ZombieStatus`, `ZombiePerception`, `ZombieAIConfig`: pure per-zombie state
   and perception; `ZombieDespawnPolicy` gained an `isImportant` flag so horde
   members bypass far-cull while alive (converted civilians cull like any other).
+- **Perception improvements (PR 4):**
+  - `ZombiePerception` now carries `NoiseType` (Footsteps, Gunshot, Vehicle,
+    Scream, Impact), `NoiseVolume` (0..1) and `TargetSneaking` flag, so the AI
+    can react differently to a distant gunshot vs. nearby footsteps.
+  - `ZombieAIConfig` gained `HearingMultiplier` (Runner hears farther, Soldier
+    hears less), `VisionMultiplier` (Soldier sees farther, Brute sees less) and
+    `MemorySize` (how many last-known positions to remember, default 3).
+  - `ZombieStatus` now keeps a list of `LastKnownTargetPositions` (newest first)
+    instead of a single position, plus `LastHeardNoiseType`/`Position`/`Ms` and
+    `TargetWasSneaking`.
+  - `ZombieAI` investigates known positions round-robin instead of walking
+    straight to one spot, redirects to a new noise mid-investigation, and
+    sneaking targets outside `SneakRevealDistance` are not noticed.
+- **Performance (PR 6):**
+  - `ZombieAIConfig` gained `EngagedUpdateMs` (default 250ms), `DistantIdleUpdateMs` (default 2000ms),
+    `MaxUpdatesPerTick` (default 12) and `DistantThreshold` (default 120m).
+  - `ZombieStatus` gained `LastAIUpdateMs` to track when each zombie's AI was
+    last updated, enabling per-zombie update cadence.
+  - `ZombieManager.UpdateZombies()` now updates AI in a distributed fashion:
+    engaged zombies (investigating/chasing/attacking/searching) update every
+    `EngagedUpdateMs`; idle distant zombies update every `DistantIdleUpdateMs`;
+    at most `MaxUpdatesPerTick` zombies get full AI per tick. Non-selected
+    zombies still get `SyncFromGame()` and health checks but skip the AI state
+    machine, saving CPU when many zombies are idle or far from the player.
+  - `InfectionManager` conversion budget now uses `TargetPopulation` instead of
+    `MaxGlobal`, so horde/day-night targeting still applies during infection.
 - `ZombieEntity`: SHVDN adapter translating AI state into ped tasks; idle peds
   wander instead of standing still (the one-shot wander is re-issued on a ~6s
   timer so idle zombies keep milling).
@@ -97,6 +134,21 @@ Game-state-free infrastructure, designed to run without GTA V:
 - While enabled, infection **replaces the population gate**: ambient density is
   bounded by `MaxGlobal` alone; the day/night director still only governs
   horde spawn chance and director-horde headroom.
+- **Ambient civilian leak prevention (PR 1):**
+  - `MaxVisibleSweeps` (`[Infection]`, default `4`): an eligible civilian that
+    remains visible (`IS_ENTITY_ON_SCREEN`) and unconverted for N consecutive
+    sweeps is removed gradually, avoiding both instant pop-out and indefinite
+    persistence. Mission-critical peds, survivors, animals and protected
+    positions are never touched.
+  - `MaxSpeedRadiusBonus` / `SpeedThresholdMps` (`[Infection]`): when the
+    player moves faster than the threshold (sprinting or driving), the scan
+    radius is expanded so newly reached areas are screened sooner instead of
+    waiting for the next fixed cadence. Logic lives in pure
+    `InfectionPolicy.EffectiveScanRadius`.
+  - Per-sweep handle dedup: a `HashSet` of processed ped handles prevents
+    double-processing within the same sweep.
+  - Full per-sweep telemetry logged at `DEBUG`: screened, elegibles,
+    protected, deferred, converted, budget, deleted, lingeringRemoved.
 
 ### 5. Noise (`Extinction.Noise`)
 - `NoiseManager`: `IGameSystem` (Slow tick) that samples player state
@@ -110,6 +162,18 @@ Game-state-free infrastructure, designed to run without GTA V:
 - Zombie voice cues use spatial ped speech and pain natives, gated by
   `[Audio] Enabled` and a shared cooldown. Screamer audio is queued with its
   gameplay `NoiseEvent`, so voice volume cannot change AI attraction.
+- **Contextual vehicle noise (PR 5):**
+  - `VehicleIdleRadius`/`VehicleIdleCooldownMs`: engine running, stopped
+    (meters / ms).
+  - `VehicleAccelRadius`/`VehicleAccelCooldownMs`: gaining speed
+    (1–20 m/s).
+  - `VehicleSpeedRadius`/`VehicleSpeedCooldownMs`: cruising at >= 20 m/s.
+  - `VehicleHonkRadius`/`VehicleHonkCooldownMs`: horn honk.
+  - `VehicleCrashRadius`/`VehicleCrashCooldownMs`: collision detected
+    (`HAS_ENTITY_COLLIDED_WITH_ANYTHING`).
+  - Each state has its own cooldown and radius, so acceleration, speeding,
+    honking and crashing emit distinct events instead of a single
+    "started moving" event. All radii scale with the stealth scale.
 
 ### 6. Horde (`Extinction.Horde`)
 - `HordeManager`: `IGameSystem` (Regular tick) that derives hordes, maintains
@@ -170,7 +234,7 @@ are present the new key wins.
 
 ### 9. Loot (`Extinction.Loot`)
 
-- `LootManager` (`EveryFrame`): tabelas `[Loot.*]`, spots `[LootSpot.*]`/`[ShelfSpot.*]` + dinâmicos (`AddDynamicSpot`), prompt `E` por proximidade, `TryRepair`, save de spots.
+- `LootManager` (`EveryFrame`): tabelas `[Loot.*]`, spots `[LootSpot.*]`/`[ShelfSpot.*]` + dinâmicos (`AddDynamicSpot`), prompt `E` por proximidade, `TryRepair`, save de spots. Prateleiras 24/7 (`v_ret_247shelves01..05`) são detectadas como props no mundo via `ShelfLootPolicy` puro (chave por modelo+posição arredondada, raio de interação, `CannedFood` 70% / `WaterBottle` 30%, 1x por sessão); o scan de props é limitado por `[Loot] ShelfScanMs/ShelfScanRadius` e reaproveita a animação `Robbery`.
 - `InventoryManager` é uma fachada sobre o inventário/equipamentos canônicos de `SurvivalManager`; `InventoryHud` integra os oito slots equipáveis à mochila e oferece Mochila/Skills/Craft/Conquistas. Os cinco acessos rápidos referenciam itens reais do inventário e são persistidos em `[QuickSlots]` no save de survival; armas/munição passam pela mochila e slots antes de uso. O progresso exibido nas conquistas é derivado dos contadores de progressão, seguidores e abrigo existentes (`AchievementProgressPolicy`), sem importar recompensas ou requisitos incompatíveis do preview. `WeaponLootPolicy` planeja armazenamento de armas sem exceder peso/limite; arsenal legado é migrado do ped para a mochila, mantendo equipadas; `Recipe`/`CraftingPolicy` puros (desconto, `Basic` vs bancada); `ItemIcons`/`ItemIconCache` (PNG com fallback texto); `InventoryWeight`/`InventoryLabels` puros.
 
 ### 10. Shelter (`Extinction.Shelter`)
@@ -185,6 +249,7 @@ are present the new key wins.
 ### 12. World (`Extinction.World`)
 
 - `EventManager` (`Regular`): supply drop (Titan + queda física + tiers), comboio invasor, heli, looters, rescue, raiders (MK2 de Altruist) + políticas puras (`EventPolicy`, `SupplyDropPolicy`, `HeliPolicy`, ...); dispara por chance/cooldown `[Events]`, `event <nome>` força. Scheduler em decomposição: `World/Events/IWorldEvent` é o contrato (`OutbreakEvent` + seam `IOutbreakSpawns`, `LootersEvent` stateful com `Fire/Update/ActiveCount/Reset` + seam `ILootersWorld`, `RescueEvent` com casos + seam `IRescueWorld`, `HuntersEvent` com esquadrão motorizado + tuning ao vivo (`HuntersFireTuning/HuntersUpdateTuning`) + seam `IHuntersWorld`, `ConvoyEvent` com formação/rota/fuga + seam `IConvoyWorld`, `HelicopterEvent` com recon/queda + seam `IHelicopterWorld`, `SupplyDropEvent` com flyby/queda/pouso/evac (blips em `AirdropBlips`, evacuação em `AirdropEvac`, guardas/hostis em `AirdropGuards`, voo/queda em `AirdropFlight`) + seam `ISupplyDropWorld` e `DropGround` puro sobre `IDropProbes`, `RaidersEvent` com HQ persistente + raid + seam `IRaidersWorld`. Decomposição concluída: `EventManager` é puro scheduler (chance/cooldown/gates + despacho incondicional com isolamento por evento), os seams de mundo vivem em `World/Events/Adapters/*Adapter.cs` (um arquivo por evento) e a leitura do INI vive em `World/Events/EventConfigLoader.cs` (`EventConfig` + defaults/clamps, testável sem GTA); `ITickableWorldEvent` (`ActiveCount`/`Update`/`Reset`) é o contrato dos 7 eventos com estado, então `Update`/`Shutdown` iteram uma lista de registro em vez de um bloco por evento; `ActiveEvent`/`CleanupActive`/`_active` removidos.
+- `HostileMotorizedPolicy` (puro) + `HostileMotorizedAdapter`: lógica hostil compartilhada por Hunters/Raiders/Convoy (`IHostileMotorizedWorld`) — relação hostil (`EXT_HOSTILES` configurável), `SET_PED_ALERTNESS` FullyAlert, AlwaysFight/CanFightArmed, `PedGroup` por líder (limite `HostilePedGroupMax`), blips dinâmicos por ped/veículo (alpha alterna a pé/embarcado/motorista vivo/oculto no comboio até revelar) e limpeza de peds a pé além de `HostileDeleteRangeM` (motorista só dirige fora de combate). Chaves `[Events] HostileBlipEnabled/HostilePedGroupMax/HostileRelationshipGroup` e `[Event.*] HostileDeleteRangeM` lidas no init do `EventManager`.
 - `VehicleGarage` (`Regular`): 10 slots `Stored`/`Active` com tracking de handle, medidor `prop_parknmeter_01`, blips por tipo, anti-dupe; `VehicleGarageSave` + `GaragePolicy` puros; save `extinction_vehicles.ini`.
 - `VehicleStorageManager` (`Regular`): inventário por veículo vinculado ao handle/placa+modelo. Qualquer veículo próximo pode receber itens (auto-vínculo imediato `placa|modelo → StorageId` na criação); veículos salvos na garagem preservam o inventário entre sessões via `StorageId` no slot da garagem. 1000 slots totais, sem limite de peso, armas como instâncias únicas (tint + acessórios) e itens/munição empilhados (munição até 9999). Save `extinction_vehicle_storages.ini` com `.bak`, `SaveVersion` e recusa de versão futura; `VehicleStorageCompoundSave` (formato composto de storages + mapas), `VehicleStorageSave` e `VehicleStoragePolicy` puros e testados. `MarkDirty` e `VehicleStorageHud.OpenForVehicle` gravam imediatamente (sem janela de 5 s), com log `Info` do caminho e `Warning` em falha; `LoadAll` usa fallback `.bak`; `GetOrCreateForVehicle` recupera por `placa|modelo`, metadados `Plate`+`ModelHash` ou storage órfão com itens do mesmo `ModelHash` antes de gerar novo GUID. `AbandonedVehicles` atribui placa determinística (`EXT#####`) a veículos de spot fixo para que o vínculo sobreviva a `reloadscripts`.
 - `FrontendHudBase`: motor de desenho frontend compartilhado por `InventoryHud` e `VehicleStorageHud` (canvas virtual 1920×1080 com origem/escala centrais, `FrontendToSpriteScale = 1280/1920`, `FrontendPanel`, `FrontendBorder`, `DrawFrontendSlot`, `DrawFrontendIcon` e paleta `Front*`), garantindo que grades, textos e ícones sejam idênticos entre mochila e veículo.
@@ -194,6 +259,7 @@ are present the new key wins.
 - `InventoryWeight`: mochila equipada no slot de `EquipmentSlotType.Backpack` persiste no save de equipamentos e eleva a capacidade para 60 kg (`BaseCapacityKg 30 + BackpackEquippedKg 30`) e +50 slots por item (`MaxPerItem`), além do bônus de skills.
 - `ShopManager` (`Regular`): 40 `[Shop.*]` com portas trancadas (gazua 50%), loot por tipo, blip 100/130m, zumbis próximos; `ShopPolicy` + `ShopSave` puros; save `extinction_shops.ini`.
 - `ApocalypseProfile` (`EveryFrame`): densidades zeradas, limpeza de tráfego/polícia, trens parados, dispatch bloqueado; restaura no shutdown. `DistantTraffic`/`AbandonedVehicles`/`AnimalSpawner` complementam vida distante.
+- `DeadWorldPolicy` (puro) + `DeadWorldConfig`: modo mundo morto independente da infecção, lido da seção `[DeadWorld]` do ini. Regras puras de deletar/manter ped (player, mission, zumbi, sobrevivente, animal, cadáver e veículo do player ficam; civil solto some), veículo (trânsito com motorista NPC vai; parado/player/mission/fica), avião e trem. Suporta `GlobalCleanupRadiusM` (limpeza ampliada), `DeleteOnScreenVehicles` (whitelist obrigatória) e desliga `AbandonedVehicles` (incluindo o motorista skater), `DistantTraffic` e `AnimalSpawner` quando ativo. Exposto via `ApocalypseProfile.IsDeadWorldActive` para consulta dos demais sistemas.
 - `BlackoutManager` (helper estático, sem `IGameSystem`): aplica o blackout via `SET_ARTIFICIAL_LIGHTS_STATE` (cidade escura) mantendo `SET_ARTIFICIAL_VEHICLE_LIGHTS_STATE` isento (faróis/sirenes funcionam); mapeamento puro em `Debug/BlackoutPolicy.cs`; toggle no F10 persistido em `extinction_system.ini`; chamado só em toggle/load/shutdown, nunca por frame.
 
 ### 13. Progression (`Extinction.Progression`)

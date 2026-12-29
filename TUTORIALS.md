@@ -177,9 +177,9 @@ o chat) e sempre começam com a barra `/` e o prefixo `extinction`.
 | `/extinction iron` | Toma sulfato ferroso: +10% sangue/10s por 60s. |
 | `/extinction inv` | Mostra o inventário (comida, água, remédios, balas). |
 | `/extinction event [supplydrop\|outbreak\|convoy\|helicopter\|looters\|rescue\|raiders]` | Força um evento de mundo (também ocorrem sozinhos por chance/cooldown em `[Events]`). |
-| Saqueadores de base | Esquadrão Merryweather de 4 no INSURGENT blindado parte do Camp Altruist e invade sua base; base com 8 de guarnição + caixas militar/médica (blip vermelho). Chaves `Raiders*` no `[Events]`. | — |
-| Comboio invasor | CRUSADER + BARRACKS lotados e armados (MK2) invadem a tenda; desembarcam e atacam; blip vermelho; expira em ~10min. | — |
-| Mundo morto | Sem trens (removidos, sem buzina), sem dispatch de emergência (sem sirenes em mortes), trânsito/pedestres só somem fora de vista. Tudo restaura ao descarregar. | — |
+| Saqueadores de base | Esquadrão Merryweather de 4 no INSURGENT blindado parte do Camp Altruist e invade sua base; base com 8 de guarnição + caixas militar/médica (blip vermelho). Chaves `Raiders*` no `[Events]`. Inimigos a pé aparecem com blip vermelho individual e agem em grupo (`HostileBlipEnabled/HostilePedGroupMax`). | — |
+| Comboio invasor | CRUSADER + BARRACKS lotados e armados (MK2) invadem a tenda; desembarcam e atacam; blip vermelho; expira em ~10min. Blips hostis individuais só aparecem após revelar/alertar o comboio; escolta em grupos por veículo. | — |
+| Mundo morto | Sem trens (removidos, sem buzina), sem dispatch de emergência (sem sirenes em mortes), trânsito/pedestres só somem fora de vista. Ative com `[DeadWorld] Enabled=true` (independente da infecção) para ruas vazias; `GlobalCleanupRadiusM` amplia a limpeza, `DeleteOnScreenVehicles=true` remove veículos com motorista NPC mesmo na tela (pode apagar o que você está mirando). Tudo restaura ao descarregar. | — |
 | `/extinction survivors` | Mostra sobreviventes ativos e seguidores. |
 
 > **Infecção do player:** cada mordida rola sangramento (35%) e infecção (25%).
@@ -234,7 +234,7 @@ arquivo `.ini` (chaves `[Debug]`). Os padrões são:
 | --- | --- | --- |
 | `F10` | Menu único do sistema: infecção global on/off, blackout, Veículos (10 slots), Party, HUD e Administração (Zumbis, Eventos, Player, Itens, Mundo). Eventos mostra status ao vivo (`[OFF]`, `ativo N`, cooldown em s) e permite forçar o spawn. | `SystemKey` (`[Debug]`) |
 | `E` na loja trancada | Portas trancadas abrem com gazua (consome 1, 50% por tentativa; persiste); sem gazua = "Trancada!". Blip branco a 100m; loot por tipo dentro. | — |
-| `E` | Perto de seguidor: abre ordens (`1` seguir, `2` guardar, `3` aguardar, `4` dispensar). Perto de NPC: recruta (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio ou ponto fixo próximo (1x cada). | `LootKey` (`[Loot]`) |
+| `E` | Perto de seguidor: abre ordens (`1` seguir, `2` guardar, `3` aguardar, `4` dispensar). Perto de NPC: recruta (máx 8) ou abre loja do trader. Perto da tenda/bancada: abre o painel. Perto de peça: porta/portão tranca-destranca (`Shift+E` edita posição). Senão: saqueia corpo, veículo vazio, ponto fixo ou prateleira 24/7 próxima (1x cada; prateleira rende 1 item por sessão, 70% comida enlatada / 30% água limpa, com animação de furto). | `LootKey` (`[Loot]`) |
 | `G` / `1`-`4` | Ordem em massa aos seguidores próximos (`[Survivors] OrderRadius`). | — |
 | Armas (Party) | Dar/tomar arma do seguidor pelo submenu Party do `F10` (munição preservada). | — |
 | `Shift+E` (perto de veículo) | Repara 33% com 1 `RepairKit` (3 usos = 100%). | — |
@@ -654,6 +654,20 @@ vista para o ambiente nunca ficar vazio.
 > Peds **nunca** convertidos: o próprio jogador, peds mortos/em veículos e peds
 > de missão crítica. Sempre que um civil é convertido, ele passa a contar no
 > `MaxGlobal` — com a infecção ativa esse teto é o limite ambiente efetivo.
+
+**`[DeadWorld]`** — mundo morto (v0.4.x): suprime população ambiente independente da infecção.
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `Enabled` | `true` / `false` | `false` | Liga o modo mundo morto (densidades zeradas, trânsito/cops suprimidos). |
+| `GlobalCleanupRadiusM` | float (m) | `0` | Raio de limpeza global ao redor do jogador. `0` = usa apenas `CleanupRadius` de `[Infection]`. |
+| `DeleteOnScreenVehicles` | `true` / `false` | `false` | Deleta veículos com motorista NPC **e veículos sem motorista** (carros fantasma) mesmo na tela. Whitelist de player/missão/evento/garagem respeitada. |
+| `DisableAbandonedVehicles` | `true` / `false` | `true` | Desliga o spawn de veículos abandonados (incluindo o motorista skater) enquanto o mundo morto está ativo. |
+| `DisableDistantTraffic` | `true` / `false` | `true` | Desliga o trânsito distante enquanto o mundo morto está ativo. |
+| `DisableAnimalSpawner` | `true` / `false` | `true` | Desliga o spawn de animais enquanto o mundo morto está ativo. |
+| `RemoveShockingEvents` | `true` / `false` | `false` | Remove eventos chocantes (sirenes, gritos, acidentes) todo frame enquanto o mundo morto está ativo. |
+
+> Carros "fantasma" (veículos naturais do jogo sem ped dirigindo) são tratados como trânsito e removidos quando `DeleteOnScreenVehicles=true`. Com o padrão `false` eles são preservados apenas se estiverem na tela; fora dela seguem sendo limpos pelo passe periódico.
 
 ---
 

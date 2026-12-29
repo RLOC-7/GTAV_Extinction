@@ -54,7 +54,7 @@ namespace Extinction.Loot
                 case "WORKBENCH": return "Bancada portatil";
                 case "BUILD_WALL": return "Parede";
                 case "BUILD_BARRICADE": return "Barricada";
-                case "BUILD_STAIRS": return "Escada";
+                case "BUILD_STAIRS": return "Escada de Ferro";
                 case "BUILD_DOOR": return "Porta";
                 case "BUILD_IRONGATE": return "Portao de ferro";
                 case "BUILD_FENCE": return "Cerca de madeira";

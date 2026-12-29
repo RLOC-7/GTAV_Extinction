@@ -29,24 +29,44 @@ namespace Extinction.World.Events
             private readonly List<Vehicle> _vehicles = new List<Vehicle>();
             private readonly List<Ped> _peds = new List<Ped>();
             private readonly List<Blip> _blips = new List<Blip>();
+            private readonly List<Blip> _pedBlips = new List<Blip>();
 
             public WorldPosition Target { get; private set; }
             public IReadOnlyList<Vehicle> Vehicles => _vehicles;
             public IReadOnlyList<Ped> Peds => _peds;
             public IReadOnlyList<Blip> Blips => _blips;
+            public IReadOnlyList<Blip> PedBlips => _pedBlips;
             public int Phase { get; private set; }
             public long ExpireMs { get; private set; }
             public long LastCombatMs { get; private set; }
+            public long LastRetaskMs { get; private set; }
+            public Blip VehicleBlip { get; private set; }
+            public Ped Leader { get; private set; }
 
             public void SetTarget(WorldPosition target) => Target = target;
 
             public void AddVehicle(Vehicle veh) => _vehicles.Add(veh);
             public void AddPed(Ped ped) => _peds.Add(ped);
-            public void AddBlip(Blip blip) => _blips.Add(blip);
+            public void SetVehicleBlip(Blip blip) { VehicleBlip = blip; if (blip != null) _blips.Add(blip); }
+            public void AddPedBlip(Blip blip) => _pedBlips.Add(blip);
+            public void SetLeader(Ped leader) => Leader = leader;
+
+            public Blip RemovePedAt(int index)
+            {
+                Blip blip = null;
+                if (index >= 0 && index < _pedBlips.Count)
+                {
+                    blip = _pedBlips[index];
+                    _pedBlips.RemoveAt(index);
+                }
+                if (index >= 0 && index < _peds.Count) _peds.RemoveAt(index);
+                return blip;
+            }
 
             public void SetPhase(int phase) => Phase = phase;
             public void SetExpireMs(long ms) => ExpireMs = ms;
             public void SetLastCombatMs(long ms) => LastCombatMs = ms;
+            public void SetLastRetaskMs(long ms) => LastRetaskMs = ms;
         }
 
         private sealed class BaseCrate
@@ -207,16 +227,18 @@ namespace Extinction.World.Events
                 }
             }
             catch { }
+            var hostile = _world.GetHostileTuning();
             var raid = new Raid();
             raid.SetExpireMs(nowMs + _config.RaidLifeMs);
             raid.SetTarget(dest);
             raid.SetPhase(0);
+            raid.SetLastRetaskMs(nowMs);
             var veh = _world.SpawnVehicle(_config.Vehicle, home);
             if (veh == null) return false;
             _world.MakeMission(veh);
             raid.AddVehicle(veh);
             var vblip = _world.CreateRaidBlip(veh);
-            if (vblip != null) raid.AddBlip(vblip);
+            if (vblip != null) raid.SetVehicleBlip(vblip);
             Ped driver = null;
             int boarded = 0;
             int want = RaidersPolicy.SquadSize(_rng.NextDouble(), _config.SquadMin, _config.SquadMax);
@@ -239,6 +261,15 @@ namespace Extinction.World.Events
                 ReleaseRaid(raid);
                 return false;
             }
+            raid.SetLeader(driver);
+            int groupMax = HostileMotorizedPolicy.ClampPedGroupMax(hostile.PedGroupMax);
+            if (groupMax > 0) _world.BindHostileGroup(driver, raid.Peds, groupMax);
+            if (hostile.BlipEnabled)
+            {
+                for (int i = 0; i < raid.Peds.Count; i++)
+                    raid.AddPedBlip(_world.CreatePedBlip(raid.Peds[i]));
+                UpdateHostileBlips(raid, hostile, veh);
+            }
             _world.DriveTo(driver, veh, dest, _config.RaidSpeed);
             _raids.Add(raid);
             _context.Logger.Info("Event: raiders raid from {0} to {1} ({2} boarded).", home, dest, boarded);
@@ -258,7 +289,7 @@ namespace Extinction.World.Events
                     _raids.RemoveAt(i);
                     continue;
                 }
-                if (UpdateRaid(raid, nowMs))
+                if (UpdateRaid(raid, playerPos, nowMs))
                 {
                     ReleaseRaid(raid);
                     _raids.RemoveAt(i);
@@ -274,16 +305,24 @@ namespace Extinction.World.Events
         }
 
         /// <summary>Drives the raid to its target and assaults; true when wiped.</summary>
-        private bool UpdateRaid(Raid raid, long nowMs)
+        private bool UpdateRaid(Raid raid, WorldPosition playerPos, long nowMs)
         {
             try
             {
+                var hostile = _world.GetHostileTuning();
+                ApplyDeleteRange(raid, hostile, playerPos);
                 bool anyAlive = false;
                 foreach (var ped in raid.Peds)
                 {
                     if (_world.IsAlivePed(ped)) { anyAlive = true; break; }
                 }
                 if (!anyAlive) return true;
+                Vehicle liveVeh = null;
+                foreach (var v in raid.Vehicles)
+                {
+                    if (_world.IsAliveVehicle(v)) { liveVeh = v; break; }
+                }
+                UpdateHostileBlips(raid, hostile, liveVeh);
                 if (raid.Phase == 0)
                 {
                     bool arrived = false;
@@ -306,7 +345,20 @@ namespace Extinction.World.Events
                         arrived = true;
                         _context.Logger.Info("Event: raiders ride lost; assaulting on foot.");
                     }
-                    if (!arrived) return false;
+                    if (!arrived)
+                    {
+                        if (liveVeh != null && GameClock.ElapsedMs(nowMs, raid.LastRetaskMs) >= _config.RetaskMs)
+                        {
+                            raid.SetLastRetaskMs(nowMs);
+                            var driver = _world.GetDriver(liveVeh);
+                            if (_world.IsAlivePed(driver)
+                                && HostileMotorizedPolicy.ShouldDrive(true, _world.IsInCombat(driver)))
+                            {
+                                _world.DriveTo(driver, liveVeh, raid.Target, _config.RaidSpeed);
+                            }
+                        }
+                        return false;
+                    }
                     raid.SetPhase(1);
                     foreach (var ped in raid.Peds) _world.LeaveVehicle(ped);
                     _world.Notify(_config.NotifyArrived);
@@ -326,6 +378,45 @@ namespace Extinction.World.Events
                 return false;
             }
             catch (Exception ex) { _context.Logger.Debug("Raiders update failed: {0}", ex.Message); return false; }
+        }
+
+        private void ApplyDeleteRange(Raid raid, HostileMotorizedTuning hostile, WorldPosition playerPos)
+        {
+            float maxRange = HostileMotorizedPolicy.ClampDeleteRangeM(hostile.DeleteRangeM);
+            if (maxRange <= 0f) return;
+            for (int i = raid.Peds.Count - 1; i >= 0; i--)
+            {
+                var ped = raid.Peds[i];
+                if (!_world.IsAlivePed(ped)) continue;
+                if (_world.IsInVehicle(ped)) continue;
+                float dist = (float)_world.PedPos(ped).DistanceTo(playerPos);
+                if (!HostileMotorizedPolicy.ShouldDeleteByRange(dist, maxRange)) continue;
+                if (ReferenceEquals(ped, raid.Leader)) raid.SetLeader(null);
+                _world.ReleaseHostileGroup(ped);
+                var blip = raid.RemovePedAt(i);
+                if (blip != null) _world.DeleteBlip(blip);
+                _world.ReleasePed(ped);
+            }
+        }
+
+        private void UpdateHostileBlips(Raid raid, HostileMotorizedTuning hostile, Vehicle veh)
+        {
+            if (!hostile.BlipEnabled) return;
+            if (raid.VehicleBlip != null)
+            {
+                var driver = veh != null ? _world.GetDriver(veh) : null;
+                _world.SetBlipAlpha(raid.VehicleBlip,
+                    HostileMotorizedPolicy.VehicleBlipAlpha(_world.IsAlivePed(driver)));
+            }
+            int count = Math.Min(raid.Peds.Count, raid.PedBlips.Count);
+            for (int i = 0; i < count; i++)
+            {
+                var blip = raid.PedBlips[i];
+                if (blip == null) continue;
+                var ped = raid.Peds[i];
+                _world.SetBlipAlpha(blip, HostileMotorizedPolicy.PedBlipAlpha(
+                    _world.IsInVehicle(ped), !_world.IsAlivePed(ped)));
+            }
         }
 
         private void SpawnGarrison(int count)
@@ -420,8 +511,19 @@ namespace Extinction.World.Events
 
         private void ReleaseRaid(Raid raid)
         {
+            if (raid.Leader != null)
+            {
+                try { _world.ReleaseHostileGroup(raid.Leader); }
+                catch { }
+            }
             foreach (var blip in raid.Blips)
             {
+                try { _world.DeleteBlip(blip); }
+                catch { }
+            }
+            foreach (var blip in raid.PedBlips)
+            {
+                if (blip == null) continue;
                 try { _world.DeleteBlip(blip); }
                 catch { }
             }

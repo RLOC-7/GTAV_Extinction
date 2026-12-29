@@ -18,6 +18,10 @@ namespace Extinction.World
         public string BlipName = "Caçadores";
         public string NotifyAlert = "Saqueadores atrás de você!";
         public string NotifyArrived = "Caçadores desembarcaram!";
+        // Logica hostil compartilhada (lida no init pelo adapter).
+        public bool HostileBlipEnabled = true;
+        public float HostileDeleteRangeM = HostileMotorizedPolicy.DefaultHuntersDeleteRangeM;
+        public int HostilePedGroupMax = HostileMotorizedPolicy.DefaultPedGroupMax;
     }
 
     /// <summary>

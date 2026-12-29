@@ -90,5 +90,26 @@ namespace Extinction.Zombies
 
         /// <summary>Milliseconds of unreachable height before giving up to searching.</summary>
         public long HeightGiveUpMs = 6000;
+
+        /// <summary>Multiplier applied to hearing range. Runner hears farther, Soldier hears less.</summary>
+        public float HearingMultiplier = 1.0f;
+
+        /// <summary>Multiplier applied to vision range. Soldier sees farther, Brute sees less.</summary>
+        public float VisionMultiplier = 1.0f;
+
+        /// <summary>Maximum number of last-known target positions the zombie remembers.</summary>
+        public int MemorySize = 3;
+
+        /// <summary>Milliseconds between AI updates for an engaged zombie (chasing/attacking/searching).</summary>
+        public long EngagedUpdateMs = 250;
+
+        /// <summary>Milliseconds between AI updates for an idle zombie far from the player.</summary>
+        public long DistantIdleUpdateMs = 2000;
+
+        /// <summary>Maximum zombies to update AI for per tick.</summary>
+        public int MaxUpdatesPerTick = 12;
+
+        /// <summary>Distance (meters) beyond which a zombie is considered "distant" and updated less often.</summary>
+        public float DistantThreshold = 120f;
     }
 }

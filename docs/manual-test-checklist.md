@@ -30,6 +30,7 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 - [X] Fome/sede/fadiga drenam; barras e ícones sem piscar.
 - [X] Sem Mapa/GPS: sem minimapa; com GPS: radar + coordenadas sobre o mapa.
 - [X] Loot `E` em corpo/veículo/spot/prateleira; esfola animal só com faca; 2ª faca saqueada = "(já tem)" sem balas; `AMMO:*` do inventário recarrega.
+- [ ] Prateleiras 24/7 (props `v_ret_247shelves01..05`): prompt ao chegar a até 1,5 m; `E` saqueia 1 item (70% `CannedFood` / 30% `WaterBottle`), toca a animação de furto, vira o jogador para a prateleira e a prateleira não pode ser saqueada de novo na sessão; mochila cheia mantém a prateleira disponível.
 - [X] Mochila, trader (paginado), baú, bancada e F10 abrem no veículo.
 - [X] Craft (incl. Faca/Molotov/Lanterna), reparo ritual de 7s, dormir +8h.
 
@@ -71,6 +72,13 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 - [X] Rescue paga só por perto (fora do raio não conclui).
 - [X] Looters zeram spot próximo (spot entra em cooldown + notify).
 - [X] Blackout ON apaga a cidade com faróis e sirenes acesos; OFF restaura.
+- [!] Mundo morto (`[DeadWorld] Enabled=true`): densidades zeradas, sem carros civis dirigindo, sem cops, trens parados, sem sirenes; `reloadscripts` não gera crash/teleporte/save loss; densidades restauradas no shutdown e reaplicadas no boot.
+- [!] Mundo morto sem infecção (`TotalInfection=false` + `DeadWorldEnabled=true`): mesmo efeito de ruas vazias, sem a mecânica de conversão de civis.
+- [!] `DeadWorldGlobalCleanupRadiusM>0`: limpeza ampliada ao redor do player (cops/veículos distantes somem).
+- [!] `DeadWorldDeleteOnScreenVehicles=true`: veículos com motorista NPC **e veículos sem piloto** somem mesmo na tela (whitelist respeita player/missão/evento/garagem).
+- [!] `DeadWorldDisableAbandonedVehicles=true`: veículos abandonados não ganham motorista skater.
+- [!] `DeadWorldDisableDistantTraffic=true` / `DeadWorldDisableAnimalSpawner=true`: nenhum novo trânsito distante ou animal spawnado.
+- [!] `DeadWorldRemoveShockingEvents=true`: sem sirenes, gritos ou acidentes chocantes no mundo.
 
 ## Seguidores e abrigo
 - [X] `E` recruta neutro por perto (vira seguidor, respeita o teto).
@@ -128,6 +136,9 @@ trocas de ini quando a chave só lê no `Initialize` (todas as `[Event.*]`;
 - [!] Raiders HQ: boot com log `Raiders base at (-1140,...)`; 2 crates visíveis e paradas no camp (blips `Suprimentos militares/medicos` sobre elas, `E` saqueia na crate); destruir crate repõe no camp com 1 blip só (sem duplicar); `CrateMaxSlopeDz=0` desliga a checagem.
 - [!] Hunters: `CarModels` custom + `Speed=30` alcança mais rápido; longe dissolve (`HuntersDissolveDistance`).
 - [!] Convoy: 2º force com comboio ativo é recusado (log "already active"); `Routes=0` trava na rota do deserto; `Loadout` custom arma a escolta; `CargoBlastNoiseRadius=250` atrai zumbis ao estourar o caminhão.
+- [no] Hostis (`[Events]`): `HostileBlipEnabled=true` mostra blip vermelho por inimigo ao desembarcar e esconde o blip do veículo sem motorista; `=false` remove esses blips extras (o blip principal do evento continua).
+- [no] Hostis (`[Events]`): `HostilePedGroupMax=6` mantém a tripulação em `PedGroup` por líder (0 desliga); `HostileRelationshipGroup=EXT_HOSTILES` mantém a hostilidade ao player e aos zumbis.
+- [no] Hostis (`[Event.Raiders/Hunters/Convoy]`): `HostileDeleteRangeM` apaga peds hostis a pé além do raio (ex.: 100) sem tocar na tripulação embarcada; `=0` desliga a limpeza.
 - [X] SupplyDrop: `BlipColor=Red` pinta área + ponto + crate + guardas; `NotifyLanded` custom aparece; `CrateBlipSprite` custom gruda na caixa.
 - [!] SupplyDrop em morro: forçar drop sobre encosta (anel dinâmico) → ou pousa visível/saqueável ou aborta com `WARNING` + `NotifyFailed` sem marker/blip órfão (nunca caixa no limbo); cooldown devolvido (novo drop pode sortear em seguida).
 - [!] SupplyDrop rota alta: Titan sobre o Chiliad mantém altura (nunca some na encosta); `DropFlyClearanceM=0` desliga o seguimento (só debug).
@@ -143,3 +154,43 @@ trocas de ini quando a chave só lê no `Initialize` (todas as `[Event.*]`;
 ## Performance (olhômetro)
 - [X] 40 zumbis + horda + drop sem quedas perceptíveis de FPS.
 - [X] Log sem spam por frame (só telemetria espaçada).
+
+## Infecção / Civis (PR 1 — prevent ambient civilian leaks)
+- [X] Civil visível e elegível não é deletado no primeiro frame (sem pop-out abrupto).
+- [X] Civil visível e elegível é removido após N varreduras consecutivas visíveis (`MaxVisibleSweeps`, default 4).
+- [X] Civil que sai da tela antes do limite tem o contador zerado (sobrevive naturalmente).
+- [ ] Jogando rápido (sprint/veículo): raio de varredura se expande (`MaxSpeedRadiusBonus`), screenando áreas recém-alcançadas.
+- [ ] Mission-critical peds, sobreviventes, animais e posições protegidas (safe/tenda) nunca são convertidos nem removidos.
+- [ ] `logs/extinction.log` mostra telemetria por varredura: screened, elegibles, protected, deferred, converted, budget, deleted, lingeringRemoved.
+
+## População alvo unificada (PR 3 — unify dynamic population targets)
+- [ ] Dia: população alvo é `PopulationDay` (ex: 20); noite: `PopulationNight` (ex: 40).
+- [ ] `DesiredPopulation` nunca excede `MaxGlobal` (ex: 40).
+- [ ] Durante infecção ativa, o diretor ainda controla a meta (não retorna mais `MaxGlobal` sem consulta).
+- [ ] Quando a meta cai (noite→dia), zumbis existentes não são deletados abruptamente; apenas para de spawnar/convertar.
+- [ ] `ActivePopulation + PendingPopulation <= MaxGlobal` sempre.
+- [ ] Horda pode spawnar mesmo quando população ambiente está cheia (hordas têm caminho separado).
+
+## Percepção e comportamento dos zumbis (PR 4 — improve perception and behavior)
+- [ ] Zumbi investiga múltiplas posições conhecidas em sequência (não fica parado em um só lugar).
+- [ ] Novo ruído enquanto investiga redireciona o zumbi para a nova posição.
+- [ ] Zumbi não vê alvo silencioso (sneaking) fora da distância de revelação.
+- [ ] Runner ouve ruídos de longe (HearingMultiplier > 1), Soldier vê mais longe (VisionMultiplier > 1).
+- [ ] Memória de posições: zumbi lembra até N últimas posições onde viu/ouviu o player.
+- [melhorar] Diferentes tipos de ruído (passos, tiro, veículo, grito) são distinguíveis.
+
+## Ruído contextual de veículo (PR 5 — contextual vehicle noise)
+- [ ] Motor ligado, parado (idling): emite ruído de motor leve (VehicleIdleRadius).
+- [ ] Acelerando (ganhando velocidade 1-20 m/s): emite ruído de aceleração (VehicleAccelRadius).
+- [ ] Em alta velocidade (>= 20 m/s): emite ruído de motor em alta rotação (VehicleSpeedRadius).
+- [ ] Buzinar: emite ruído de buzina (VehicleHonkRadius).
+- [ ] Colidir com algo: emite ruído de colisão (VehicleCrashRadius, maior alcance).
+- [ ] Cada tipo de ruído tem seu próprio cooldown (não spama o mesmo tipo continuamente).
+- [ ] Zumbis reagem ao tipo apropriado de ruído de veículo (investigam a direção do som).
+
+## Performance do sistema de zumbis (PR 6 — optimize population and AI updates)
+- [ ] Zumbis engajados (chasing/attacking/searching) atualizam IA a cada `EngagedUpdateMs` (default 250ms).
+- [X] Zumbis ociosos distantes (> `DistantThreshold` m, default 120m) atualizam a cada `DistantIdleUpdateMs` (default 2000ms).
+- [ ] Máximo de `MaxUpdatesPerTick` (default 12) zumbis recebem atualização completa de IA por tick.
+- [X] Zumbis distantes não congelam ou ficam parados — ainda recebem SyncFromGame e verificação de saúde.
+- [ ] Relatórios de telemetria (`System telemetry` no log) mostram custo por sistema estável mesmo com muitos zumbis.

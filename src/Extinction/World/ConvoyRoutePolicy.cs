@@ -30,6 +30,10 @@ namespace Extinction.World
         public string NotifyAlert = "Comboio em alerta!";
         public string NotifyCargo = "Caminhão destruído! Carga exposta.";
         public string NotifyEscaped = "O comboio escapou da região.";
+        // Logica hostil compartilhada (lida no init pelo adapter).
+        public bool HostileBlipEnabled = true;
+        public float HostileDeleteRangeM = HostileMotorizedPolicy.DefaultConvoyDeleteRangeM;
+        public int HostilePedGroupMax = HostileMotorizedPolicy.DefaultPedGroupMax;
     }
 
     /// <summary>
