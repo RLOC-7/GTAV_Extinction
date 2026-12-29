@@ -885,36 +885,56 @@ namespace Extinction.Survival
                 _parachuteBagGiven = false;
             }
 
-            var kind = player != null && player.Exists() ? DetectPlayerPedKind(player) : Core.PlayerPedKind.Other;
-
-            // Always remove the backpack visual from the ped when unequipping.
-            // First try to restore the saved original variation (if we have one),
-            // otherwise set drawable 0 (no bag) on the backpack component to clear it.
-            if (player != null && player.Exists())
+            // Always re-resolve the player so we don't depend on a possibly-stale reference.
+            player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists())
             {
-                try
-                {
-                    int comp = _appliedBagComponent >= 0 ? _appliedBagComponent
-                        : (kind == Core.PlayerPedKind.Freemode ? 5 : 9);
+                // Still clear internal state so next equip starts clean.
+                _backpackComponentApplied = false;
+                _appliedBagComponent = -1;
+                _savedBagDrawable = -1;
+                _savedBagTexture = -1;
+                _savedBagPalette = -1;
+                _backpackPedHandle = -1;
+                return;
+            }
 
-                    if (_savedBagDrawable >= 0 && _appliedBagComponent >= 0)
+            var kind = DetectPlayerPedKind(player);
+
+            // Always clear the backpack component on unequip. Use the component that was
+            // applied (or the configured/default one) and set drawable 0 to remove the bag.
+            int comp;
+            if (_appliedBagComponent >= 0)
+            {
+                comp = _appliedBagComponent;
+            }
+            else if (_backpackVisualComponent >= 0)
+            {
+                comp = _backpackVisualComponent;
+            }
+            else
+            {
+                comp = kind == Core.PlayerPedKind.Freemode ? 5 : 9;
+            }
+
+            try
+            {
+                // If we saved the original state, restore it; otherwise clear with drawable 0.
+                if (_savedBagDrawable >= 0 && _appliedBagComponent >= 0)
+                {
+                    Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, comp,
+                        _savedBagDrawable, _savedBagTexture, _savedBagPalette);
+                }
+                else
+                {
+                    int count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, comp);
+                    if (count > 0)
                     {
-                        // Restore the exact variation that was there before we applied ours.
-                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, comp,
-                            _savedBagDrawable, _savedBagTexture, _savedBagPalette);
-                    }
-                    else
-                    {
-                        // No saved state: clear the bag by setting drawable 0 on the component.
-                        int count = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, player, comp);
-                        if (count > 0)
-                        {
-                            Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, comp, 0, 0, 0);
-                        }
+                        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, player, comp, 0, 0, 0);
                     }
                 }
-                catch { }
             }
+            catch { }
 
             _backpackComponentApplied = false;
             _appliedBagComponent = -1;
