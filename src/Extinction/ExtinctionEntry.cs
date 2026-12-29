@@ -270,10 +270,6 @@ namespace Extinction
                     ctx => new Loot.LootManager(ctx),
                     new[] { typeof(Loot.LootManager) }),
                 new SystemDescriptor(
-                    "AmmoCraft",
-                    ctx => new Loot.AmmoCraftMenu(ctx),
-                    new[] { typeof(Loot.AmmoCraftMenu) }),
-                new SystemDescriptor(
                     "WeaponCrate",
                     ctx => new Loot.WeaponCrate(ctx),
                     new[] { typeof(Loot.WeaponCrate) }),

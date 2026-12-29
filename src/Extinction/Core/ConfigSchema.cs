@@ -300,7 +300,7 @@ namespace Extinction.Core
 
             Add("Loot");
             Dist("PromptRadius"); Ms("ScanMs"); Ms("SpotCooldownMs"); Ms("RepairMs");
-            Flag("AmmoCraftEnabled"); Flag("WeaponCrateEnabled");
+            Flag("WeaponCrateEnabled");
             Num("DefaultAmmo", 0.0, 100000.0); Num("MaxPerItem", 1.0, 100000.0);
             Text("LootKey"); Text("InventoryKey"); Text("InventoryCloseKey");
             Num("GridCols", 1.0, 100.0); Num("GridRows", 1.0, 100.0);
