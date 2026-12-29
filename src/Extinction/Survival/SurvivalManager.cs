@@ -726,6 +726,7 @@ namespace Extinction.Survival
         private int _savedVestTexture;
         private int _savedVestPalette;
         private bool _vestMissingWarned;
+        private bool _backpackMissingWarned;
         private int _loggedVisualPedHandle = -1;
         private int _pendingArmorRestore = -1;
         private bool _wasOverencumbered;
@@ -761,6 +762,17 @@ namespace Extinction.Survival
             var kind = DetectPlayerPedKind(player);
             LogPedVisualCapabilities(player, kind);
             var sel = Core.PedVisualPolicy.ResolveBackpack(kind, _backpackVisualComponent, _backpackVisualDrawable, _backpackVisualTexture);
+
+            // Never overwrite an active vest component on the same slot.
+            if (_vestComponentApplied && _appliedVestComponent == sel.Component)
+            {
+                if (!_backpackMissingWarned)
+                {
+                    _backpackMissingWarned = true;
+                    Logger.Debug("Backpack visual skipped because vest already occupies component {0}.", sel.Component);
+                }
+                return;
+            }
 
             // Try the configured drawable first.
             bool applied = TryApplyBackpackVisual(player, kind, sel);
