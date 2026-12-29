@@ -266,6 +266,10 @@ namespace Extinction
                         zombies.PlayerBitten += ((SurvivalManager)system).ApplyBite;
                     }),
                 new SystemDescriptor(
+                    "FreemodePlayer",
+                    ctx => new Survival.FreemodePlayer(ctx, ctx.Services.Resolve<SurvivalManager>()),
+                    new[] { typeof(Survival.FreemodePlayer) }),
+                new SystemDescriptor(
                     "Loot",
                     ctx => new Loot.LootManager(ctx),
                     new[] { typeof(Loot.LootManager) }),

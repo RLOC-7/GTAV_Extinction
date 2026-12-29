@@ -256,6 +256,10 @@ namespace Extinction.Core
             Num("BackpackOffsetX", -2.0, 2.0); Num("BackpackOffsetY", -2.0, 2.0); Num("BackpackOffsetZ", -2.0, 2.0);
             Num("BackpackRotX", -360.0, 360.0); Num("BackpackRotY", -360.0, 360.0); Num("BackpackRotZ", -360.0, 360.0);
 
+            Add("FreemodePlayer");
+            Flag("Enabled"); Text("MaleModel"); Text("FemaleModel");
+            Flag("PreserveInventory"); Flag("PreserveHealth"); Ms("SpawnDelayMs");
+
             Add("SafeArea");
             Num("HealPerSec", 0.0, 1000.0); Ms("CombatGraceMs"); Dist("TentRadius");
 
