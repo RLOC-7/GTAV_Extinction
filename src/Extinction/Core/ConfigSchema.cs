@@ -156,6 +156,7 @@ namespace Extinction.Core
 
             Add("Spawn");
             Ms("SpawnIntervalMs"); Dist("MinSpawnDistance"); Dist("MaxSpawnDistance");
+            Dist("ProximityMinSpawnDistanceM");
             Chance("AmbientModelChance");
 
             Add("DistantTraffic");
@@ -163,8 +164,10 @@ namespace Extinction.Core
             Dist("DespawnDistance"); Ms("SpawnIntervalMs"); Text("Models");
 
             Add("Population");
-            Flag("AmbientSpawnEnabled"); Num("MaxGlobal", 1.0, 10000.0);
+            Flag("AmbientSpawnEnabled"); Flag("AmbientWithInfection"); Flag("ProximityBoostEnabled");
+            Num("MaxGlobal", 1.0, 10000.0);
             Num("MaxLocal", 0.0, 10000.0); Dist("LocalCheckRadius");
+            Num("ProximityMinZombies", 0.0, 1000.0); Dist("ProximityRadiusM");
 
             Add("Despawn");
             Ms("DeadDespawnDelayMs"); Dist("CullDistance"); Ms("CorpseLootGraceMs");
@@ -199,6 +202,8 @@ namespace Extinction.Core
             Num("NightConvertMult", 0.0, 100.0); Num("MaxConvertsPerTick", 1.0, 1000.0);
             Dist("MinSpawnDistance"); Chance("MaxConvertFraction");
             Flag("SeedEnabled"); Ms("SeedIntervalMs"); Num("SeedBatchSize", 1.0, 1000.0);
+            Num("SeedBatchSizeLowPopulation", 1.0, 1000.0); Ms("SeedIntervalLowPopulationMs");
+            Dist("SeedProximityRadiusM"); Num("SeedProximityMinZombies", 0.0, 1000.0);
             Num("PedDensityMultiplier", 0.0, 100.0);
             Flag("TotalInfection"); Flag("DeleteTrafficVehicles"); Flag("ClearCops");
             Num("WantedLevel", 0.0, 5.0); Dist("CleanupRadius"); Ms("CleanupIntervalMs");

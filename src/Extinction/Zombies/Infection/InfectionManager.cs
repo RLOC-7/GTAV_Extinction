@@ -68,6 +68,9 @@ namespace Extinction.Zombies.Infection
         /// <summary>Health fraction at or below which a bitten civilian turns.</summary>
         public float BiteTurnThreshold => _config.BiteTurnThreshold;
 
+        /// <summary>Whether total infection mode is active (densities zeroed, world holds only the infected).</summary>
+        public bool IsTotalInfectionActive => _config.TotalInfection;
+
         /// <summary>Configured conversion radius around the player (meters).</summary>
         public float Radius => _config.Radius;
 
@@ -657,25 +660,35 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
+            // Low-population proximity: when few zombies are near the player,
+            // seed more aggressively (larger batch, shorter interval).
+            int nearCount = _zombieManager.HostilesNear(ToWorld(player.Position), _config.SeedProximityRadiusM);
+            bool lowPopulation = nearCount < _config.SeedProximityMinZombies;
+
+            long effectiveInterval = lowPopulation ? _config.SeedIntervalLowPopulationMs : _config.SeedIntervalMs;
+            int effectiveBatch = lowPopulation ? _config.SeedBatchSizeLowPopulation : _config.SeedBatchSize;
+
             if (!InfectionSeedPolicy.ShouldSeed(
                     _config,
                     _zombieManager.ZombieCount,
                     _zombieManager.TargetPopulation,
                     nowMs,
-                    _lastSeedMs))
+                    _lastSeedMs,
+                    effectiveInterval))
             {
                 return;
             }
 
             _lastSeedMs = nowMs;
 
-            var spawned = _zombieManager.SeedZombiesFromInfection(_config.SeedBatchSize);
+            var spawned = _zombieManager.SeedZombiesFromInfection(effectiveBatch);
             if (spawned > 0)
             {
                 Logger.Debug(
-                    "Infection found no civilians to convert; seeded {0} zombie(s) ({1} total).",
+                    "Infection found no civilians to convert; seeded {0} zombie(s) ({1} total, lowPop={2}).",
                     spawned,
-                    _zombieManager.ZombieCount);
+                    _zombieManager.ZombieCount,
+                    lowPopulation);
             }
             else
             {

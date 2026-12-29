@@ -426,7 +426,12 @@ namespace Extinction.Zombies
                 MinSpawnDistance = ReadFloat(config, "Spawn", "MinSpawnDistance", 25f),
                 MaxSpawnDistance = ReadFloat(config, "Spawn", "MaxSpawnDistance", 90f),
                 SpawnIntervalMs = config.GetInt("Spawn", "SpawnIntervalMs", 1500),
-                AmbientSpawnEnabled = config.GetBool("Population", "AmbientSpawnEnabled", true)
+                AmbientSpawnEnabled = config.GetBool("Population", "AmbientSpawnEnabled", true),
+                AmbientWithInfection = config.GetBool("Population", "AmbientWithInfection", false),
+                ProximityBoostEnabled = config.GetBool("Population", "ProximityBoostEnabled", false),
+                ProximityMinZombies = config.GetInt("Population", "ProximityMinZombies", 4),
+                ProximityRadiusM = ReadFloat(config, "Population", "ProximityRadiusM", 60f),
+                ProximityMinSpawnDistanceM = ReadFloat(config, "Spawn", "ProximityMinSpawnDistanceM", 12f)
             };
 
             _despawnConfig = new ZombieDespawnConfig
@@ -1735,7 +1740,9 @@ namespace Extinction.Zombies
                 return;
             }
 
-            if (!_spawnerConfig.AmbientSpawnEnabled)
+            bool infectionDriving = _infectionManager != null && _infectionManager.IsTotalInfectionActive;
+            if (!_spawnerConfig.AmbientSpawnEnabled &&
+                !(_spawnerConfig.AmbientWithInfection && infectionDriving))
             {
                 return;
             }
@@ -1760,32 +1767,46 @@ namespace Extinction.Zombies
                 return;
             }
 
-            if (!TryPickSpawn(player, playerPos, out var position))
+            // Try a normal ambient spawn first.
+            if (TryPickSpawn(player, playerPos, out var position))
             {
-                return;
+                if (!IsSafePosition(position) && !IsNearBuildable(position))
+                {
+                    SpawnAmbient(typeConfig: PickType(), position, playerPos, nowMs);
+                    return;
+                }
             }
 
-            if (IsSafePosition(position))
+            // Proximity boost: when few zombies are near the player, relax the
+            // minimum spawn distance so zombies appear closer and faster.
+            if (_spawnerConfig.ProximityBoostEnabled)
             {
-                return;
+                int nearCount = HostilesNear(playerPos, _spawnerConfig.ProximityRadiusM);
+                if (nearCount < _spawnerConfig.ProximityMinZombies)
+                {
+                    if (TryPickSpawnProximity(player, playerPos, out position))
+                    {
+                        if (!IsSafePosition(position) && !IsNearBuildable(position))
+                        {
+                            SpawnAmbient(typeConfig: PickType(), position, playerPos, nowMs);
+                            return;
+                        }
+                    }
+                }
             }
+        }
 
-            if (IsNearBuildable(position))
-            {
-                return;
-            }
-
-            var typeConfig = PickType();
-            if (typeConfig == null)
-            {
-                return;
-            }
-
-            if (!_spawnPipeline.BeginPending(typeConfig, position, false, -1, nowMs, TryPickAmbientModel(player, playerPos)))
-            {
-                return;
-            }
+        private void SpawnAmbient(ZombieTypeConfig typeConfig, WorldPosition position, WorldPosition playerPos, long nowMs)
+        {
+            if (typeConfig == null) return;
+            if (!_spawnPipeline.BeginPending(typeConfig, position, false, -1, nowMs, TryPickAmbientModel(playerPos))) return;
             FinishPipeline(playerPos, nowMs);
+        }
+
+        private Model TryPickAmbientModel(WorldPosition playerPos)
+        {
+            var player = GamePlayer.TryGetPed();
+            return TryPickAmbientModel(player, playerPos);
         }
 
         /// <summary>
@@ -2047,6 +2068,40 @@ namespace Extinction.Zombies
                         candidate,
                         hasLineOfSight,
                         allowInView))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool TryPickSpawnProximity(Ped player, WorldPosition playerPos, out WorldPosition candidate)
+        {
+            candidate = default;
+
+            for (var attempt = 0; attempt < MaxSpawnAttempts; attempt++)
+            {
+                candidate = PickCandidate(playerPos);
+
+                try
+                {
+                    if (_zoneManager == null) _zoneManager = _context.Services.Resolve<Zones.ZoneManager>();
+                    if (_zoneManager != null && _zoneManager.IsSpawnBlocked(candidate)) continue;
+                }
+                catch { }
+
+                var hasLineOfSight = HasClearLineOfSight(player, candidate);
+                var localCount = _population.CountWithinRadius(candidate, _spawnerConfig.LocalCheckRadius);
+
+                if (ZombieSpawnerPolicy.CanSpawnWithProximityBoost(
+                        _spawnerConfig,
+                        AliveCount,
+                        localCount,
+                        playerPos,
+                        candidate,
+                        hasLineOfSight,
+                        allowInView: false))
                 {
                     return true;
                 }

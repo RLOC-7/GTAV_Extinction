@@ -43,6 +43,18 @@ namespace Extinction.Zombies.Infection
         /// <summary>How many zombies a single seeding event requests.</summary>
         public int SeedBatchSize = 2;
 
+        /// <summary>How many zombies a single seeding event requests when few zombies are near the player.</summary>
+        public int SeedBatchSizeLowPopulation = 4;
+
+        /// <summary>Milliseconds between seeding events when few zombies are near the player.</summary>
+        public long SeedIntervalLowPopulationMs = 4000;
+
+        /// <summary>Radius (meters) around the player counted as "nearby" for low-population seed.</summary>
+        public float SeedProximityRadiusM = 60f;
+
+        /// <summary>Minimum zombies desired near the player before low-population seed kicks in.</summary>
+        public int SeedProximityMinZombies = 3;
+
         /// <summary>
         /// Ambient civilian density multiplier applied every frame while enabled
         /// (SET_PED_DENSITY_MULTIPLIER_THIS_FRAME). Raises the local pedestrian

@@ -149,6 +149,15 @@ Game-state-free infrastructure, designed to run without GTA V:
     double-processing within the same sweep.
   - Full per-sweep telemetry logged at `DEBUG`: screened, elegibles,
     protected, deferred, converted, budget, deleted, lingeringRemoved.
+- **Proximity spawn boost (`[Population]`/`[Spawn]`):** when `ProximityBoostEnabled=true`
+  and fewer than `ProximityMinZombies` zombies are within `ProximityRadiusM` of the
+  player, ambient spawn relaxes `MinSpawnDistance` to `ProximityMinSpawnDistanceM`,
+  placing zombies closer and faster. `AmbientWithInfection=true` allows direct spawn
+  even while `[Infection] TotalInfection=true` (no civilians to convert).
+- **Low-population infection seed (`[Infection]`):** when few zombies are near the
+  player (`SeedProximityRadiusM` / `SeedProximityMinZombies`), seeding uses
+  `SeedBatchSizeLowPopulation` and `SeedIntervalLowPopulationMs` instead of the
+  regular batch/interval, so sparse areas are repopulated faster.
 
 ### 5. Noise (`Extinction.Noise`)
 - `NoiseManager`: `IGameSystem` (Slow tick) that samples player state

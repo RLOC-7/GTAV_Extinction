@@ -80,6 +80,13 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 - [!] `DeadWorldDisableDistantTraffic=true` / `DeadWorldDisableAnimalSpawner=true`: nenhum novo trânsito distante ou animal spawnado.
 - [!] `DeadWorldRemoveShockingEvents=true`: sem sirenes, gritos ou acidentes chocantes no mundo.
 
+## Zumbis (spawn e densidade)
+- [!] `[Population] AmbientSpawnEnabled=true`: zumbis nascem direto ao redor do player, não apenas de conversão de civil.
+- [!] `[Population] AmbientWithInfection=true` + `[Infection] TotalInfection=true`: mesmo sem civis, zumbis spawnam por spawn direto.
+- [!] `[Population] ProximityBoostEnabled=true`: quando poucos zumbis estão perto (dentro de `ProximityRadiusM`), eles spawnam mais perto e mais rápido (distância relaxada para `ProximityMinSpawnDistanceM`).
+- [!] `[Infection] SeedBatchSizeLowPopulation` + `SeedIntervalLowPopulationMs`: quando população local está baixa, o seed planta mais zumbis e mais frequentemente.
+- [!] `[Population] MaxGlobal=60` / `MaxLocal=12`: teto maior permite mais zumbis no mundo e por local.
+
 ## Seguidores e abrigo
 - [X] `E` recruta neutro por perto (vira seguidor, respeita o teto).
 - [!] `E` no seguidor abre ordens 1-4.

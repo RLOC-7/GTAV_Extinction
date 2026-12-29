@@ -669,6 +669,40 @@ vista para o ambiente nunca ficar vazio.
 
 > Carros "fantasma" (veículos naturais do jogo sem ped dirigindo) são tratados como trânsito e removidos quando `DeleteOnScreenVehicles=true`. Com o padrão `false` eles são preservados apenas se estiverem na tela; fora dela seguem sendo limpos pelo passe periódico.
 
+**`[Population]`** — população global de zumbis.
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `AmbientSpawnEnabled` | `true` / `false` | `false` | Liga o spawner clássico de zumbis novos ao redor do player. `false` faz a população vir só da conversão de civis via `[Infection]`. |
+| `AmbientWithInfection` | `true` / `false` | `false` | Permite spawn direto de zumbis mesmo com `[Infection] TotalInfection=true` (sem civis para converter). |
+| `MaxGlobal` | int | `60` | Teto global de zumbis vivos ao mesmo tempo. |
+| `MaxLocal` | int | `12` | Máximo de zumbis em um único local (raio `LocalCheckRadius`). |
+| `LocalCheckRadius` | float (m) | `40` | Raio usado para contar zumbis "locais". |
+| `ProximityBoostEnabled` | `true` / `false` | `false` | Quando poucos zumbis estão perto do player, relaxa a distância mínima para spawnar mais perto e mais rápido. |
+| `ProximityMinZombies` | int | `4` | Mínimo de zumbis desejados perto do player antes do boost relaxar. |
+| `ProximityRadiusM` | float (m) | `60` | Raio ao redor do player considerado "perto". |
+
+**`[Spawn]`** — regras de spawn de zumbis.
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `SpawnIntervalMs` | ms | `1000` | Intervalo entre tentativas de spawn ambiente. Mais baixo = zumbis aparecem mais rápido. |
+| `MinSpawnDistance` | float (m) | `25` | Nunca spawn mais perto que isso (metros). |
+| `MaxSpawnDistance` | float (m) | `90` | Nunca spawn mais longe que isso (metros). |
+| `ProximityMinSpawnDistanceM` | float (m) | `12` | Distância mínima relaxada quando `ProximityBoostEnabled` está ativo. |
+
+**`[Infection]`** — seed de zumbis quando não há civis para converter.
+
+| Chave | Valores | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `SeedEnabled` | `true` / `false` | `true` | Planta zumbis novos quando uma varredura não acha civil para converter. |
+| `SeedIntervalMs` | ms | `10000` | Intervalo mínimo entre eventos de plantio. |
+| `SeedBatchSize` | int | `2` | Quantos zumbis cada evento de plantio tenta criar. |
+| `SeedBatchSizeLowPopulation` | int | `4` | Quantos zumbis plantar quando poucos estão perto do player. |
+| `SeedIntervalLowPopulationMs` | ms | `4000` | Intervalo de plantio quando população local está baixa. |
+| `SeedProximityRadiusM` | float (m) | `60` | Raio ao redor do player para considerar população baixa. |
+| `SeedProximityMinZombies` | int | `3` | Mínimo de zumbis perto do player para disparar plantio agressivo. |
+
 ---
 
 ## 9. Desinstalar / desativar

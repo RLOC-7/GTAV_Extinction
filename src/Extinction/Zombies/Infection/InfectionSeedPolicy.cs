@@ -16,12 +16,14 @@ namespace Extinction.Zombies.Infection
         /// Requires the feature and seeding to be enabled, headroom below the
         /// population target, and the seed cadence to have elapsed.
         /// </summary>
+        /// <param name="effectiveIntervalMs">Override for <see cref="InfectionConfig.SeedIntervalMs"/> when low-population proximity cadence is desired.</param>
         public static bool ShouldSeed(
             InfectionConfig config,
             int zombieCount,
             int targetPopulation,
             long nowMs,
-            long lastSeedMs)
+            long lastSeedMs,
+            long? effectiveIntervalMs = null)
         {
             if (config == null || !config.Enabled || !config.SeedEnabled)
             {
@@ -33,7 +35,8 @@ namespace Extinction.Zombies.Infection
                 return false;
             }
 
-            return GameClock.ElapsedMs(nowMs, lastSeedMs) >= config.SeedIntervalMs;
+            long interval = effectiveIntervalMs ?? config.SeedIntervalMs;
+            return GameClock.ElapsedMs(nowMs, lastSeedMs) >= interval;
         }
     }
 }
