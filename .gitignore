@@ -34,3 +34,4 @@ config/extinction_shops.ini
 # IDE
 .idea/
 .vscode/
+.opencode
