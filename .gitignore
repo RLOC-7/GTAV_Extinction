@@ -21,6 +21,10 @@ config/*.ini.copy
 
 # Local survival save (per-player progress, never commit)
 config/extinction_save.ini
+# Save sidecars / backups (never commit)
+config/extinction.ini.bak
+config/extinction.ini.new
+config/extinction.ini.*
 config/extinction_save_*.ini
 config/extinction_followers.ini
 config/extinction_shelter.ini
