@@ -44,5 +44,31 @@ namespace Extinction.World
             if (roll < 0 || roll >= 1) return false;
             return roll < chance;
         }
+
+        /// <summary>
+        /// Sell price for one unit of an item: floor(buyPrice * sellRate),
+        /// with a minimum of 1 gold when buyPrice > 0 and sellRate > 0.
+        /// </summary>
+        public static int GetSellPrice(int buyPrice, double sellRate)
+        {
+            if (buyPrice <= 0) return 0;
+            if (sellRate <= 0) return 0;
+            var price = (int)Math.Floor(buyPrice * sellRate);
+            return Math.Max(1, price);
+        }
+
+        /// <summary>
+        /// Whether an item can be sold to the trader. Weapons, ammo and
+        /// build pieces are not bought back; consumables and materials are.
+        /// </summary>
+        public static bool CanSell(string itemId)
+        {
+            if (string.IsNullOrEmpty(itemId)) return false;
+            var upper = itemId.ToUpperInvariant();
+            if (upper.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase)) return false;
+            if (upper.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase)) return false;
+            if (upper.StartsWith("BUILD_", StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
     }
 }

@@ -47,5 +47,43 @@ namespace Extinction.Tests
         {
             Assert.False(WeaponPolicy.IsMeleeWeapon(hash));
         }
+
+        [Theory]
+        [InlineData(WeaponHash.Pistol)]
+        [InlineData(WeaponHash.SMG)]
+        [InlineData(WeaponHash.CarbineRifle)]
+        [InlineData(WeaponHash.AssaultRifle)]
+        [InlineData(WeaponHash.PumpShotgun)]
+        [InlineData(WeaponHash.SawnOffShotgun)]
+        [InlineData(WeaponHash.AssaultShotgun)]
+        [InlineData(WeaponHash.CombatShotgun)]
+        [InlineData(WeaponHash.SniperRifle)]
+        [InlineData(WeaponHash.Minigun)]
+        public void FirearmsCarryAmmo(WeaponHash hash)
+        {
+            Assert.True(WeaponPolicy.IsAmmoBearingWeapon(hash));
+        }
+
+        [Theory]
+        [InlineData(WeaponHash.Unarmed)]
+        [InlineData(WeaponHash.Knife)]
+        [InlineData(WeaponHash.Bat)]
+        [InlineData(WeaponHash.PetrolCan)]
+        [InlineData(WeaponHash.FireExtinguisher)]
+        [InlineData(WeaponHash.Molotov)]
+        [InlineData(WeaponHash.Grenade)]
+        [InlineData(WeaponHash.StickyBomb)]
+        [InlineData(WeaponHash.PipeBomb)]
+        [InlineData(WeaponHash.Flare)]
+        [InlineData(WeaponHash.SmokeGrenade)]
+        [InlineData(WeaponHash.BZGas)]
+        [InlineData(WeaponHash.ProximityMine)]
+        [InlineData(WeaponHash.Snowball)]
+        [InlineData(WeaponHash.Ball)]
+        [InlineData(WeaponHash.Parachute)]
+        public void NonFirearmsDoNotCarryAmmo(WeaponHash hash)
+        {
+            Assert.False(WeaponPolicy.IsAmmoBearingWeapon(hash));
+        }
     }
 }

@@ -1,0 +1,1980 @@
+# GTA V: Extinction - Main Configuration
+# Version: 0.12.5
+# Values here override defaults and can be edited without recompiling the mod.
+
+[General]
+Debug=false
+LogLevel=Info
+LogToFile=true
+Version=0.12.5
+
+# Loop honesto (Workstream E): Slow = IA/entidades (250ms), Regular =
+# survival/mundo (1s), Infrequent = limpeza (5s). Nomes legados
+# (SlowTickIntervalMs/SlowTick2IntervalMs/RegularTickIntervalMs) ainda
+# funcionam com um aviso no log; quando ambos existem o novo prevalece.
+# TickIntervalMs e morto (ignorado pelo codigo).
+[Loop]
+SlowMs=250
+RegularMs=1000
+InfrequentMs=5000
+
+[Debug]
+DrawOverlay=false
+# O menu unico (sistema + administracao) abre pelo SystemKey (F10 por padrao).
+
+# Teclas de atalho (valores aceitos: nomes de System.Windows.Forms.Keys, ex.: F10, Home).
+# F8 e F4 sao evitados por padrao: F8 conflita com mod menus como o Menyoo e F4 e o
+# console do ScriptHookVDotNet.
+# MenuKey legado e ignorado; use SystemKey para abrir o menu.
+SystemKey=F10
+
+# ---------------------------------------------------------------------------
+# Zumbis - defaults do Walker (baseline). Cada tipo pode sobrescrever estes
+# valores na sua secao [Type.*]. As chaves de IA nao configuradas em [Type.*]
+# herdam daqui.
+# ---------------------------------------------------------------------------
+[Zombie]
+MaxHealth=100
+AttackDamage=15
+# Clips de movimento aplicado aos zumbis (mancar rastejado). Vazio desativa.
+# Runner usa move_m@injured; Brute mant�m drunk@slow para peso.
+MovementClipSet=move_m@drunk@verydrunk
+# Agressividade (0.2.1): dentro de AcquisitionDistance o zumbi avanca mesmo sem
+# linha de visao (faro curto, 20m); entre Acquisition e Vision ele precisa te ver.
+VisionDistance=90
+AcquisitionDistance=20
+AttackRange=2.2
+LoseTargetDistance=110
+# Sem linha de visao (raycast com throttle por zumbi) a perseguicao/ataque
+# desiste apos LoseSightMs; dentro de AcquisitionDistance o faro dispensa visao.
+LoseSightMs=5000
+# Comendo o mesmo cadaver por FeedTimeoutMs o zumbi larga e volta a procurar.
+FeedTimeoutMs=20000
+InvestigateTimeoutMs=6000
+SearchTimeoutMs=10000
+AttackCooldownMs=1400
+WalkSpeed=0.9
+ChaseSpeed=1.8
+# 0.2.3: re-path do chasing so ele nao congela. Re-emite TASK_FOLLOW_NAV_MESH
+# apenas quando o alvo andou ChaseRetaskDistance metros ou passaram
+# ChaseRetaskIntervalMs ms; emitir toda frame trava o ped no GTA.
+ChaseRetaskDistance=3
+ChaseRetaskIntervalMs=1500
+# 0.2.5: golpe configuravel (TASK_PLAY_ANIM). Dict/name globais em [Zombie];
+# candidatos vanilla: melee@unarmed@streamed_core / streamed_variations,
+# melee@unarmed@streamed_core:heavy_punch_a, heavy_punch_b, punch_a, etc.
+# Ajuste aqui e recarregue com F4 -> reloadscripts (sem recompilar).
+# Agarrao estilo zumbi (upper-body, 1s); se o dict nao carregar o codigo
+# cai para heavy_punch_a automaticamente.
+AttackAnimDict=melee@unarmed@streamed_core
+AttackAnimName=heavy_punch_a
+# 0.4.0: false (padrao) impede zumbis de usar escadas e escalar muros/obstaculos
+# (SET_PED_PATH_CAN_USE_LADDERS/CLIMBOVERS). true restaura o pathfinding vanilla.
+AllowClimbing=false
+# Obstaculo/altura: parado sem progredir vira orbita lenta na base (global).
+# StuckDistance/StuckTimeMs disparam a orbita; OrbitRadius/SwitchMs controlam
+# o arco; OrbitTimeoutMs desiste para Searching; HeightGiveUpZ/HeightGiveUpMs
+# desistem rapido de alvo em telhado/altura (sem teleporte).
+StuckDistance=0.5
+StuckTimeMs=3000
+OrbitRadius=2.5
+OrbitSwitchMs=4000
+OrbitTimeoutMs=20000
+HeightGiveUpZ=4
+HeightGiveUpMs=6000
+# 0.5.0: raio de caca (alvos odiados: civis, cops, player) e cadencia do scan
+# de alvo por zumbi (com jitter por id para nao varrerem todos juntos).
+# 1.0: 120 -> 90m (custo do scan cai ~44% em area, sem mudar gameplay perto).
+SensingRange=90
+TargetScanIntervalMs=2000
+# Blips de zumbi cacador (vermelho no mapa): false desliga tudo — só
+# humanos hostis (Hunters/Raiders/patrulha/guardas) e o X do heli têm blip.
+HunterBlipEnabled=false
+# Sneak: fora do arco frontal (graus) + quieto + além do reveal, o player
+# passa despercebido. Sprint/tiro/motor sempre deduram.
+SneakArcDeg=100
+SneakRevealDistance=6
+# Estilo de combate por tipo (sobrescreve por [Type.*]):
+# CombatMovement: Stationary/Defensive/Offensive/Suicidal; CombatRange: Near/Medium/Far.
+CombatMovement=Defensive
+CombatRange=Near
+# Peso do Runner a noite (20h-4h): chance x este valor.
+RunnerNightWeight=2.0
+PackCallRadius=30
+GrabChance=0.0
+AudioGlobalCooldownMs=1000
+# MuteSpeech corta falas ambientes; vozes de grito/dor autorizadas pelo mod
+# continuam passando. SpeechMuteMs define o intervalo de reaplicacao.
+# 0.5.0: animacao em loop ao devorar alvo morto.
+FeedAnimDict=amb@world_human_bum_wash@male@high@idle_a
+FeedAnimName=idle_b
+
+# ---------------------------------------------------------------------------
+# Tipos (Phase 2). PedModels: lista separada por virgula de peds vanilla.
+# Chance: peso na selecao (soma normalizada pelo sistema).
+# ---------------------------------------------------------------------------
+[Type.Walker]
+MaxHealth=100
+AttackDamage=15
+MovementClipSet=move_m@drunk@verydrunk
+PedModels=a_m_m_hillbilly_01, a_m_m_trampbe_01, a_m_m_trampez_01, a_m_m_migrant_01, a_m_y_stwhi_01, a_m_y_skater_01, a_m_y_beach_01, a_m_y_beach_02, a_m_m_business_01, a_m_y_business_01, a_m_y_tourist_01, a_m_y_runner_01, a_m_y_hipster_01, a_m_m_tourist_01, a_m_y_skater_02, a_m_y_stbla_02, a_m_y_mexthug_01, a_m_y_dhill_01
+# 0.4.1: pesos achatados para mais variedade visivel (soma normalizada).
+Chance=0.32
+WalkSpeed=0.9
+ChaseSpeed=1.8
+
+[Type.Runner]
+MaxHealth=60
+AttackDamage=12
+MovementClipSet=move_m@injured
+PedModels=a_m_y_hipster_01, a_m_y_hippy_01, a_m_y_roadcyc_01, a_m_y_stbla_01, a_m_y_skater_01, a_m_y_juggalo_01, a_m_y_runner_01, a_m_y_runner_02, a_m_y_musclbeac_01, a_m_y_beach_01
+Chance=0.27
+WalkSpeed=1.5
+ChaseSpeed=5.0
+AttackCooldownMs=800
+# 0.5.0: chance de trocar o soco por tackle com salto (derruba a vitima 2s).
+JumpAttackChance=0.3
+# A noite (20h-4h) o tackle fica x este valor.
+NightTackleMult=1.5
+# 0.5.0: Runner geme (pain audio + facial) enquanto caca.
+PlayAudio=true
+
+[Type.Brute]
+MaxHealth=300
+AttackDamage=40
+MovementClipSet=move_m@drunk@verydrunk
+PedModels=a_m_m_fatlatin_01, a_m_m_hillbilly_01, a_m_m_hasjew_01, a_m_y_fatdress_01, a_m_y_juggalo_01, a_m_m_fatwhite_01
+Chance=0.17
+WalkSpeed=0.5
+ChaseSpeed=1.3
+AttackCooldownMs=2000
+GrabChance=0.3
+
+[Type.Screamer]
+MaxHealth=50
+AttackDamage=8
+MovementClipSet=move_m@drunk@verydrunk
+PlayAudio=true
+PedModels=a_f_m_beach_01, a_f_y_beach_01, a_f_m_skid_01, a_m_m_trampbe_01, a_f_m_business_02, a_f_y_hipster_01, a_f_y_tourist_01, a_f_y_yoga_01
+Chance=0.12
+WalkSpeed=0.8
+ChaseSpeed=1.7
+# Raio do grito que atrai zumbis/hordas (0 desativa o grito).
+ScreamRadius=60
+ScreamCooldownMs=4000
+# Linha vanilla de fala e par�metros de volume usados no grito aud�vel.
+ScreamSpeech=GENERIC_FRIGHTENED_HIGH
+ScreamSpeechParam=SPEECH_PARAMS_FORCE_SHOUTED
+
+[Type.Soldier]
+MaxHealth=200
+AttackDamage=25
+MovementClipSet=move_m@drunk@verydrunk
+PedModels=s_m_m_marine_01, s_m_y_marine_01, s_m_y_marine_02, s_m_y_marine_03, s_m_y_blackops_01, s_m_y_blackops_02, s_m_m_armoured_01, s_m_m_armoured_02, s_m_y_swat_01, s_m_y_uscg_01
+Chance=0.12
+WalkSpeed=1.0
+ChaseSpeed=2.6
+AttackCooldownMs=1400
+
+[Spawn]
+SpawnIntervalMs=1500
+MinSpawnDistance=25
+MaxSpawnDistance=90
+# Chance de usar modelo de civil proximo aleatorio em vez da lista do tipo.
+AmbientModelChance=0.5
+
+# Trafego distante: vida no horizonte (some ao chegar perto, sem avioes).
+[DistantTraffic]
+Enabled=false
+Count=3
+RingMin=500
+RingMax=1000
+DespawnDistance=150
+SpawnIntervalMs=45000
+Models=BLISTA, PRAIRIE, SEMINOLE, DILETTANTE, TAXI, MULE
+
+[Population]
+# 0.2.2: spawner de peds novos. false (recomendado) faz a populacao ambiente
+# virar da conversao de civis via [Infection]; true reativa o spawner classico.
+AmbientSpawnEnabled=false
+MaxGlobal=40
+MaxLocal=8
+LocalCheckRadius=40
+
+[Despawn]
+# Corpos ficam 60s para dar tempo de saquear (E).
+DeadDespawnDelayMs=60000
+CullDistance=120
+# Corpo saqueado recentemente espera; teto duro mesmo saqueado.
+# (lido tambem pelo loot: mesma chave, secao [Despawn]).
+CorpseLootGraceMs=30000
+CorpseLootCapMs=300000
+CorpseCullDistance=100
+# Vivo visto recentemente nunca sofre cull; ex-horda mantem isencao.
+SeenGraceMs=10000
+ExHordeGraceMs=60000
+# Membro de horda (isImportant) ignora cull de distancia, mas depois desse
+# tempo sem ser visto pelo player pode ser removido tambem, para nao manter
+# slots de populacao ocupados por hordas abandonadas fora do mapa.
+ImportantDespawnTimeoutMs=300000
+
+# ---------------------------------------------------------------------------
+# Revive (get-up-again): morte limpa (sem headshot/fogo/explosao) pode
+# levantar apos GetUpDelayMs (XP so na morte final). O timer pausa com o
+# player a PauseRadiusM (nunca rouba loot). MaxRevives=0 desliga.
+# ---------------------------------------------------------------------------
+[Revive]
+Enabled=true
+GetUpChance=0.35
+GetUpDelayMs=10000
+MaxRevives=1
+PauseRadiusM=3
+
+# ---------------------------------------------------------------------------
+# Ruido (Phase 2): tiros, corrida, motor e gritos -> zumbis/hordas investigam.
+# ---------------------------------------------------------------------------
+[Noise]
+Enabled=true
+GunshotRadius=90
+GunshotCooldownMs=150
+# Tiro suprimido so e ouvido neste raio (amarra com o item Suppressor).
+SilencerRadius=15
+FootstepRadius=25
+FootstepCooldownMs=1000
+VehicleRadius=45
+VehicleCooldownMs=1000
+HearingDistance=95
+EventLifetimeMs=4000
+# Flare do player: atrai zumbis/hordas para o ponto de queda enquanto queima.
+# RefreshMs precisa ficar abaixo de EventLifetimeMs para o evento nao apagar.
+FlareRadius=60
+FlareLifetimeMs=30000
+FlareRefreshMs=3000
+FlareThrowDistance=20
+
+# ---------------------------------------------------------------------------
+# Hordas (Phase 2): grupo logico de zumbis que migra e reage ao mundo.
+# SpawnBatchSize controla quantos membros a fila materializa por tick ~250ms.
+# ---------------------------------------------------------------------------
+[Horde]
+MaxActive=2
+MinMembers=3
+MaxMembers=12
+SpawnBatchSize=4
+SpawnRingMin=80
+SpawnRingMax=160
+Radius=15
+MigrationSpeed=3.5
+MigrationRange=120
+DispersalProximity=12
+ScatterRadius=40
+MaxHordePlayerDistance=500
+DispersalGraceMs=60000
+
+# ---------------------------------------------------------------------------
+# Director (Phase 2): dificuldade global pelo ciclo dia/noite.
+# Duas janelas coexistem de proposito: esta (6h-18h) dirige populacao e
+# hordas; a janela 20h-4h dirige conversao ([Infection] NightConvertMult),
+# Runners e tackles. Pico noturno duplo e intencional.
+# ---------------------------------------------------------------------------
+[Director]
+SunriseHour=6
+SunsetHour=18
+PopulationDay=20
+PopulationNight=40
+DayHordeChance=0.02
+NightHordeChance=0.15
+
+# ---------------------------------------------------------------------------
+# Infeccao (0.2.2): converte peds civis existentes ao redor do jogador em
+# zumbis, estilo Simple Zombies. Com IntervalMs o mundo e tomado aos poucos.
+# Quem INIBE o spawner classico e [Population] AmbientSpawnEnabled=false;
+# esta secao so converte. Ative o spawner somente se quiser ambos juntos.
+# ---------------------------------------------------------------------------
+[Infection]
+Enabled=true
+Radius=60
+IntervalMs=2500
+ChancePerCandidate=0.35
+# A noite (20h-4h) a conversao por candidato fica x este valor.
+NightConvertMult=1.5
+MaxConvertsPerTick=3
+MinSpawnDistance=12
+MaxConvertFraction=0.5
+# 0.2.3: quando uma varredura nao acha civil para converter (area despovoada),
+# a infeccao "planta" zumbis novos pelo ring de spawn (SeedBatchSize por evento,
+# no maximo a cada SeedIntervalMs) para o mundo nunca ficar vazio.
+SeedEnabled=true
+SeedIntervalMs=10000
+SeedBatchSize=2
+# 0.2.3: multiplicador de densidade civil aplicado todo frame
+# (SET_PED_DENSITY_MULTIPLIER_THIS_FRAME). 1.0/abaixo nao mexe na densidade.
+# Ignorado com TotalInfection=true (densidades zeradas em vez de boost).
+PedDensityMultiplier=1.5
+# 0.4.0: modo apocalipse total (estilo Simple Zombies "infection mode").
+# true = mundo so com infectados: densidades (peds/cenario/veiculos) zeradas
+# todo frame, wanted travado, cops limpos, transito com motorista civil deletado
+# e civis sobrantes das varreduras removidos. false = comportamento 0.2.x (boost).
+TotalInfection=true
+# Deleta veiculos de transito com motorista civil (nao-jogador). Carros parados
+# ficam como sucata abandonada. Pilotos de aviao sao mortos; trens sao parados.
+DeleteTrafficVehicles=true
+# Limpa cops proximos (CLEAR_AREA_OF_COPS + sem spawn aleatorio de policiais).
+ClearCops=true
+# Teto de wanted aplicado todo frame no modo total.
+WantedLevel=0
+# Raio/cadencia da passada de limpeza (cops + transito). Maior que Radius.
+CleanupRadius=80
+CleanupIntervalMs=1000
+# Mata scripts geradores (transito/dispatch/taxis/lojas) na raiz. ATENCAO:
+# o motor nao os religa — so voltam com restart do jogo.
+KillTrafficScripts=true
+TrafficScripts=traffick_air,traffick_ground,emergencycall,emergencycalllauncher,am_taxi,am_vehicle_spawn,am_vehiclespawn,spawn_activities,shop_controller,shoprobberies,re_shoprobbery,re_atmrobbery,gb_rob_shop,re_prison,am_prison,gb_biker_free_prisoner,re_prisonvanbreak,am_prisonvanbreak,audiotest,freemode,re_prisonerlift,re_lossantosintl,re_armybase,restrictedareas,stripclub,re_gangfight,re_gang_intimidation,re_crashrescue,re_rescuehostage,fm_mission_controller,player_scene_m_shopping,ob_vend1,ob_vend2,clothes_shop_sp,gunclub_shop,hairdo_shop_sp
+TrainsAsWrecks=true
+# Deleta helis/avioes com piloto NPC em qualquer lugar (missao/player/evento poupados).
+AircraftCleanup=true
+# 0.5.0: mordida vira turno — civil a pe com HP <= BiteTurnThreshold apos o golpe
+# vira zumbi (nunca o player, nunca mission entity, nunca em veiculo).
+BiteTurnEnabled=true
+BiteTurnThreshold=0.25
+
+# ---------------------------------------------------------------------------
+# Sobrevivencia: stamina configuravel 100% -> 0%.
+# Custom (padrao): usa drenos abaixo, sem ler a nativa (nao trava).
+#   InitialFatigue=0 (=100%), Sprinting/Moving drenam, Idle recupera.
+#   ExhaustionThreshold=100 (=0% stamina), SprintLockedWhenExhausted trava
+#   sprint no 0%, ExhaustionDamagePerSec=0 desliga dano de exaustao.
+# Native (opt-in): espelha a stamina vanilla do GTA.
+# Use /extinction eat|drink|heal no Story Mode (sem loot ate Phase 4).
+# ---------------------------------------------------------------------------
+[Survival]
+Enabled=true
+HungerDrainPerSec=0.0166667
+ThirstDrainPerSec=0.0333333
+FatigueGainPerSecSprinting=1.38
+# Multiplicador do dreno de sprint com infeccao Symptomatic/Critical.
+SymptomaticFatigueMultiplier=1.5
+FatigueRecoveryPerSecIdle=0.96
+FatigueRecoveryPerSecWalking=0.92
+FatigueRecoveryPerSecRunning=0.88
+StarvationDamagePerSec=2
+DehydrationDamagePerSec=3
+ExhaustionDamagePerSec=0
+ExhaustionThreshold=100
+InitialHunger=100
+InitialThirst=100
+InitialFatigue=0
+FatigueMode=Custom
+StaminaRegenBoost=8.0
+SprintLockedWhenExhausted=true
+# 0.3.2: sangramento empilha por mordida (rate por golpe, dano = base x stacks).
+BleedChance=0.35
+BleedDamagePerSec=1.5
+BleedDurationMs=30000
+BleedMaxStacks=5
+LowBloodHealthThreshold=20
+LowBloodDamagePerSec=2
+LowBloodSprintThreshold=50
+IronTickPercent=10
+IronTickMs=10000
+IronDurationMs=60000
+# 0.3.2: infeccao por mordida em estagios (Exposed/Incubating/Symptomatic/Critical).
+# Critical = dano pesado + sem correr (CriticalBlocksSprint). Imunidade rara rola
+# uma vez na primeira mordida. Bandage remove 2 stacks; Antibiotic regride 1 estagio.
+InfectionChance=0.25
+ImmunityChance=0.05
+ExposedMs=30000
+IncubatingMs=60000
+SymptomaticMs=90000
+SymptomaticDamagePerSec=1.0
+CriticalDamagePerSec=4.0
+CriticalBlocksSprint=true
+InitialBandages=1
+InitialAntibiotics=0
+MorphineHealPercent=30
+RespawnRandom=true
+
+# ---------------------------------------------------------------------------
+# Zonas (Phase 5): divisao do mundo em areas de perigo. Cada [Zone.<Name>]
+# define Center=x,y,z Radius Threat ZombieDensity LootMultiplier HordeChance.
+# Threat: Safe/Low/Medium/High/Extreme. Exemplos abaixo podem ser editados.
+# ---------------------------------------------------------------------------
+[Zone.Downtown]
+Center=215, -810, 30
+Radius=700
+Threat=High
+ZombieDensity=1.6
+LootMultiplier=1.4
+HordeChance=0.05
+SurvivorChance=0.01
+
+[Zone.SandyShores]
+Center=1960, 3740, 32
+Radius=800
+Threat=Extreme
+ZombieDensity=2.0
+LootMultiplier=2.0
+HordeChance=0.08
+SurvivorChance=0.005
+
+[Zone.PaletoBay]
+Center=-450, 6000, 31
+Radius=600
+Threat=Medium
+ZombieDensity=1.2
+LootMultiplier=1.0
+HordeChance=0.03
+SurvivorChance=0.02
+
+[Zone.SafeHarbor]
+Center=-3000, -3300, 5
+Radius=400
+Threat=Safe
+ZombieDensity=0.2
+LootMultiplier=0.8
+HordeChance=0.005
+SurvivorChance=0.04
+
+# ---------------------------------------------------------------------------
+# Bloqueio de spawn: dentro de [NoSpawn.*] nao ha spawn ambiente de zumbis
+# nem centro de horda (aeroporto, base militar, prisao).
+# ---------------------------------------------------------------------------
+[NoSpawn.Airport]
+Center=4500, -4500, 5
+Radius=800
+
+[NoSpawn.FortZancudo]
+Center=-2000, 3250, 32
+Radius=600
+
+# ---------------------------------------------------------------------------
+# Area segura (Phase 5): dentro de zona Threat=Safe nao ha conversao/spawn de
+# horda, hordas dissolvem ao entrar e o HP regenera fora de combate.
+# ---------------------------------------------------------------------------
+[SafeArea]
+HealPerSec=1.4
+CombatGraceMs=10000
+# Raio de protecao da tenda em metros (20 a 300). Dentro dele nao ha
+# spawn/conversao de zumbis nem spawn ambiente de sobreviventes, e com
+# TotalInfection a supressao do mundo continua valendo (safe esteril).
+TentRadius=100
+
+# ---------------------------------------------------------------------------
+# HUD (Phase 3 - 0.4.3): barras estilo DayZ. Coordenadas base 1280x720 em 16:9;
+# a largura e a area segura reais da tela ajustam as ancoragens automaticamente.
+# OffsetX/Y em pixels (positivo = direita/baixo). Sem assets custom.
+# ---------------------------------------------------------------------------
+[Hud]
+Enabled=true
+Scale=1.0
+Opacity=220
+ShowValues=true
+OffsetX=0.0
+OffsetY=0.0
+# 0.7.0: icones CC0 ao lado das barras (hp/food/water/fatigue).
+# true = usa assets/hud/*.png; false = apenas texto.
+# No layout IconOnlyRight, texto centralizado substitui os icones se
+# estiverem desativados, ausentes ou IconMode=None.
+Icons=true
+# Multiplicador de tamanho dos icones (0.2 a 3.0).
+IconScale=1.0
+# 0.7.1: layout do HUD — IconOnlyRight (icones + % no canto inferior direito),
+# HorizontalCenter (barras horizontais centradas), VerticalLeft (barras verticais na esquerda).
+Layout=IconOnlyRight
+# Modo do icone: Percent (mostra %), DayZ (tinta verde/amarelo/vermelho), None (sem icone).
+IconMode=Percent
+# Oculta as barras vanilla de vida/colete/habilidade do minimapa via scaleform
+# (modo GOLF). false restaura as barras do jogo.
+HideVanillaBars=true
+# Barra de combustivel sob o minimapa (s� com [Hud] FuelBar e
+# IconOnlyRight, s� dentro de ve�culo com motor). false desliga a barra.
+FuelBar=true
+
+# ---------------------------------------------------------------------------
+# Notify: avisos empilhados no canto superior esquerdo (x=20, y=20).
+# DurationMs = tempo visivel, Max = maximo empilhado (1-10).
+# ---------------------------------------------------------------------------
+[Notify]
+Enabled=true
+DurationMs=4000
+Max=5
+
+# ---------------------------------------------------------------------------
+# GPS: mesma funcao do Mapa (libera radar) + coordenadas em cima do minimapa.
+# Texto: X Y Z | Zona [Threat] + heading. Canto inferior-esq, respeita safe zone.
+# ---------------------------------------------------------------------------
+[Gps]
+Enabled=true
+# Tamanho compacto do painel (0.5 a 2.0).
+Scale=0.8
+Opacity=220
+# Deslocamentos em pixels relativos � �ncora do minimapa e safe-area.
+OffsetX=0.0
+OffsetY=0.0
+ShowZone=true
+ShowThreat=true
+ShowHeading=true
+Decimals=0
+
+# ---------------------------------------------------------------------------
+# Audio: feedback sonoro via nativas vanilla (sem assets externos).
+# Enabled=false silencia feedback, vozes dos zumbis e falas ambientais deles.
+# ---------------------------------------------------------------------------
+[Audio]
+Enabled=true
+
+# ---------------------------------------------------------------------------
+# Anims: one-shots best-effort do player (comer, curar, saquear, reparar,
+# construir, acenar). Dict ausente = sem anim, sem erro. Enabled=false desliga.
+# ---------------------------------------------------------------------------
+[Anims]
+Enabled=true
+
+# ---------------------------------------------------------------------------
+# Interfaces: identidade visual compartilhada por menus, paineis e HUDs.
+# Fundo escuro translucido, acento, selecao e estados.
+# ---------------------------------------------------------------------------
+[Menu]
+# Cor do filete, acoes e destaques (0-255 por canal). Padrao: cinza claro.
+AccentR=200
+AccentG=207
+AccentB=216
+# Opacidade do fundo do painel (0-255).
+BgOpacity=245
+# Opacidade dos slots da grade (0-255).
+SlotOpacity=230
+# Escala dos paineis de menu/saque e notificacoes (0.5 a 2.0).
+Scale=0.85
+
+# ---------------------------------------------------------------------------
+# Sobreviventes (Phase 6): NPCs por faccao. SurvivorChance da zona controla o
+# spawn; MaxFollowers = teto de recrutados com E (dispensar com E de novo).
+# ---------------------------------------------------------------------------
+[Survivors]
+Enabled=true
+MaxSurvivors=4
+MaxFollowers=8
+SpawnIntervalMs=15000
+SpawnRingMin=40
+SpawnRingMax=80
+# E no seguidor abre ordens (1-4); G abre ordem em massa neste raio.
+# H entrega a arma atual ao seguidor; J toma a arma dele (municao preservada).
+# Seguidores entram/saem do seu veiculo dentro deste raio com ele parado.
+OrderRadius=50
+FollowerVehicleRadius=15
+# Patrulhas hostis a pe: grupos de bandidos vagando em anel (SpawnRing).
+PatrolChance=0.3
+PatrolRadius=40
+PatrolGroupMin=2
+PatrolGroupMax=4
+
+[Survivor.Civilian]
+Models=a_m_m_hillbilly_01, a_m_m_tramp_01, a_f_m_bum_01
+Chance=0.35
+Faction=Neutral
+Weapon=WEAPON_PISTOL
+MaxHealth=100
+
+[Survivor.Medic]
+Models=s_m_m_doctor_01, s_f_m_nurse_01
+Chance=0.1
+Faction=Friendly
+Weapon=WEAPON_PISTOL
+MaxHealth=100
+
+[Survivor.Police]
+Models=s_m_y_cop_01, s_f_y_cop_01
+Chance=0.12
+Faction=Friendly
+Weapon=WEAPON_PISTOL
+MaxHealth=150
+
+[Survivor.Military]
+Models=s_m_m_marine_01, s_m_y_marine_01
+Chance=0.08
+Faction=Friendly
+Weapon=WEAPON_CARBINERIFLE
+MaxHealth=200
+
+[Survivor.Bandit]
+Models=a_m_m_hillbilly_01, a_m_y_stbla_01
+Chance=0.15
+Faction=Hostile
+# Sem Weapon aqui: hostis usam [HostileLoadout] (arma sorteada + AmmoMin/Max).
+MaxHealth=120
+
+[Survivor.Trader]
+Models=a_m_m_hasjew_01, a_f_m_business_02
+Chance=0.05
+Faction=Neutral
+MaxHealth=150
+
+# Loadout hostil: todo NPC hostil (bandidos, guardas do drop, comboio)
+# sorteia arma + municao daqui. Nomes invalidos sao ignorados com aviso.
+[HostileLoadout]
+Weapons=WEAPON_PISTOL, WEAPON_COMBATPISTOL, WEAPON_SMG, WEAPON_PUMPSHOTGUN, WEAPON_SAWNOFFSHOTGUN, WEAPON_ASSAULTRIFLE, WEAPON_CARBINERIFLE
+AmmoMin=60
+AmmoMax=180
+
+# Mercador (Phase 6): E perto do trader abre a loja, Enter compra com ouro.
+[Trader]
+Bandage=4
+JerryCan=12
+Antibiotic=10
+Medkit=20
+Suppressor=20
+Backpack=16
+Vest=18
+SalineBag=10
+IronTablets=6
+Rope=3
+Canvas=3
+CarbonFiber=8
+DuctTape=2
+EmptyBottle=1
+Map=10
+Gps=16
+Alcohol=3
+Battery=4
+Electronics=4
+Plastic=2
+RawMeat=4
+Wood=2
+Multivitamin=8
+IVStartKit=15
+Rags=1
+PlasticExplosive=20
+RemoteDet=15
+Chlorine=4
+CannedFood=2
+WaterBottle=2
+Cloth=1
+Scrap=3
+Metal=5
+Plank=2
+Nails=2
+BarbedWire=4
+Sand=2
+Stone=3
+RepairKit=8
+AMMO:WEAPON_PISTOL=8
+
+# ---------------------------------------------------------------------------
+# Loot (Phase 4): tabelas por contexto. Peso = chance relativa no Roll.
+# WEAPON_* vira arma (todas as armas do GTA via hash); AMMO:WEAPON_* = balas
+# soltas (quantidade em [Loot.Ammo], padrao DefaultAmmo). Zona multiplica
+# via LootMultiplier (mais rolagens / chance em zona rica).
+# ---------------------------------------------------------------------------
+[Loot]
+PromptRadius=3
+ScanMs=250
+SpotCooldownMs=600000
+RepairMs=7000
+# Escassez degrau 2: 40 -> 20 por achado.
+DefaultAmmo=20
+MaxPerItem=99
+LootKey=E
+InventoryKey=I
+InventoryCloseKey=Backspace
+# Mochila: grade principal (colunas x linhas, 1-8 / 1-6).
+GridCols=5
+GridRows=4
+
+[Loot.Corpse]
+Bandage=22
+CannedFood=18
+WaterBottle=18
+DirtyWater=10
+Antibiotic=6
+Morphine=4
+Cloth=20
+Rope=6
+Canvas=8
+DuctTape=6
+EmptyBottle=12
+Plank=4
+Nails=6
+CarbonFiber=4
+Sand=6
+Stone=6
+Alcohol=8
+Battery=6
+Electronics=5
+Lockpick=4
+Plastic=10
+RawMeat=8
+Rags=8
+Wood=6
+Map=6
+Gps=4
+Gold=9
+WEAPON_PISTOL=5
+WEAPON_KNIFE=8
+AMMO:WEAPON_PISTOL=8
+
+[Loot.Vehicle]
+CannedFood=18
+WaterBottle=18
+DirtyWater=10
+Bandage=12
+Scrap=30
+Rope=12
+DuctTape=10
+EmptyBottle=10
+JerryCan=8
+Plank=10
+Nails=8
+Sand=8
+Stone=8
+Alcohol=6
+Battery=8
+Electronics=6
+Lockpick=3
+Plastic=8
+VEHICLEPARTS=12
+Wood=6
+RepairKit=10
+Gps=5
+Gold=11
+WEAPON_PISTOL=6
+AMMO:WEAPON_PISTOL=9
+AMMO:WEAPON_SMG=4
+
+[Loot.Store]
+CannedFood=28
+WaterBottle=28
+DirtyWater=5
+Bandage=8
+Antibiotic=4
+Chlorine=8
+Cloth=15
+Rope=10
+Canvas=12
+DuctTape=12
+EmptyBottle=8
+Plank=8
+Nails=14
+BarbedWire=8
+Sand=6
+Stone=6
+RepairKit=6
+Map=8
+Gps=6
+Medkit=1
+Backpack=3
+
+[Loot.Hospital]
+Bandage=28
+Antibiotic=14
+Morphine=18
+Medkit=3
+SalineBag=20
+IronTablets=15
+Chlorine=12
+CannedFood=10
+WaterBottle=10
+
+[Loot.Military]
+WEAPON_CARBINERIFLE=6
+WEAPON_PISTOL=8
+AMMO:WEAPON_CARBINERIFLE=11
+AMMO:WEAPON_PISTOL=9
+Bandage=12
+Antibiotic=6
+Morphine=7
+Suppressor=6
+Tent=4
+Vest=12
+CarbonFiber=8
+Sand=6
+Stone=6
+IVStartKit=8
+Multivitamin=6
+PlasticExplosive=6
+RemoteDet=4
+Gold=5
+Gps=8
+Metal=20
+Scrap=10
+
+[Loot.Ammo]
+WEAPON_PISTOL=20
+WEAPON_SMG=30
+WEAPON_CARBINERIFLE=20
+
+[Loot.AirdropBase]
+Plank=25
+Scrap=25
+Metal=20
+Cloth=15
+Rope=10
+Tent=6
+Workbench=4
+CannedFood=10
+Gold=6
+
+[Loot.AirdropMedical]
+Bandage=30
+Antibiotic=20
+Medkit=10
+Morphine=12
+SalineBag=18
+IronTablets=15
+IVSalineBag=4
+Chlorine=10
+Gold=5
+
+# Pontos fixos de saque: Pos=x,y,z Radius Table CooldownMs (+ Anim opcional).
+# FortZancudoArmory fica DENTRO do NoSpawn de proposito (risco/recompensa).
+[LootSpot.PillboxHillMedical]
+Pos=360, -580, 28
+Radius=4
+Table=Hospital
+CooldownMs=600000
+
+[LootSpot.DowntownStore]
+Pos=215, -810, 30
+Radius=5
+Table=Store
+CooldownMs=600000
+
+[LootSpot.FortZancudoArmory]
+Pos=-2000, 3250, 32
+Radius=6
+Table=Military
+CooldownMs=900000
+
+# Prateleiras esgotaveis com anim de furto (oddjobs rob_till).
+[ShelfSpot.DowntownShelfA]
+Pos=218, -808, 30
+Radius=3
+Table=Store
+CooldownMs=1800000
+
+[ShelfSpot.PillboxShelfA]
+Pos=362, -582, 28
+Radius=3
+Table=Hospital
+CooldownMs=1800000
+
+# ---------------------------------------------------------------------------
+# Abrigo: tenda, baú, bancada e sono. Dormir avança SleepHours no relogio,
+# recusa com zumbis a SleepEnemyRadius e randomiza o clima.
+# ---------------------------------------------------------------------------
+[Shelter]
+SleepEnemyRadius=50
+SleepHours=8
+# Sono: ao recusar por inimigos proximos, marca todos os zumbis no raio
+# com blip vermelho persistente (some ao limpar a area ou dormir).
+SleepWarnBlip=true
+
+# ---------------------------------------------------------------------------
+# Progressao (Phase 8): XP por kill diferenciado, curva base*nivel^expo,
+# 6 skills manuais (+step/ponto, max), dificuldade com teto, conquistas.
+# ---------------------------------------------------------------------------
+[Progression]
+Enabled=true
+XpBase=100
+XpExponent=1.5
+SkillMax=10
+SkillStep=0.05
+DifficultyScale=0.06
+DifficultyCap=0.6
+XpWalker=10
+XpRunner=15
+XpBrute=25
+XpSoldier=20
+XpScreamer=12
+XpLoot=5
+XpCraft=8
+XpDiscovery=25
+XpRescue=40
+# Escassez degrau 1: passiva 10 -> 3/min (de ~600/h para ~180/h).
+XpSurvivalPerMin=3
+
+# ---------------------------------------------------------------------------
+# Receitas (Phase 7): [Recipe.<Nome>] Result Count + ingredientes Item=Qtd.
+# Bancada do abrigo fabrica; Morphine e ouro nao tem receita (só loot).
+# ---------------------------------------------------------------------------
+[Recipe.Bandage]
+Result=Bandage
+Count=1
+Basic=true
+Cloth=1
+
+[Recipe.Antibiotic]
+Result=Antibiotic
+Count=1
+Alcohol=1
+Cloth=1
+
+# CannedFood e WaterBottle sairam das receitas (loot-only): comida enlatada
+# e agua engarrafada nao se fabricam de sucata.
+[Recipe.PurifyWater]
+Result=WaterBottle
+Count=1
+Basic=true
+DirtyWater=1
+Chlorine=1
+
+[Recipe.Suppresssor]
+Result=Suppressor
+Count=1
+Basic=true
+Scrap=2
+DuctTape=1
+EmptyBottle=1
+
+[Recipe.Backpack]
+Result=Backpack
+Count=1
+Cloth=5
+
+[Recipe.RepairKit]
+Result=RepairKit
+Count=1
+VEHICLEPARTS=4
+Metal=2
+
+[Recipe.IVSalineBag]
+Result=IVSalineBag
+Count=1
+IVStartKit=1
+SalineBag=1
+
+[Recipe.CookedMeat]
+Result=CookedMeat
+Count=1
+Station=Campfire
+RawMeat=1
+
+[Recipe.Rope]
+Result=Rope
+Count=1
+Basic=true
+Rags=8
+
+[Recipe.PipeBomb]
+Result=PipeBomb
+Count=1
+PlasticExplosive=1
+RemoteDet=1
+
+[Recipe.Knife]
+Result=WEAPON_KNIFE
+Count=1
+Basic=true
+Metal=2
+Plank=1
+
+[Recipe.Molotov]
+Result=WEAPON_MOLOTOV
+Count=3
+Alcohol=1
+EmptyBottle=1
+Rags=4
+
+[Recipe.Flashlight]
+Result=WEAPON_FLASHLIGHT
+Count=1
+Battery=2
+Plastic=2
+
+[Recipe.Plank]
+Result=Plank
+Count=2
+Basic=true
+Wood=1
+
+[Recipe.BuildWoodenBarricade]
+Result=BUILD_WOODENBARRICADE
+Count=1
+Basic=true
+Plank=4
+
+[Recipe.BuildWoodenDoor]
+Result=BUILD_WOODENDOOR
+Count=1
+Basic=true
+Plank=4
+Scrap=2
+
+[Recipe.Workbench]
+Result=Workbench
+Count=1
+Scrap=8
+Metal=4
+Cloth=1
+Plank=2
+
+[Recipe.Medkit]
+Result=Medkit
+Count=1
+Bandage=2
+Antibiotic=1
+
+[Recipe.Ammo9mm]
+Result=AMMO:WEAPON_PISTOL
+Count=30
+Metal=2
+Scrap=2
+
+[Recipe.Tent]
+Result=Tent
+Count=1
+Basic=true
+Rope=2
+Canvas=2
+CarbonFiber=1
+
+[Recipe.ParkMeter]
+Result=ParkMeter
+Count=1
+Electronics=5
+Battery=1
+Metal=5
+
+# Construção (modo posicionamento com E): Result=BUILD_* vira peça.
+[Recipe.BuildWall]
+Result=BUILD_WALL
+Count=1
+Scrap=4
+Metal=2
+
+[Recipe.BuildBarricade]
+Result=BUILD_BARRICADE
+Count=1
+Basic=true
+Scrap=2
+Cloth=1
+
+[Recipe.BuildStairs]
+Result=BUILD_STAIRS
+Count=1
+Scrap=6
+Metal=2
+
+[Recipe.BuildDoor]
+Result=BUILD_DOOR
+Count=1
+Scrap=4
+Metal=2
+
+[Recipe.BuildIronGate]
+Result=BUILD_IRONGATE
+Count=1
+Metal=5
+Nails=20
+Scrap=15
+
+[Recipe.BuildFenceGate]
+Result=BUILD_FENCEGATE
+Count=1
+Metal=2
+Nails=15
+Scrap=10
+
+[Recipe.BuildSandyFence]
+Result=BUILD_SANDYFENCE
+Count=1
+Metal=2
+Nails=15
+Scrap=10
+
+[Recipe.BuildWireFence]
+Result=BUILD_WIREFENCE
+Count=1
+Metal=10
+BarbedWire=2
+Nails=15
+
+[Recipe.BuildWoodenBridge]
+Result=BUILD_WOODENBRIDGE
+Count=1
+Plank=15
+Nails=50
+Rope=10
+
+[Recipe.BuildFence]
+Result=BUILD_FENCE
+Count=1
+Scrap=4
+Cloth=1
+
+[Recipe.BuildIronGrille]
+Result=BUILD_IRONGRILLE
+Count=1
+Metal=4
+Scrap=2
+
+[Recipe.BuildWeaponCrate]
+Result=BUILD_WEAPONCRATE
+Count=1
+Plank=2
+Scrap=2
+
+[Recipe.BuildCampfire]
+Result=BUILD_CAMPFIRE
+Count=1
+Basic=true
+Plank=2
+Cloth=1
+
+[Recipe.Lockpick]
+Result=Lockpick
+Count=1
+Basic=true
+Scrap=2
+Metal=1
+
+[Recipe.BuildSandblock1]
+Result=BUILD_SANDBLOCK_1
+Count=1
+Sand=1
+Stone=1
+WaterBottle=1
+
+[Recipe.BuildSandblock2]
+Result=BUILD_SANDBLOCK_2
+Count=1
+Sand=3
+Stone=1
+WaterBottle=3
+
+[Recipe.BuildSandblock3]
+Result=BUILD_SANDBLOCK_3
+Count=1
+Sand=9
+Stone=3
+WaterBottle=3
+
+[Recipe.BuildSandblock4]
+Result=BUILD_SANDBLOCK_4
+Count=1
+Sand=6
+Stone=2
+WaterBottle=3
+
+[Recipe.BuildSandblock5]
+Result=BUILD_SANDBLOCK_5
+Count=1
+Sand=5
+Stone=3
+WaterBottle=2
+
+# ---------------------------------------------------------------------------
+# Gasolina: todo veiculo com motor consome do tanque (0-100); a 0 o motor
+# morre e so volta com galao. X perto do veiculo (a pe): com JerryCan
+# abastece, com EmptyBottle sifona de sucata parada, com Lockpick destranca.
+# Dreno/s = DrainIdlePerSec + velocidade * DrainPerMps, x Mult da classe.
+# ---------------------------------------------------------------------------
+[Fuel]
+Enabled=true
+FuelKey=X
+TankCapacity=100
+DrainIdlePerSec=0.03
+DrainPerMps=0.005
+MultCar=1.0
+MultMoto=0.6
+MultTruck=1.4
+MultOffroad=1.1
+MultHeli=2.5
+MultPlane=2.0
+MultBoat=1.5
+LowWarnPct=20
+JerryCanLiters=25
+SiphonUnits=10
+UnlockChance=0.6
+AlarmNoiseRadius=80
+
+# ---------------------------------------------------------------------------
+# Carros abandonados: deletado o transito, o mundo ganha carros largados por
+# categoria para loot e reparo (Shift+E com RepairKit). 1x cada; somem longe.
+# Cada categoria tem tanque inicial (FuelMin/Max), chance de vir trancado
+# (gazua com X) e de ter alarme (dispara ao entrar e atrai zumbis).
+# Heli/Barco (Kind=Air/Water) so nascem nos pontos fixos [Helipad.*]/[Marina.*]
+# com MaxActive limitando quantos ficam ativos (1 heli e 2 barcos por padrao).
+# ---------------------------------------------------------------------------
+[Abandoned]
+Enabled=true
+Count=10
+RingMin=60
+RingMax=120
+DespawnDistance=500
+SpawnIntervalMs=10000
+SpotSpawnDistance=800
+
+[Abandoned.Luxury]
+Models=ADDER, ZENTORNO, TURISMO2, OSIRIS
+Chance=0.08
+FuelMin=5
+FuelMax=40
+LockedChance=0.35
+AlarmChance=0.4
+
+[Abandoned.Popular]
+Models=BLISTA, PRAIRIE, SEMINOLE, DILETTANTE, ASEA, EMISSARY
+Chance=0.35
+FuelMin=5
+FuelMax=60
+LockedChance=0.1
+AlarmChance=0.05
+
+[Abandoned.Governo]
+Models=POLICE, POLICE2, SHERIFF, FIB
+Chance=0.08
+FuelMin=10
+FuelMax=50
+LockedChance=0.5
+AlarmChance=0.1
+
+[Abandoned.Servico]
+Models=AMBULANCE, TAXI, TRASH, MULE
+Chance=0.15
+FuelMin=5
+FuelMax=55
+LockedChance=0.05
+AlarmChance=0.0
+
+[Abandoned.Moto]
+Models=PCJ, HAKUCHOU, SANCHEZ, FAGGIO, HEXER, VADER
+Chance=0.2
+FuelMin=5
+FuelMax=60
+LockedChance=0.0
+AlarmChance=0.0
+
+[Abandoned.Offroad]
+Models=MESA, SANDKING, REBEL, BODHI2, DUNE, BLIZER
+Chance=0.1
+FuelMin=5
+FuelMax=55
+LockedChance=0.05
+AlarmChance=0.0
+
+[Abandoned.Emergencia]
+Models=AMBULANCE, FIRETRUK, SHERIFF
+Chance=0.05
+FuelMin=15
+FuelMax=60
+LockedChance=0.3
+AlarmChance=0.1
+
+[Abandoned.Militar]
+Models=CRUSADER, BARRACKS, MESA3, INSURGENT
+Chance=0.05
+FuelMin=15
+FuelMax=60
+LockedChance=0.4
+AlarmChance=0.0
+
+[Abandoned.Heli]
+Kind=Air
+Models=BUZZARD, FROGGER, MAVERICK
+Chance=0.06
+MaxActive=1
+FuelMin=20
+FuelMax=70
+LockedChance=0.3
+AlarmChance=0.0
+
+[Abandoned.Barco]
+Kind=Water
+Models=DINGHY, JETMAX, SEASHARK, TROPIC
+Chance=0.05
+MaxActive=2
+FuelMin=20
+FuelMax=70
+LockedChance=0.0
+AlarmChance=0.0
+
+# Helipontos e marinas: pontos fixos onde helis/barcos abandonados aparecem.
+# Pos=x,y,z Heading (graus, -1 = aleatorio) Radius Models (vazio = qualquer
+# modelo da categoria).
+[Helipad.Central]
+Pos=360, -580, 45
+Heading=-1
+Radius=10
+Models=BUZZARD, MAVERICK
+
+[Helipad.Sandy]
+Pos=1959, 3740, 45
+Heading=90
+Radius=10
+
+[Helipad.Paleto]
+Pos=-450, 6000, 45
+Heading=180
+Radius=10
+
+[Marina.Costa]
+Pos=-800, -1300, 0
+Heading=-1
+Radius=12
+Models=DINGHY, JETMAX
+
+[Marina.Lago]
+Pos=1400, 4200, 30
+Heading=-1
+Radius=15
+Models=DINGHY, SEASHARK
+
+# ---------------------------------------------------------------------------
+# Caca: pontos fixos com blip Hunting, respawn por intervalo, despawn longe.
+# Esfolar exige faca (WEAPON_KNIFE) e rende RawMeat (cozinhe na fogueira).
+# ---------------------------------------------------------------------------
+[Hunt]
+Enabled=true
+DespawnDistance=200
+RespawnMs=60000
+
+[HuntSpot.Grapeseed]
+Pos=2200, 4800, 40
+Radius=80
+Models=a_c_deer, a_c_boar, a_c_coyote
+Count=4
+
+[HuntSpot.PaletoForest]
+Pos=-700, 5900, 30
+Radius=80
+Models=a_c_deer, a_c_boar
+Count=3
+
+# ---------------------------------------------------------------------------
+# Eventos (Phase 5): chance por tick (~1s) + cooldown por evento. Hostis nao
+# disparam em zona Safe. SupplyDropSpotMs = quanto tempo a caixa fica no mapa.
+# ---------------------------------------------------------------------------
+[Events]
+Enabled=true
+# Diretor global (Fase A imersao): gates que valem para todos os eventos.
+# NotifyEnabled=false silencia os avisos de evento; EventAudioEnabled=false
+# silencia os cues vanilla (acima do [Audio] Enabled global).
+# SafeAllowsRescue=true deixa o evento Rescue disparar em zona Safe/tenda.
+# NightChanceMult multiplica a chance a noite (ex.: 2.0 = dobro a noite).
+# SunriseHour/SunsetHour padrao herdam de [Director] quando ausentes aqui.
+# MinPlayerSpeedMps trava sorteios com o player parado (0 = desligado).
+# ThreatChanceMult_* multiplica a chance por ameaca da zona atual
+# (Wilderness = fora de qualquer zona). 1.0 = sem efeito.
+NotifyEnabled=true
+EventAudioEnabled=true
+SafeAllowsRescue=false
+NightChanceMult=1.0
+MinPlayerSpeedMps=0
+ThreatChanceMult_Safe=1.0
+ThreatChanceMult_Low=1.0
+ThreatChanceMult_Medium=1.0
+ThreatChanceMult_High=1.0
+ThreatChanceMult_Extreme=1.0
+ThreatChanceMult_Wilderness=1.0
+SupplyDropEnabled=true
+SupplyDropChance=0.004
+SupplyDropCooldownMs=3600000
+SupplyDropSpotMs=1800000
+# Drop refinado: anel de queda, altura/tempo da descida, raio e vida do spot
+# (DropSpotLifeMs abaixo prevalece quando presente; SupplyDropSpotMs acima
+# e fallback legado), cadencia do
+# flare, aviso antes de expirar, guardas, faixa de hostis e pesos de tier
+# (Medical vence se roll < DropMedicalW; Base se < MedicalW+BaseW).
+DropRingMin=250
+DropRingMax=600
+DropSkyHeight=60
+DropFallMs=8000
+DropSpotRadius=4
+DropSpotLifeMs=1800000
+DropFlareMs=25000
+DropWarnMs=60000
+DropGuards=6
+DropHostileMin=2
+DropHostileMax=3
+DropHostilesChance=0.35
+DropMedicalW=0.15
+DropBaseW=0.25
+# Rolagens bonus na caixa do drop (1 E esvazia a caixa de uma vez).
+# DropModdedChance = chance (0..1) de cada arma bonus vir com supressor/tint.
+# Escassez degrau 2: 4 -> 3 rolls, 3-5 -> 1-2 armas.
+DropRolls=3
+DropWeaponMin=1
+DropWeaponMax=2
+DropModdedChance=0.35
+# Airdrop DayZ: Titan sobrevoa o alvo e solta a caixa com fisica real
+# (gravidade + terminal do paraquedas + vento) e fumaça vermelha na descida.
+DropPlaneModel=TITAN
+DropFlybyDistance=2500
+DropFlyClearanceM=80
+DropStreamGraceMs=5000
+DropFlybySpeed=60
+DropFlybyAltitude=150
+DropReleaseRadius=40
+DropReleaseDamp=0.15
+DropFlybyTimeoutMs=150000
+DropGravity=9.8
+DropTerminalVelocity=8
+DropChuteDelayMs=1500
+# Anti-tunel: passo vertical maximo por tick perto do solo (morros).
+DropMaxFallStepM=4
+DropWindX=0
+DropWindY=0
+DropSmoke=true
+DropSmokeAsset=core
+DropSmokeEffect=exp_grd_flare
+# Aviso de zona hostil e blip CrateDrop grudado na caixa (com timer no nome).
+DropHostileRadius=145
+DropCrateBlipRadius=50
+DropSniperFirst=true
+DropEscapeVehicle=true
+# Airdrop militar (Fase 1): flyby chaveavel, trigger de preparo, zona logica,
+# Jeep unico e an�ncio em 2 fases. Locais fixos em [Airdrop.*] abaixo;
+# sem secoes [Airdrop.*] mant�m o anel din�mico legado (DropRingMin/Max).
+DropFlybyEnabled=true
+DropAircraftTriggerDistance=500
+DropZoneRadius=200
+DropJeepModel=MESA3
+# Robustez do release: crate com streaming falho retenta (espacado) dentro
+# da janela antes de abortar o flyby inteiro.
+DropReleaseRetryMax=4
+DropReleaseRetryEveryMs=15000
+DropReleaseRetryWindowMs=60000
+# Voo cinemático + segurança: release ignora avião além de DropReleaseClampM
+# (cai sobre o ponto anunciado); só usa fixos na banda DropLocateMin/MaxM do
+# player; pouso exige planura DropMaxSlopeDz (8 amostras em 8m); guardas com
+# leash DropGuardLeashM voltam ao posto (0 = desligado).
+DropReleaseClampM=300
+DropLocateMinM=400
+DropLocateMaxM=2500
+DropMaxSlopeDz=3
+DropGuardLeashM=40
+# Expiracao encenada: guardas sobreviventes embarcam e saem dirigindo
+# (DriveM alem da caixa, fim a FinishM ou TimeoutM) em vez de sumirem.
+DropEvacDriveM=400
+DropEvacFinishM=350
+DropEvacTimeoutMs=60000
+# Pontos fixos de queda: Pos=x,y,z Heading DropRadius AircraftHeading.
+# (alias: Center no lugar de Pos). Validados com TryGetOpenLanding
+# (agua/predio/tunel caem no anel dinamico).
+[Airdrop.SandyShores]
+Pos=1960, 3740, 32
+Heading=90
+DropRadius=50
+AircraftHeading=90
+
+[Airdrop.PaletoForest]
+Pos=-700, 5900, 30
+Heading=180
+DropRadius=50
+AircraftHeading=180
+
+[Airdrop.Grapeseed]
+Pos=2200, 4800, 40
+Heading=270
+DropRadius=50
+AircraftHeading=270
+
+# Continuacao de [Events]: o parser soma as duas secoes (mesmo bloco).
+[Events]
+OutbreakEnabled=true
+OutbreakChance=0.006
+OutbreakCooldownMs=900000
+ConvoyEnabled=true
+ConvoyChance=0.003
+ConvoyCooldownMs=1800000
+# Comboio militar: 4 veiculos em rota fixa, alerta a 100m, blip da carga
+# revela a 150m, waypoints a cada 30m, fuga no fim da rota, expira em 30min.
+ConvoyLifeMs=1800000
+ConvoyDetectionM=100
+ConvoyBlipRevealM=150
+ConvoyRetaskMs=5000
+ConvoyWaypointRadius=30
+ConvoyEscapeRadius=30
+HelicopterEnabled=true
+HelicopterChance=0.002
+HelicopterCooldownMs=1800000
+# Helicoptero: voo de reconhecimento; se derrubado vira queda marcada com X
+# global + caixa de loot nos destrocos (HeliLootTable) por HeliWreckLifeMs.
+# HeliGuards = militares hostis defendendo o wreck (0 desliga); HeliRolls =
+# rolagens bonus na caixa; HeliBonusWeapons = armas bonus; HeliModdedChance =
+# chance (0..1) de cada arma bonus vir com supressor (ou tint visivel).
+HeliRingMin=200
+HeliRingMax=300
+HeliAltitude=120
+HeliSpeed=25
+HeliLifeMs=90000
+HeliNoiseMs=5000
+HeliNoiseRadius=120
+HeliDespawnDistance=2000
+HeliWreckLifeMs=600000
+HeliSpotRadius=4
+HeliLootTable=Military
+HeliGuards=3
+HeliGuardLeashM=25
+HeliRolls=2
+HeliBonusWeapons=1
+HeliModdedChance=0.35
+LootersEnabled=true
+LootersChance=0.005
+LootersCooldownMs=1200000
+RescueEnabled=true
+RescueChance=0.004
+RescueCooldownMs=1500000
+# false desativa HQ, guarnicao, caixas e raids.
+RaidersEnabled=true
+RaidersChance=0.002
+RaidersCooldownMs=1800000
+RaidersBase=-1140,4937,220
+RaidersRestockMs=1800000
+# Esquadrao cacador: bandidos de carro comum atras do player (blip vermelho).
+# Dissolve se o player abrir DissolveDistance ou se o esquadrão cair.
+HuntersEnabled=true
+HuntersChance=0.002
+HuntersCooldownMs=1800000
+HuntersRingMin=150
+HuntersRingMax=400
+# Min/Max limitada a quatro assentos no veiculo.
+HuntersSquadMin=3
+HuntersSquadMax=4
+HuntersDissolveDistance=500
+HuntersArriveRadius=25
+HuntersRetaskMs=5000
+HuntersLifeMs=600000
+
+# ---------------------------------------------------------------------------
+# Sensorial SupplyDrop/Heli (Fase C): chaves finas de fisica/wreck continuam
+# como Drop*/Heli* em [Events]. NotifyPlaced usa {0} = tier (medicos/de base/
+# militares). BlipColor/CrateBlipSprite aceitam nomes do enum.
+# ---------------------------------------------------------------------------
+[Event.SupplyDrop]
+BlipColor=Yellow
+CrateBlipSprite=CrateDrop
+NotifyPlaced=Suprimentos {0} pousaram! Ver fumaça vermelha!
+NotifyNoSite=Drop falhou: sem local!
+NotifyFailed=Drop falhou: sem caixa!
+NotifyLaunched=Caixa lancada! Observe a fumaca!
+NotifyLanded=Caixa no solo! Corra!
+NotifyEmptied=Caixa esvaziada!
+NotifyExpiring=Sinal do drop se apagando!
+NotifyHostileZone=Zona hostil! Os guardas atiram!
+NotifyHostiles=Hostis vindo roubar o drop!
+NotifyAnnounced=Aviao militar rumo a {0}! Prepare-se!
+NotifyExpired=Os militares evacuaram os suprimentos.
+
+# Helicoptero: Model/PilotModel trocam o recon (ex.: FROGGER + S_M_M_PILOT_02).
+# CrashNoiseRadius atrai zumbis na queda (0 desliga); CrashBlipSprite/Color
+# desenham o X dos destrocos.
+[Event.Helicopter]
+Model=BUZZARD
+PilotModel=S_M_M_PILOT_01
+CrashNoiseRadius=150
+CrashBlipSprite=Dead
+CrashBlipColor=Red
+CrashBlipName=Queda de helicoptero
+NotifyRecon=Helicoptero de reconhecimento!
+NotifyCrash=Helicoptero caiu! Vasculhe os destrocos!
+
+# ---------------------------------------------------------------------------
+# Eventos por tipo (Fase B1): chaves finas de imersao. Defaults = legado.
+# ---------------------------------------------------------------------------
+# Surto: pacote de zumbis em anel do player, gritando (ScreamRadius atrai
+# zumbis/hordas). NightCountMult escala o pacote a noite (1.0 = sem efeito).
+[Event.Outbreak]
+CountMin=6
+CountMax=10
+RingMin=60
+RingMax=120
+ClusterRadius=12
+ScreamRadius=80
+NightCountMult=1.0
+NotifyAlert=Surto proximo! Corra!
+
+# Saqueadores: NPCs atras de loot perto do player (SpotSearchRadius), andam
+# ate a caixa (WalkSpeed) e a esvaziam ao chegar (ArriveM). AggroM=0 desliga
+# o ataque (so saqueiam); StripRadiusM=0 desliga o esvaziamento.
+[Event.Looters]
+Models=A_M_M_HILLBILLY_01, A_M_Y_HIPSTER_01, A_M_M_TRAMP_01
+Count=3
+SpotSearchRadius=80
+RingMin=5
+RingMax=15
+AggroM=25
+ArriveM=4
+StripRadiusM=20
+LifeMs=300000
+WalkSpeed=1.5
+NotifyAlert=Saqueadores na area!
+NotifyStrip=Saqueadores levaram tudo!
+
+# Resgate: civil cercado por ate AttackersMax zumbis. ThreatScanM = raio que
+# precisa estar limpo de zumbis; RescueRadiusM = distancia do player para
+# concluir; RewardGold/Bandage = recompensa (0 desliga cada).
+[Event.Rescue]
+RingMin=50
+RingMax=100
+AttackersMax=4
+AttackerRingMin=5
+AttackerRingMax=15
+ScreamRadius=80
+LifeMs=180000
+ThreatScanM=30
+RescueRadiusM=30
+RewardGold=2
+RewardBandage=1
+# Sensorial: BlipSprite/BlipColor aceitam nomes do enum (Standard, Green...).
+# NotifySaved usa {0} = ouro da recompensa.
+BlipSprite=Standard
+BlipColor=Green
+BlipName=Resgate
+NotifyAlert=Sobrevivente pedindo ajuda!
+NotifyLost=Nao resistiu...
+NotifySaved=Resgatado! +{0} ouro
+
+# Base saqueadora (Camp Altruist, pos em [Events] RaidersBase): guarnicao
+# fixa + caixas de loot (uma por CrateTables) + raid motorizado ao player.
+# Loadout vazio = set legado Mk2; nomes invalidos caem com aviso no log.
+# Guarnicao hostil ao jogador; SquadMin/Max = tamanho do raid (max. 4 assentos).
+# CrateMaxSlopeDz = planura exigida p/ assentar a crate (0 desliga);
+# CrateSettleTries = tentativas de ponto plano antes de usar o menos ingreme.
+[Event.Raiders]
+Models=S_M_M_SECURITY_01, S_M_M_MARINE_01
+Loadout=
+Ammo=300
+Garrison=8
+SquadMin=4
+SquadMax=4
+Vehicle=INSURGENT
+GarrisonRingMin=5
+GarrisonRingMax=15
+CrateRingMin=3
+CrateRingMax=6
+CrateModel=ch_prop_ch_crate_01a
+CrateTables=Military, AirdropMedical
+CrateSpotRadius=4
+CrateMaxSlopeDz=3
+CrateSettleTries=6
+RaidLifeMs=600000
+RaidSpeed=20
+ArriveM=30
+RetaskMs=5000
+BaseCheckMs=60000
+GarrisonRespawnM=200
+# Sensorial: cor do blip do raid + nomes + textos.
+BlipColor=Red
+BlipName=Saqueadores
+BaseBlipName=Base saqueadora
+NotifyRaid=Saqueadores avistados!
+NotifyBaseRaid=Saqueadores a caminho da sua base!
+NotifyArrived=Saqueadores desembarcaram!
+
+# Cacadores: anel/squad/dissolve/chegada/retask/vida continuam como chaves
+# Hunters* em [Events]; aqui so o carro e a velocidade de caca.
+[Event.Hunters]
+CarModels=BLISTA, PRAIRIE, SEMINOLE, DILETTANTE
+Speed=25
+# Sensorial: cor/nome do blip + textos.
+BlipColor=Red
+BlipName=Caçadores
+NotifyAlert=Saqueadores atrás de você!
+NotifyArrived=Caçadores desembarcaram!
+
+# Comboio: deteccao/blip/waypoints/fuga/vida continuam como chaves Convoy*
+# em [Events]. Loadout vazio = set legado; Routes filtra as rotas (0-2,
+# vazio = todas); CrewPerVehicle=1..4; CargoBlastNoiseRadius atrai zumbis
+# quando o caminhao explode (0 desliga).
+[Event.Convoy]
+Models=CRUSADER, BARRACKS, CRUSADER, CRUSADER
+CrewModel=S_M_M_MARINE_01
+CrewPerVehicle=2
+Speed=20
+FormationSpacing=18
+Loadout=
+Ammo=300
+Routes=
+CombatRetaskMs=5000
+CargoBlastNoiseRadius=150
+# Sensorial: cor/nome do blip da carga + textos (NotifySighted usa {0} = regiao).
+# Um comboio por vez: novo sorteio espera o ativo terminar.
+BlipColor=Red
+BlipName=Comboio militar
+NotifySighted=Comboio militar avistado na região: {0}
+NotifyAlert=Comboio em alerta!
+NotifyCargo=Caminhão destruído! Carga exposta.
+NotifyEscaped=O comboio escapou da região.
+
+# ---------------------------------------------------------------------------
+# Comercios abandonados: lojas saqueaveis com portas trancadas (gazua),
+# loot por tipo, blip a 100m e zumbis por perto. DoorModel/DoorPos sao
+# opcionais (sem eles, so gate de loot).
+# ---------------------------------------------------------------------------
+[Shops]
+Enabled=true
+ShopZombies=8
+ShopLockpickChance=0.5
+ShopRestockMs=3600000
+
+[Shop.24Strawberry]
+Type=Minimarket
+Label=Mercado 24/7 Strawberry
+Pos=24.47,-1346.62,29.5
+
+[Shop.24Chumash]
+Type=Minimarket
+Label=Mercado 24/7 Chumash
+Pos=-3039.54,584.38,7.91
+
+[Shop.24Banham]
+Type=Minimarket
+Label=Mercado 24/7 Banham
+Pos=-3242.97,1000.01,12.83
+
+[Shop.24Paleto]
+Type=Minimarket
+Label=Mercado 24/7 Paleto
+Pos=1728.07,6415.63,35.04
+
+[Shop.24Sandy]
+Type=Minimarket
+Label=Mercado 24/7 Sandy
+Pos=1959.82,3740.48,32.34
+
+[Shop.24Senora]
+Type=Minimarket
+Label=Mercado 24/7 Senora
+Pos=549.13,2670.85,42.16
+
+[Shop.24Fwy]
+Type=Minimarket
+Label=Mercado 24/7 Autoestrada
+Pos=2677.47,3279.76,55.24
+
+[Shop.24Vinewood]
+Type=Minimarket
+Label=Mercado 24/7 Vinewood
+Pos=2556.66,380.84,108.62
+
+[Shop.24Hawick]
+Type=Minimarket
+Label=Mercado 24/7 Hawick
+Pos=372.66,326.98,103.57
+
+[Shop.LTDMorningwood]
+Type=Minimarket
+Label=LTD Morningwood
+Pos=-47.02,-1758.23,29.42
+
+[Shop.LTDLittleSeoul]
+Type=Minimarket
+Label=LTD Little Seoul
+Pos=-706.06,-913.97,19.22
+
+[Shop.LTDBanham]
+Type=Minimarket
+Label=LTD Banham
+Pos=-1820.02,794.03,138.09
+
+[Shop.LTDVinewood]
+Type=Minimarket
+Label=LTD Vinewood
+Pos=1164.71,-322.94,69.21
+
+[Shop.LTDGrapeseed]
+Type=Minimarket
+Label=LTD Grapeseed
+Pos=1697.87,4922.96,42.06
+
+[Shop.LiquorBanham]
+Type=Liquor
+Label=Adega Banham
+Pos=-2966.39,391.42,15.04
+DoorModel=-1212951353
+DoorPos=-2973.54,390.14,15.19
+
+[Shop.LiquorProsperity]
+Type=Liquor
+Label=Adega Prosperity
+Pos=-1486.59,-377.68,40.16
+DoorModel=-1212951353
+DoorPos=-1490.41,-383.85,40.31
+
+[Shop.LiquorSanAndreas]
+Type=Liquor
+Label=Adega San Andreas
+Pos=-1221.58,-908.15,12.33
+DoorModel=-1212951353
+DoorPos=-1226.89,-903.12,12.47
+
+[Shop.LiquorElRancho]
+Type=Liquor
+Label=Adega El Rancho
+Pos=1134.2,-982.91,46.42
+DoorModel=-1212951353
+DoorPos=1141.04,-980.32,46.56
+
+[Shop.LiquorRoute68]
+Type=Liquor
+Label=Adega Route 68
+Pos=1165.17,2710.88,38.16
+
+[Shop.AmmuVespucci]
+Type=Gunstore
+Label=Ammu-Nation Vespucci
+Pos=841.92,-1035.32,28.19
+DoorModel=-8873588
+DoorPos=842.77,-1024.54,28.34
+DoorModel2=97297972
+DoorPos2=845.37,-1024.54,28.34
+
+[Shop.AmmuCentro]
+Type=Gunstore
+Label=Ammu-Nation Centro
+Pos=-661.96,-933.53,21.83
+DoorModel=-8873588
+DoorPos=-662.64,-944.33,21.98
+DoorModel2=97297972
+DoorPos2=-665.24,-944.33,21.98
+
+[Shop.AmmuRancho]
+Type=Gunstore
+Label=Ammu-Nation Rancho
+Pos=809.68,-2159.13,29.62
+DoorModel=-8873588
+DoorPos=810.58,-2148.27,29.77
+DoorModel2=97297972
+DoorPos2=813.18,-2148.27,29.77
+
+[Shop.AmmuPillbox]
+Type=Gunstore
+Label=Ammu-Nation Pillbox
+Pos=253.63,-51.02,69.94
+DoorModel=-8873588
+DoorPos=243.84,-46.52,70.09
+DoorModel2=97297972
+DoorPos2=244.73,-44.08,70.09
+
+[Shop.AmmuAdams]
+Type=Gunstore
+Label=Ammu-Nation Adams
+Pos=23.0,-1105.67,29.8
+DoorModel=-8873588
+DoorPos=18.57,-1115.5,29.95
+DoorModel2=97297972
+DoorPos2=16.13,-1114.61,29.95
+
+[Shop.AmmuSandy]
+Type=Gunstore
+Label=Ammu-Nation Sandy
+Pos=1692.67,3761.38,34.71
+
+[Shop.AmmuPaleto]
+Type=Gunstore
+Label=Ammu-Nation Paleto
+Pos=-331.23,6085.37,31.45
+
+[Shop.AmmuSenora]
+Type=Gunstore
+Label=Ammu-Nation Senora
+Pos=2567.48,292.59,108.73
+
+[Shop.AmmuZancudo]
+Type=Gunstore
+Label=Ammu-Nation Zancudo
+Pos=-1118.59,2700.05,18.55
+
+[Shop.AmmuDelPerro]
+Type=Gunstore
+Label=Ammu-Nation Del Perro
+Pos=-1304.19,-395.12,36.7
+
+[Shop.AmmuChumash]
+Type=Gunstore
+Label=Ammu-Nation Chumash
+Pos=-3173.31,1088.85,20.84
+
+[Shop.PonsonbysPortola]
+Type=Clothes
+Label=Ponsonbys Portola
+Pos=-716.15,-156.34,37.67
+DoorModel=-1922281023
+DoorPos=-715.62,-157.26,37.67
+DoorModel2=-1922281023
+DoorPos2=-716.68,-155.42,37.67
+
+[Shop.PonsonbysCougar]
+Type=Clothes
+Label=Ponsonbys Cougar
+Pos=-1455.49,-232.58,50.06
+DoorModel=-1922281023
+DoorPos=-1456.2,-233.37,50.06
+DoorModel2=-1922281023
+DoorPos2=-1454.78,-231.79,50.06
+
+[Shop.PonsonbysRockford]
+Type=Clothes
+Label=Ponsonbys Rockford
+Pos=-156.79,-305.43,39.99
+DoorModel=-1922281023
+DoorPos=-156.44,-304.43,39.99
+DoorModel2=-1922281023
+DoorPos2=-157.13,-306.43,39.99
+
+[Shop.SubUrbanProsperity]
+Type=Clothes
+Label=Sub Urban Prosperity
+Pos=-1201.44,-776.86,17.99
+
+[Shop.SubUrbanHawick]
+Type=Clothes
+Label=Sub Urban Hawick
+Pos=127.82,-211.83,55.23
+
+[Shop.SubUrbanRoute68]
+Type=Clothes
+Label=Sub Urban Route 68
+Pos=617.25,2751.02,42.76
+
+[Shop.SubUrbanChumash]
+Type=Clothes
+Label=Sub Urban Chumash
+Pos=-3167.75,1055.54,21.53
+
+[Shop.BobMulet]
+Type=Barber
+Label=Bob Mulet Barber
+Pos=-822.44,-188.39,37.82
+DoorModel=145369505
+DoorPos=-822.44,-188.39,37.82
+DoorModel2=-1663512092
+DoorPos2=-823.2,-187.08,37.82
+
+[Shop.HairHawick]
+Type=Barber
+Label=Hair on Hawick
+Pos=-29.87,-148.16,57.23
+DoorModel=-1844444717
+DoorPos=-29.87,-148.16,57.23
+
+[Shop.OSheas]
+Type=Barber
+Label=OSheas Barber
+Pos=1932.95,3725.15,32.99
+DoorModel=-1844444717
+DoorPos=1932.95,3725.15,32.99
+
+[Loot.ShopLiquor]
+Alcohol=20
+EmptyBottle=8
+CannedFood=10
+WaterBottle=8
+Plastic=4
+Cloth=4
+Rags=4
+
+[Loot.ShopClothes]
+Cloth=20
+Rags=8
+Canvas=8
+Backpack=4
+DuctTape=4
+Rope=4
+
+[Loot.ShopBarber]
+Rags=8
+Alcohol=8
+Bandage=6
+Cloth=6

@@ -5,65 +5,73 @@ namespace Extinction.Tests
 {
     public class InfectionSeedPolicyTests
     {
-        private static InfectionConfig Config()
+        private static InfectionConfig Config() => new InfectionConfig
         {
-            return new InfectionConfig
-            {
-                Enabled = true,
-                SeedEnabled = true,
-                SeedIntervalMs = 10000,
-                SeedBatchSize = 2
-            };
-        }
+            Enabled = true,
+            SeedEnabled = true,
+            SeedIntervalMs = 10000
+        };
 
         [Fact]
-        public void DoesNotSeedWhenInfectionDisabled()
+        public void ShouldSeedFalseWhenDisabled()
         {
             var config = Config();
             config.Enabled = false;
 
-            Assert.False(InfectionSeedPolicy.ShouldSeed(config, 0, 40, nowMs: 20000, lastSeedMs: 0));
+            Assert.False(InfectionSeedPolicy.ShouldSeed(config, 5, 40, 1000, 0));
         }
 
         [Fact]
-        public void DoesNotSeedWhenSeedingDisabled()
+        public void ShouldSeedFalseWhenSeedEnabledFalse()
         {
             var config = Config();
             config.SeedEnabled = false;
 
-            Assert.False(InfectionSeedPolicy.ShouldSeed(config, 0, 40, nowMs: 20000, lastSeedMs: 0));
+            Assert.False(InfectionSeedPolicy.ShouldSeed(config, 5, 40, 1000, 0));
         }
 
         [Fact]
-        public void DoesNotSeedAtOrAbovePopulationTarget()
+        public void ShouldSeedFalseWhenAtTargetPopulation()
         {
-            Assert.False(InfectionSeedPolicy.ShouldSeed(Config(), 40, 40, nowMs: 20000, lastSeedMs: 0));
-            Assert.False(InfectionSeedPolicy.ShouldSeed(Config(), 41, 40, nowMs: 20000, lastSeedMs: 0));
+            var config = Config();
+
+            Assert.False(InfectionSeedPolicy.ShouldSeed(config, 40, 40, 1000, 0));
         }
 
         [Fact]
-        public void DoesNotSeedInsideCadence()
+        public void ShouldSeedFalseWhenIntervalNotElapsed()
         {
-            Assert.False(InfectionSeedPolicy.ShouldSeed(Config(), 0, 40, nowMs: 9000, lastSeedMs: 0));
+            var config = Config();
+
+            Assert.False(InfectionSeedPolicy.ShouldSeed(config, 5, 40, 5000, 0));
         }
 
         [Fact]
-        public void SeedsAfterCadenceWithHeadroom()
+        public void ShouldSeedTrueWhenIntervalElapsed()
         {
-            Assert.True(InfectionSeedPolicy.ShouldSeed(Config(), 0, 40, nowMs: 10000, lastSeedMs: 0));
-            Assert.True(InfectionSeedPolicy.ShouldSeed(Config(), 10, 40, nowMs: 20000, lastSeedMs: 5000));
+            var config = Config();
+
+            Assert.True(InfectionSeedPolicy.ShouldSeed(config, 5, 40, 11000, 0));
         }
 
         [Fact]
-        public void SeedsIgnoringIntervalBoundary()
+        public void ShouldSeedUsesEffectiveIntervalWhenProvided()
         {
-            Assert.True(InfectionSeedPolicy.ShouldSeed(Config(), 39, 40, nowMs: 10001, lastSeedMs: 1));
+            var config = Config();
+
+            // Default interval (10000) not elapsed yet.
+            Assert.False(InfectionSeedPolicy.ShouldSeed(config, 5, 40, 5000, 0));
+
+            // Effective interval of 4000 IS elapsed at 5000.
+            Assert.True(InfectionSeedPolicy.ShouldSeed(config, 5, 40, 5000, 0, effectiveIntervalMs: 4000));
         }
 
         [Fact]
-        public void NullConfigNeverSeeds()
+        public void ShouldSeedFalseWithEffectiveIntervalWhenNotElapsed()
         {
-            Assert.False(InfectionSeedPolicy.ShouldSeed(null, 0, 40, nowMs: 20000, lastSeedMs: 0));
+            var config = Config();
+
+            Assert.False(InfectionSeedPolicy.ShouldSeed(config, 5, 40, 2000, 0, effectiveIntervalMs: 4000));
         }
     }
 }

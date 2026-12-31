@@ -24,6 +24,7 @@ namespace Extinction.World
         private float _despawnDistance = 500f;
         private float _spotSpawnDistance = 800f;
         private long _spawnIntervalMs = 10000;
+        private double _wreckedChance = 0.0;
         private long _lastSpawnMs;
 
         public AbandonedVehicles(GameContext context) { _context = context; }
@@ -49,12 +50,26 @@ namespace Extinction.World
         {
             var cfg = _context.Configuration;
             _enabled = cfg.GetBool("Abandoned", "Enabled", true);
+
+            // Dead world takes precedence: no abandoned cars (and no skater
+            // drivers) while the world is being emptied.
+            try
+            {
+                var deadWorld = _context.Services.Resolve<World.ApocalypseProfile>();
+                if (deadWorld != null && deadWorld.IsDeadWorldActive)
+                {
+                    _enabled = false;
+                    Logger.Info("Abandoned vehicles disabled: dead world is active.");
+                }
+            }
+            catch { }
             _targetCount = Math.Max(0, cfg.GetInt("Abandoned", "Count", 6));
             _ringMin = Math.Max(20f, (float)cfg.GetDouble("Abandoned", "RingMin", 60.0));
             _ringMax = Math.Max(_ringMin + 10f, (float)cfg.GetDouble("Abandoned", "RingMax", 120.0));
             _despawnDistance = Math.Max(100f, (float)cfg.GetDouble("Abandoned", "DespawnDistance", 500.0));
             _spotSpawnDistance = Math.Max(200f, (float)cfg.GetDouble("Abandoned", "SpotSpawnDistance", 800.0));
             _spawnIntervalMs = Math.Max(2000, cfg.GetInt("Abandoned", "SpawnIntervalMs", 10000));
+            _wreckedChance = Math.Max(0.0, Math.Min(1.0, cfg.GetDouble("Abandoned", "WreckedChance", 0.0)));
 
             _categories.Clear();
             foreach (var section in cfg.GetSectionNames())
@@ -250,28 +265,87 @@ namespace Extinction.World
                 var veh = GTA.World.CreateVehicle(model, new Vector3(pos.X, pos.Y, pos.Z), heading);
                 model.MarkAsNoLongerNeeded();
                 if (veh == null || !veh.Exists()) return null;
-                veh.EngineHealth = 200f + (float)_rng.NextDouble() * 400f;
-                veh.BodyHealth = 200f + (float)_rng.NextDouble() * 400f;
+                // Placa determinística para spots fixos: sem isso, o GTA gera
+                // uma placa aleatória a cada sessão e o inventário persistente
+                // do veículo não é reencontrado após reloadscripts.
+                if (spot != null)
+                {
+                    try
+                    {
+                        var seed = spot.Name ?? modelName;
+                        uint h = 2166136261;
+                        foreach (char c in seed)
+                        {
+                            h ^= (uint)char.ToUpperInvariant(c);
+                            h *= 16777619;
+                        }
+                        Function.Call(Hash.SET_VEHICLE_NUMBER_PLATE_TEXT, veh,
+                            "EXT" + (h % 100000u).ToString("D5"));
+                    }
+                    catch { }
+                }
+                bool isWreck = _rng.NextDouble() < _wreckedChance;
+                veh.EngineHealth = isWreck ? 0f : 200f + (float)_rng.NextDouble() * 400f;
+                veh.BodyHealth = isWreck ? 100f + (float)_rng.NextDouble() * 300f : 200f + (float)_rng.NextDouble() * 400f;
                 try
                 {
                     double fuel = FuelPolicy.RollInitialFuel(_rng.NextDouble(),
                         Math.Min(category.FuelMin, category.FuelMax),
                         Math.Max(category.FuelMin, category.FuelMax));
-                    veh.FuelLevel = (float)Math.Max(0, Math.Min(100.0, fuel));
+                    veh.FuelLevel = isWreck ? 0f : (float)Math.Max(0, Math.Min(100.0, fuel));
                 }
                 catch { }
-                try
+                if (!isWreck)
                 {
-                    if (_rng.NextDouble() < category.LockedChance)
-                        veh.LockStatus = VehicleLockStatus.CannotEnter;
+                    try
+                    {
+                        if (_rng.NextDouble() < category.LockedChance)
+                            veh.LockStatus = VehicleLockStatus.CannotEnter;
+                    }
+                    catch { }
+                    try
+                    {
+                        if (_rng.NextDouble() < category.AlarmChance)
+                            _alarmed.Add(veh.Handle);
+                    }
+                    catch { }
                 }
-                catch { }
-                try
+                // Wreck: broken windows, random door open, no driver, no lock/alarm.
+                if (isWreck)
                 {
-                    if (_rng.NextDouble() < category.AlarmChance)
-                        _alarmed.Add(veh.Handle);
+                    try
+                    {
+                        SmashRandomWindow(veh);
+                        if (_rng.NextDouble() < 0.5) SmashRandomWindow(veh);
+                        if (_rng.NextDouble() < 0.2) OpenRandomDoor(veh);
+                    }
+                    catch { }
                 }
-                catch { }
+                else
+                {
+                    // Adicionar motorista ao veículo para evitar veículos "fantasma" sem ped
+                    try
+                    {
+                        var pedModel = new Model("a_m_y_skater_01");
+                        pedModel.Request(1000);
+                        if (pedModel.IsLoaded)
+                        {
+                            var ped = Function.Call<Ped>(Hash.CREATE_PED, pedModel.Hash,
+                                veh.Position.X, veh.Position.Y, veh.Position.Z, veh.Heading, true, false);
+                            if (ped != null && ped.Exists())
+                            {
+                                Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, veh, -1); // Assento do motorista
+                                Function.Call(Hash.SET_PED_AS_NO_LONGER_NEEDED, ped);
+                            }
+                        }
+                        pedModel.MarkAsNoLongerNeeded();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Debug("Could not create ped driver for vehicle: {0}", ex.Message);
+                    }
+                }
+
                 Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true);
                 _vehicles.Add(veh);
                 _vehicleCategory[veh.Handle] = category.Name;
@@ -281,6 +355,28 @@ namespace Extinction.World
                 return veh;
             }
             catch (Exception ex) { Logger.Debug("Abandoned spawn failed: {0}", ex.Message); return null; }
+        }
+
+        private void SmashRandomWindow(Vehicle veh)
+        {
+            try
+            {
+                var windows = (VehicleWindowIndex[])Enum.GetValues(typeof(VehicleWindowIndex));
+                var window = windows[_rng.Next(windows.Length)];
+                veh.Windows[window].Smash();
+            }
+            catch { }
+        }
+
+        private void OpenRandomDoor(Vehicle veh)
+        {
+            try
+            {
+                var doors = veh.Doors.ToArray();
+                var door = doors[_rng.Next(doors.Length)];
+                door.Open(loose: false, instantly: true);
+            }
+            catch { }
         }
 
         private AbandonedCategory PickCategory()
@@ -322,6 +418,26 @@ namespace Extinction.World
         private static WorldPosition ToWorld(Vector3 v)
         {
             return new WorldPosition(v.X, v.Y, v.Z);
+        }
+
+        /// <summary>Libera um veículo da gestão de despawn (ex.: quando guardado na garagem).</summary>
+        public void ReleaseVehicle(Vehicle veh)
+        {
+            if (veh == null) return;
+            int handle = veh.Handle;
+            for (int i = _vehicles.Count - 1; i >= 0; i--)
+            {
+                if (_vehicles[i] != null && _vehicles[i].Handle == handle)
+                {
+                    _vehicles.RemoveAt(i);
+                    _vehicleCategory.Remove(handle);
+                    _alarmed.Remove(handle);
+                    foreach (var spot in _spots)
+                        if (spot.LiveHandle == handle) spot.LiveHandle = -1;
+                    Logger.Debug("Abandoned vehicle {0} released from despawn management.", handle);
+                    return;
+                }
+            }
         }
 
         public void Shutdown()

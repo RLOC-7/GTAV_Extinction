@@ -25,6 +25,9 @@ namespace Extinction.Core
             Z = z;
         }
 
+        /// <summary>Origin position (0, 0, 0).</summary>
+        public static WorldPosition Zero => new WorldPosition(0f, 0f, 0f);
+
         /// <summary>Squared planar-horizontal distance to another position.</summary>
         public float DistanceSquaredTo(WorldPosition other)
         {

@@ -24,7 +24,8 @@ namespace Extinction.Zombies
             bool isVisible,
             bool isImportant = false)
         {
-            return ShouldDespawn(config, nowMs, zombie, playerPosition, isEngaged, isVisible, isImportant, 0, 0);
+            return ShouldDespawn(
+                config, nowMs, zombie, playerPosition, isEngaged, isVisible, isImportant, (long?)null, null);
         }
 
         public static bool ShouldDespawn(
@@ -38,6 +39,29 @@ namespace Extinction.Zombies
             long lastSeenMs,
             long lastLootMs)
         {
+            return ShouldDespawn(
+                config,
+                nowMs,
+                zombie,
+                playerPosition,
+                isEngaged,
+                isVisible,
+                isImportant,
+                lastSeenMs == 0 ? (long?)null : lastSeenMs,
+                lastLootMs == 0 ? (long?)null : lastLootMs);
+        }
+
+        public static bool ShouldDespawn(
+            ZombieDespawnConfig config,
+            long nowMs,
+            ZombieStatus zombie,
+            WorldPosition playerPosition,
+            bool isEngaged,
+            bool isVisible,
+            bool isImportant,
+            long? lastSeenMs,
+            long? lastLootMs)
+        {
             if (config == null || zombie == null)
             {
                 return false;
@@ -46,11 +70,13 @@ namespace Extinction.Zombies
             if (zombie.State == ZombieState.Dead)
             {
                 // A scheduled get-up owns the corpse until it fires.
-                if (zombie.ReviveAtMs > 0) return false;
+                if (zombie.HasScheduledRevive) return false;
                 long deadFor = Core.GameClock.ElapsedMs(nowMs, zombie.DeathTimeMs);
                 if (deadFor < config.DeadDespawnDelayMs) return false;
-                if (lastLootMs > 0 && Core.GameClock.ElapsedMs(nowMs, lastLootMs) < config.CorpseLootGraceMs
-                    && deadFor < config.CorpseLootCapMs) return false;
+                if (lastLootMs.HasValue
+                    && Core.GameClock.ElapsedMs(nowMs, lastLootMs.Value) < config.CorpseLootGraceMs
+                    && deadFor < config.CorpseLootCapMs
+                    && zombie.Position.DistanceTo(playerPosition) <= config.CorpseCullDistance) return false;
                 var distance = zombie.Position.DistanceTo(playerPosition);
                 if (isVisible && deadFor < config.CorpseLootCapMs && distance <= config.CorpseCullDistance) return false;
                 return true;
@@ -62,14 +88,15 @@ namespace Extinction.Zombies
             // does not hold population slots forever.
             if (isImportant)
             {
-                long lastSeen = zombie.LastSeenMs > 0 ? zombie.LastSeenMs : zombie.SpawnTimeMs;
+                long lastSeen = zombie.HasBeenSeen ? zombie.LastSeenMs : zombie.SpawnTimeMs;
                 if (Core.GameClock.ElapsedMs(nowMs, lastSeen) < config.ImportantDespawnTimeoutMs)
                 {
                     return false;
                 }
             }
 
-            if (Core.GameClock.ElapsedMs(nowMs, zombie.ExemptUntilMs) < 0)
+            if (zombie.HasDespawnExemption
+                && Core.GameClock.ElapsedMs(nowMs, zombie.ExemptUntilMs) < 0)
             {
                 return false;
             }
@@ -79,7 +106,8 @@ namespace Extinction.Zombies
                 return false;
             }
 
-            if (lastSeenMs > 0 && Core.GameClock.ElapsedMs(nowMs, lastSeenMs) < config.SeenGraceMs)
+            if (lastSeenMs.HasValue
+                && Core.GameClock.ElapsedMs(nowMs, lastSeenMs.Value) < config.SeenGraceMs)
             {
                 return false;
             }

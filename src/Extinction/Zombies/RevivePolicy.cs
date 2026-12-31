@@ -39,9 +39,14 @@ namespace Extinction.Zombies
         /// <summary>Whether a scheduled revive fires now. Paused while the player is close.</summary>
         public static bool ReviveDue(long nowMs, long reviveAtMs, bool playerNear)
         {
-            if (reviveAtMs <= 0) return false;
+            return ReviveDue(nowMs, reviveAtMs, reviveAtMs != 0, playerNear);
+        }
+
+        public static bool ReviveDue(long nowMs, long reviveAtMs, bool hasScheduledRevive, bool playerNear)
+        {
+            if (!hasScheduledRevive) return false;
             if (playerNear) return false;
-            return nowMs >= reviveAtMs;
+            return Core.GameClock.ElapsedMs(nowMs, reviveAtMs) >= 0;
         }
 
         /// <summary>
@@ -50,9 +55,19 @@ namespace Extinction.Zombies
         /// </summary>
         public static long RearmAfterPause(long nowMs, long reviveAtMs, bool playerNear, long rearmMs)
         {
-            if (reviveAtMs <= 0 || rearmMs <= 0) return reviveAtMs;
+            return RearmAfterPause(nowMs, reviveAtMs, reviveAtMs != 0, playerNear, rearmMs);
+        }
+
+        public static long RearmAfterPause(
+            long nowMs,
+            long reviveAtMs,
+            bool hasScheduledRevive,
+            bool playerNear,
+            long rearmMs)
+        {
+            if (!hasScheduledRevive || rearmMs <= 0) return reviveAtMs;
             if (!playerNear) return reviveAtMs;
-            if (nowMs < reviveAtMs) return reviveAtMs;
+            if (Core.GameClock.ElapsedMs(nowMs, reviveAtMs) < 0) return reviveAtMs;
             return nowMs + rearmMs;
         }
     }

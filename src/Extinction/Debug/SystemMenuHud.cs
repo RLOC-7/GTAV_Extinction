@@ -1,5 +1,6 @@
 using System;
 using Extinction.Core;
+using Extinction.Survival;
 using Extinction.UI;
 using GTA;
 using GTA.Native;
@@ -19,21 +20,37 @@ namespace Extinction.Debug
     {
         private readonly GameContext _context;
         private readonly MenuShellState _shell = new MenuShellState();
+        private DebugMenuHud _adminMenu;
         private ObjectPool _pool;
         private NativeMenu _menu;
         private NativeCheckboxItem _infectionItem;
         private NativeCheckboxItem _blackoutItem;
+        private NativeCheckboxItem _buildEditItem;
         private NativeMenu _vehicleMenu;
         private readonly NativeItem[] _vehicleSlotItems = new NativeItem[World.VehicleGarage.MaxSlots];
         private NativeMenu _partyMenu;
         private NativeItem _partyInfoItem;
         private NativeMenu _hudMenu;
         private NativeItem _hudInfoItem;
-        private NativeCheckboxItem _fuelBarItem;
         private NativeItem _statusItem;
+        private RotaVHud.RotaVHudManager _rotaVHud;
+        private MenuTheme _theme = MenuTheme.Default();
+        private Survival.FreemodePlayer _freemodePlayer;
+        private NativeMenu _freemodeMenu;
+        private NativeItem _freemodeMaleItem;
+        private NativeItem _freemodeFemaleItem;
+        private NativeItem _freemodeSaveItem;
+        private NativeItem _freemodeLoadItem;
+        private NativeItem _freemodeNewLifeItem;
+        private NativeCheckboxItem _freemodeAutoRestoreItem;
+        private NativeItem _freemodeStatusItem;
+        private NativeItem _freemodeGenderMaleItem;
+        private NativeItem _freemodeGenderFemaleItem;
+        private NativeItem _freemodeGenderNoneItem;
         private bool _blackout;
         private string _savePath;
         private bool _suppressRestore;
+        private long _lastLabelRefreshMs;
 
         public SystemMenuHud(GameContext context) { _context = context; }
 
@@ -49,7 +66,9 @@ namespace Extinction.Debug
                 return (_menu != null && _menu.Visible)
                     || (_partyMenu != null && _partyMenu.Visible)
                     || (_vehicleMenu != null && _vehicleMenu.Visible)
-                    || (_hudMenu != null && _hudMenu.Visible);
+                    || (_hudMenu != null && _hudMenu.Visible)
+                    || (_freemodeMenu != null && _freemodeMenu.Visible)
+                    || (_adminMenu != null && _adminMenu.IsOpen);
             }
             catch { return false; }
         }
@@ -83,6 +102,7 @@ namespace Extinction.Debug
 
         public void Initialize()
         {
+            _theme = MenuTheme.FromConfig(_context.Configuration);
             _pool = new ObjectPool();
             _menu = new NativeMenu("Extinction", "Extinction v" + ModInfo.Version);
             _pool.Add(_menu);
@@ -95,6 +115,10 @@ namespace Extinction.Debug
             _blackoutItem.CheckboxChanged += (sender, e) => SetBlackout(!_blackout);
             _menu.Add(_blackoutItem);
 
+            _buildEditItem = new NativeCheckboxItem("Modo edicao construcao", false);
+            _buildEditItem.CheckboxChanged += (sender, e) => SetBuildEditMode(_buildEditItem.Checked);
+            _menu.Add(_buildEditItem);
+
             _vehicleMenu = new NativeMenu("Veiculos", "Garagem");
             _pool.Add(_vehicleMenu);
             MenuShell.WireSubmenu("Veiculos", _vehicleMenu, _shell, HideMain, SuppressRestore, RestoreMain);
@@ -104,18 +128,18 @@ namespace Extinction.Debug
                 int slot = i;
                 var item = new NativeItem($"Slot {slot}: -");
                 item.Activated += (sender, e) => ToggleVehicleSlot(slot, false);
-                MenuShell.ApplyNeon(item);
+                MenuShell.ApplyTheme(item, _theme);
                 _vehicleMenu.Add(item);
                 _vehicleSlotItems[i] = item;
             }
 
             var placeGarageItem = new NativeItem("Colocar garagem aqui");
             placeGarageItem.Activated += (sender, e) => PlaceGarage();
-            MenuShell.ApplyNeon(placeGarageItem);
+            MenuShell.ApplyTheme(placeGarageItem, _theme);
             _vehicleMenu.Add(placeGarageItem);
 
             var vehicleEntry = new NativeSubmenuItem(_vehicleMenu, _menu) { Title = "Veiculos" };
-            MenuShell.ApplyNeon(vehicleEntry);
+            MenuShell.ApplyTheme(vehicleEntry, _theme);
             _menu.Add(vehicleEntry);
 
             _partyMenu = new NativeMenu("Party", "Seguidores");
@@ -124,7 +148,7 @@ namespace Extinction.Debug
 
             _partyInfoItem = new NativeItem("Seguidores: ?");
             _partyInfoItem.Activated += (sender, e) => LogPartyStatus();
-            MenuShell.ApplyNeon(_partyInfoItem);
+            MenuShell.ApplyTheme(_partyInfoItem, _theme);
             _partyMenu.Add(_partyInfoItem);
 
             AddPartyItem("Seguir", () => PartyOrderNearest(Survivors.SurvivorManager.FollowerOrder.Follow));
@@ -144,17 +168,130 @@ namespace Extinction.Debug
             AddPartyItem("Curar seguidor", PartyHeal);
 
             var partyEntry = new NativeSubmenuItem(_partyMenu, _menu) { Title = "Party" };
-            MenuShell.ApplyNeon(partyEntry);
+            MenuShell.ApplyTheme(partyEntry, _theme);
             _menu.Add(partyEntry);
 
             BuildHudMenu();
 
+            // Submenu Personagem Freemode (modelo, aparência e nova vida).
+            _freemodePlayer = _context.Services.Resolve<Survival.FreemodePlayer>();
+            if (_freemodePlayer != null)
+            {
+                _freemodeMenu = new NativeMenu("Personagem Freemode", "Modelo e aparência");
+                _pool.Add(_freemodeMenu);
+                MenuShell.WireSubmenu("Personagem Freemode", _freemodeMenu, _shell, HideMain, SuppressRestore, RestoreMain);
+
+                _freemodeMaleItem = new NativeItem("Modelo masculino");
+                _freemodeMaleItem.Activated += (sender, e) =>
+                {
+                    _freemodePlayer.Enabled = true;
+                    _freemodePlayer.ApplyModel("MP_M_Freemode_01");
+                    SaveToggles();
+                };
+                MenuShell.ApplyTheme(_freemodeMaleItem, _theme);
+                _freemodeMenu.Add(_freemodeMaleItem);
+
+                _freemodeFemaleItem = new NativeItem("Modelo feminino");
+                _freemodeFemaleItem.Activated += (sender, e) =>
+                {
+                    _freemodePlayer.Enabled = true;
+                    _freemodePlayer.ApplyModel("MP_F_Freemode_01");
+                    SaveToggles();
+                };
+                MenuShell.ApplyTheme(_freemodeFemaleItem, _theme);
+                _freemodeMenu.Add(_freemodeFemaleItem);
+
+                _freemodeSaveItem = new NativeItem("Salvar aparência atual");
+                _freemodeSaveItem.Activated += (sender, e) =>
+                {
+                    var ped = GamePlayer.TryGetPed();
+                    if (ped != null && ped.Exists()) _freemodePlayer.SaveAppearance(ped);
+                };
+                MenuShell.ApplyTheme(_freemodeSaveItem, _theme);
+                _freemodeMenu.Add(_freemodeSaveItem);
+
+                _freemodeLoadItem = new NativeItem("Carregar aparência salva");
+                _freemodeLoadItem.Activated += (sender, e) =>
+                {
+                    var ped = GamePlayer.TryGetPed();
+                    if (ped != null && ped.Exists())
+                    {
+                        bool ok = _freemodePlayer.LoadAppearance(ped);
+                        try { GTA.UI.Notification.Show(ok ? "~g~Aparência carregada!" : "~r~Falha ao carregar aparência (arquivo pode estar corrompido)."); } catch { }
+                    }
+                };
+                MenuShell.ApplyTheme(_freemodeLoadItem, _theme);
+                _freemodeMenu.Add(_freemodeLoadItem);
+
+                _freemodeNewLifeItem = new NativeItem("Nova vida (reaplicar modelo)");
+                _freemodeNewLifeItem.Activated += (sender, e) => _freemodePlayer.ForceNewLife();
+                MenuShell.ApplyTheme(_freemodeNewLifeItem, _theme);
+                _freemodeMenu.Add(_freemodeNewLifeItem);
+
+                _freemodeAutoRestoreItem = new NativeCheckboxItem("Restaurar aparência ao carregar");
+                _freemodeAutoRestoreItem.Checked = _freemodePlayer.AutoRestoreAppearance;
+                _freemodeAutoRestoreItem.CheckboxChanged += (sender, e) =>
+                {
+                    _freemodePlayer.AutoRestoreAppearance = _freemodeAutoRestoreItem.Checked;
+                    SaveToggles();
+                };
+                MenuShell.ApplyTheme(_freemodeAutoRestoreItem, _theme);
+                _freemodeMenu.Add(_freemodeAutoRestoreItem);
+
+                _freemodeStatusItem = new NativeItem("Estado: desconhecido");
+                MenuShell.ApplyTheme(_freemodeStatusItem, _theme);
+                _freemodeMenu.Add(_freemodeStatusItem);
+
+                // Selecao de genero
+                _freemodeGenderMaleItem = new NativeItem("Genero: Masculino");
+                _freemodeGenderMaleItem.Activated += (sender, e) =>
+                {
+                    _freemodePlayer.PreferredGender = "Male";
+                    SaveToggles();
+                    UpdateFreemodeStatus();
+                };
+                MenuShell.ApplyTheme(_freemodeGenderMaleItem, _theme);
+                _freemodeMenu.Add(_freemodeGenderMaleItem);
+
+                _freemodeGenderFemaleItem = new NativeItem("Genero: Feminino");
+                _freemodeGenderFemaleItem.Activated += (sender, e) =>
+                {
+                    _freemodePlayer.PreferredGender = "Female";
+                    SaveToggles();
+                    UpdateFreemodeStatus();
+                };
+                MenuShell.ApplyTheme(_freemodeGenderFemaleItem, _theme);
+                _freemodeMenu.Add(_freemodeGenderFemaleItem);
+
+                _freemodeGenderNoneItem = new NativeItem("Genero: Manter atual");
+                _freemodeGenderNoneItem.Activated += (sender, e) =>
+                {
+                    _freemodePlayer.PreferredGender = "None";
+                    SaveToggles();
+                    UpdateFreemodeStatus();
+                };
+                MenuShell.ApplyTheme(_freemodeGenderNoneItem, _theme);
+                _freemodeMenu.Add(_freemodeGenderNoneItem);
+
+                var freemodeEntry = new NativeSubmenuItem(_freemodeMenu, _menu) { Title = "Personagem Freemode" };
+                MenuShell.ApplyTheme(freemodeEntry, _theme);
+                _menu.Add(freemodeEntry);
+            }
+
+            _adminMenu = _context.Services.Resolve<DebugMenuHud>();
+            if (_adminMenu == null) throw new InvalidOperationException("Admin menu service is unavailable.");
+            _adminMenu.AttachTo(_menu, _pool, _shell, HideMain, SuppressRestore, RestoreMain);
+
+            _rotaVHud = _context.Services.Resolve<RotaVHud.RotaVHudManager>();
+
             _statusItem = new NativeItem("Status (log)");
             _statusItem.Activated += (sender, e) => LogFullStatus();
+            MenuShell.ApplyTheme(_statusItem, _theme);
             _menu.Add(_statusItem);
 
-            MenuShell.ApplyNeon(_infectionItem);
-            MenuShell.ApplyNeon(_blackoutItem);
+            MenuShell.ApplyTheme(_infectionItem, _theme);
+            MenuShell.ApplyTheme(_blackoutItem, _theme);
+            MenuShell.ApplyTheme(_buildEditItem, _theme);
 
             _infectionItem.Checked = CurrentInfection();
 
@@ -174,7 +311,7 @@ namespace Extinction.Debug
             if (AnyMenuOpen())
             {
                 _suppressRestore = true;
-                try { _shell.HideAll(); _pool?.HideAll(); } catch { }
+                try { _shell.HideAll(); _pool?.HideAll(); _adminMenu?.Close(); } catch { }
                 finally { _suppressRestore = false; }
             }
             else
@@ -182,13 +319,14 @@ namespace Extinction.Debug
                 CloseOtherMenus();
                 _shell.ShowMain();
                 _menu.Visible = true;
+                UpdateFreemodeStatus();
             }
         }
 
         public void Close()
         {
             _suppressRestore = true;
-            try { _shell.HideAll(); _pool?.HideAll(); } catch { }
+            try { _shell.HideAll(); _pool?.HideAll(); _adminMenu?.Close(); } catch { }
             finally { _suppressRestore = false; }
         }
 
@@ -197,7 +335,6 @@ namespace Extinction.Debug
             try { var m = _context.Services.Resolve<Loot.InventoryHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
             try { var m = _context.Services.Resolve<Survivors.TraderHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
             try { var m = _context.Services.Resolve<Shelter.ShelterHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
-            try { var m = _context.Services.Resolve<DebugMenuHud>(); if (m != null && m.IsOpen) m.Close(); } catch { }
         }
 
         /// <summary>Clears the vehicle slot under the cursor (Shift+Enter inside the Veiculos submenu).</summary>
@@ -221,7 +358,15 @@ namespace Extinction.Debug
             }
             try
             {
-                RefreshDynamicLabels();
+                // Rótulos dinâmicos só precisam atualizar periodicamente (~250 ms),
+                // não a cada frame. _pool.Process() segue executando todo frame
+                // para manter a navegação dos menus LemonUI responsiva.
+                var nowMs = (long)Environment.TickCount;
+                if (nowMs - _lastLabelRefreshMs >= 250)
+                {
+                    _lastLabelRefreshMs = nowMs;
+                    RefreshDynamicLabels();
+                }
                 _pool.Process();
             }
             catch (Exception ex)
@@ -238,6 +383,12 @@ namespace Extinction.Debug
                 if (infection != null && _infectionItem.Checked != infection.IsEnabled)
                 {
                     _infectionItem.Checked = infection.IsEnabled;
+                }
+
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                if (shelter != null && _buildEditItem != null && _buildEditItem.Checked != shelter.BuildEditMode)
+                {
+                    _buildEditItem.Checked = shelter.BuildEditMode;
                 }
 
                 var garage = _context.Services.Resolve<World.VehicleGarage>();
@@ -265,10 +416,6 @@ namespace Extinction.Debug
                         _hudInfoItem.Title = hud != null
                             ? $"X:{hud.HudOffsetX:F0} Y:{hud.HudOffsetY:F0} S:{hud.HudScale:F1}"
                             : "X:? Y:? S:?";
-                    }
-                    if (_fuelBarItem != null && hud != null && _fuelBarItem.Checked != hud.FuelBarEnabled)
-                    {
-                        _fuelBarItem.Checked = hud.FuelBarEnabled;
                     }
                 }
                 catch { }
@@ -321,6 +468,22 @@ namespace Extinction.Debug
             );
         }
 
+        private bool _buildEditMode;
+
+        private void SetBuildEditMode(bool enabled)
+        {
+            _buildEditMode = enabled;
+            try
+            {
+                var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                shelter?.SetBuildEditMode(enabled);
+            }
+            catch { }
+            SaveToggles();
+            Logger.Info("Build edit mode {0}.", enabled ? "ON" : "OFF");
+            Notification.Show("Modo edicao construcao " + (enabled ? "ON" : "OFF"));
+        }
+
         private static void ApplyBlackoutState(bool enabled)
         {
             // Single source of truth lives in BlackoutManager (city +
@@ -353,14 +516,44 @@ namespace Extinction.Debug
 
                 text = Core.SaveMigration.Migrate(text);
                 bool curInfection = CurrentInfection();
-                if (!SystemMenuSave.TryParse(text, curInfection, _blackout, out var infection, out var blackout)) return;
+                if (!SystemMenuSave.TryParse(
+                        text,
+                        curInfection,
+                        _blackout,
+                        _buildEditMode,
+                        _freemodePlayer != null && _freemodePlayer.Enabled,
+                        _freemodePlayer != null && _freemodePlayer.AutoRestoreAppearance,
+                        out var infection,
+                        out var blackout,
+                        out var buildEditMode,
+                        out var freemodeEnabled,
+                        out var freemodeAutoRestore)) return;
 
                 var manager = _context.Services.Resolve<Zombies.Infection.InfectionManager>();
                 if (manager != null) manager.SetEnabled(infection);
                 if (_infectionItem != null) _infectionItem.Checked = infection;
                 if (_blackoutItem != null) _blackoutItem.Checked = blackout;
+                if (_buildEditItem != null) _buildEditItem.Checked = buildEditMode;
                 _blackout = blackout;
-                Logger.Info("System menu toggles restored (infection={0}, blackout={1}).", infection, blackout);
+                _buildEditMode = buildEditMode;
+                try
+                {
+                    var shelter = _context.Services.Resolve<Shelter.ShelterManager>();
+                    shelter?.SetBuildEditMode(buildEditMode);
+                }
+                catch { }
+
+                // Restaura o estado do Freemode salvo entre sessões.
+                if (_freemodePlayer != null)
+                {
+                    _freemodePlayer.Enabled = freemodeEnabled;
+                    _freemodePlayer.AutoRestoreAppearance = freemodeAutoRestore;
+                    if (_freemodeAutoRestoreItem != null)
+                        _freemodeAutoRestoreItem.Checked = freemodeAutoRestore;
+                }
+                Logger.Info(
+                    "System menu toggles restored (infection={0}, blackout={1}, buildEditMode={2}, freemode={3}, freemodeAutoRestore={4}).",
+                    infection, blackout, buildEditMode, freemodeEnabled, freemodeAutoRestore);
             }
             catch (Exception ex)
             {
@@ -373,8 +566,10 @@ namespace Extinction.Debug
             if (string.IsNullOrEmpty(_savePath)) return;
             try
             {
+                bool freemodeEnabled = _freemodePlayer != null && _freemodePlayer.Enabled;
+                bool freemodeAutoRestore = _freemodePlayer != null && _freemodePlayer.AutoRestoreAppearance;
                 string text = "SaveVersion=" + Core.SaveFiles.SaveVersion + "\r\n"
-                    + SystemMenuSave.Format(CurrentInfection(), _blackout);
+                    + SystemMenuSave.Format(CurrentInfection(), _blackout, _buildEditMode, freemodeEnabled, freemodeAutoRestore);
                 Core.SaveFiles.WriteAtomic(_savePath, text);
             }
             catch (Exception ex)
@@ -439,7 +634,7 @@ namespace Extinction.Debug
             try
             {
                 MenuShell.AddAction(_partyMenu, title, action,
-                    ex => Logger.Debug("Party action failed: {0}", ex.Message));
+                    ex => Logger.Debug("Party action failed: {0}", ex.Message), _theme);
             }
             catch { }
         }
@@ -457,7 +652,7 @@ namespace Extinction.Debug
             MenuShell.WireSubmenu("HUD", _hudMenu, _shell, HideMain, SuppressRestore, RestoreMain);
 
             _hudInfoItem = new NativeItem("X:0 Y:0 S:1.0");
-            MenuShell.ApplyNeon(_hudInfoItem);
+            MenuShell.ApplyTheme(_hudInfoItem, _theme);
             _hudMenu.Add(_hudInfoItem);
 
             AddHudItem("Mover esquerda", () => Hud()?.NudgeHud(-10f, 0f));
@@ -469,23 +664,18 @@ namespace Extinction.Debug
             AddHudItem("Escala +", () => Hud()?.ChangeHudScale(0.1f));
             AddHudItem("Escala -", () => Hud()?.ChangeHudScale(-0.1f));
 
-            _fuelBarItem = new NativeCheckboxItem("Barra gasolina", true);
-            _fuelBarItem.CheckboxChanged += (sender, e) =>
+            var rotaVItem = new NativeCheckboxItem("HUD RotaV (acima minimapa)", true);
+            rotaVItem.CheckboxChanged += (sender, e) =>
             {
-                try
-                {
-                    var hud = Hud();
-                    if (hud != null && hud.FuelBarEnabled != _fuelBarItem.Checked) hud.ToggleFuelBar();
-                }
-                catch (Exception ex) { Logger.Debug("HUD action failed: {0}", ex.Message); }
+                try { _rotaVHud.Visible = rotaVItem.Checked; } catch { }
             };
-            MenuShell.ApplyNeon(_fuelBarItem);
-            _hudMenu.Add(_fuelBarItem);
+            MenuShell.ApplyTheme(rotaVItem, _theme);
+            _hudMenu.Add(rotaVItem);
 
             AddHudItem("Resetar HUD", () => Hud()?.ResetHud());
 
             var hudEntry = new NativeSubmenuItem(_hudMenu, _menu) { Title = "HUD" };
-            MenuShell.ApplyNeon(hudEntry);
+            MenuShell.ApplyTheme(hudEntry, _theme);
             _menu.Add(hudEntry);
         }
 
@@ -494,7 +684,7 @@ namespace Extinction.Debug
             try
             {
                 MenuShell.AddAction(_hudMenu, title, action,
-                    ex => Logger.Debug("HUD action failed: {0}", ex.Message));
+                    ex => Logger.Debug("HUD action failed: {0}", ex.Message), _theme);
             }
             catch { }
         }
@@ -585,6 +775,20 @@ namespace Extinction.Debug
                     p != null ? p.Level : -1,
                     player != null ? player.Position.ToString() : "?");
                 Notification.Show("Status no log!");
+            }
+            catch { }
+        }
+
+        private void UpdateFreemodeStatus()
+        {
+            try
+            {
+                if (_freemodePlayer == null || _freemodeStatusItem == null) return;
+                bool applied = _freemodePlayer.IsApplied;
+                string gender = _freemodePlayer.PreferredGender;
+                string model = gender.Equals("Female", StringComparison.OrdinalIgnoreCase) ? "Feminino" :
+                               gender.Equals("None", StringComparison.OrdinalIgnoreCase) ? "Manter atual" : "Masculino";
+                _freemodeStatusItem.Title = applied ? $"Estado: Aplicado ({model})" : "Estado: Nao aplicado";
             }
             catch { }
         }

@@ -60,6 +60,9 @@ namespace Extinction.Core
         /// <summary>The game loop dispatcher.</summary>
         public GameLoop GameLoop { get; }
 
+        /// <summary>Registered systems (read-only, registration order).</summary>
+        public IReadOnlyList<IGameSystem> Systems => _systems;
+
         /// <summary>Whether the mod is currently running.</summary>
         public bool IsRunning { get; private set; }
 

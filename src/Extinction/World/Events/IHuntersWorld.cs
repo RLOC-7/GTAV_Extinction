@@ -9,7 +9,7 @@ namespace Extinction.World.Events
     /// notifications. The production implementation lives in the scheduler
     /// (EventManager); tests use fakes with null entity tokens.
     /// </summary>
-    public interface IHuntersWorld
+    public interface IHuntersWorld : IHostileMotorizedWorld
     {
         /// <summary>False when the survivor system is missing (never fires).</summary>
         bool HasSurvivors { get; }

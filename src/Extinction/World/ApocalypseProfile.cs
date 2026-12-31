@@ -36,13 +36,18 @@ namespace Extinction.World
     {
         private readonly GameContext _context;
         private ApocalypseConfig _config = new ApocalypseConfig();
+        private DeadWorldConfig _deadWorld = new DeadWorldConfig();
         private long _lastCleanupMs;
 
         public ApocalypseProfile(GameContext context) { _context = context; }
 
         public TickFrequency TickFrequency => TickFrequency.EveryFrame;
 
-        public bool IsActive => _config.Enabled && _config.TotalInfection;
+        /// <summary>True while either infection total-infection or dead-world mode is active.</summary>
+        public bool IsActive => _config.Enabled && (_config.TotalInfection || _deadWorld.Enabled);
+
+        /// <summary>True while dead-world mode is active (independent of infection).</summary>
+        public bool IsDeadWorldActive => _deadWorld.Enabled;
 
         private Logger Logger => _context.Logger;
 
@@ -63,6 +68,18 @@ namespace Extinction.World
                 TrainsAsWrecks = config.GetBool("Infection", "TrainsAsWrecks", true),
                 AircraftCleanup = config.GetBool("Infection", "AircraftCleanup", true)
             };
+            _deadWorld = new DeadWorldConfig
+            {
+                Enabled = config.GetBool("DeadWorld", "Enabled", false),
+                GlobalCleanupRadiusM = DeadWorldPolicy.ClampGlobalRadius(
+                    (float)config.GetDouble("DeadWorld", "GlobalCleanupRadiusM", 0.0)),
+                DeleteOnScreenVehicles = config.GetBool("DeadWorld", "DeleteOnScreenVehicles", false),
+                DisableAbandonedVehicles = config.GetBool("DeadWorld", "DisableAbandonedVehicles", true),
+                DisableDistantTraffic = config.GetBool("DeadWorld", "DisableDistantTraffic", true),
+                DisableAnimalSpawner = config.GetBool("DeadWorld", "DisableAnimalSpawner", true),
+                RemoveShockingEvents = config.GetBool("DeadWorld", "RemoveShockingEvents", false)
+            };
+            _lastCleanupMs = Environment.TickCount;
             Logger.Info("Apocalypse profile initialized (active={0}).", IsActive);
             if (IsActive)
             {
@@ -81,6 +98,10 @@ namespace Extinction.World
             if (player == null || !player.Exists()) return;
             long nowMs = Environment.TickCount;
             ApplyWorldSuppression();
+            if (_deadWorld.RemoveShockingEvents)
+            {
+                RemoveShockingEvents();
+            }
             MaybeCleanupWorld(player, nowMs);
         }
 
@@ -146,14 +167,16 @@ namespace Extinction.World
                 KillTrafficScripts();
             }
 
-            if (InfectionPolicy.ShouldClearCops(_config.Enabled, _config.TotalInfection, _config.ClearCops))
+            if (InfectionPolicy.ShouldClearCops(_config.Enabled, _config.TotalInfection, _config.ClearCops)
+                || DeadWorldPolicy.ShouldClearCops(_deadWorld.Enabled, _config.ClearCops))
             {
                 ClearCops(player);
             }
 
-            if (_config.DeleteTrafficVehicles)
+            bool deleteTraffic = _config.DeleteTrafficVehicles || _deadWorld.Enabled;
+            if (deleteTraffic)
             {
-                ClearTraffic(player);
+                ClearTraffic(player, deleteTraffic);
             }
 
             ClearCivilians(player);
@@ -234,27 +257,30 @@ namespace Extinction.World
                         catch { }
                     }
                 }
-                Vehicle[] allVehicles = null;
-                try { allVehicles = GTA.World.GetAllVehicles(); } catch { }
-                if (allVehicles != null)
+                if (_config.DeleteTrafficVehicles)
                 {
-                    foreach (var veh in allVehicles)
+                    Vehicle[] allVehicles = null;
+                    try { allVehicles = GTA.World.GetAllVehicles(); } catch { }
+                    if (allVehicles != null)
                     {
-                        try
+                        foreach (var veh in allVehicles)
                         {
-                            if (veh == null || !veh.Exists()) continue;
-                            if (veh.ClassType == VehicleClass.Trains) continue;
-                            if (IsOnScreen(veh)) continue;
-                            if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, veh)) continue;
-                            var driver = veh.Driver;
-                            bool hasDriver = driver != null && driver.Exists();
-                            if (!hasDriver) continue;
-                            if (driver.Handle == playerHandle) continue;
-                            try { if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, driver)) continue; } catch { }
-                            veh.Delete();
-                            vehicles++;
+                            try
+                            {
+                                if (veh == null || !veh.Exists()) continue;
+                                if (veh.ClassType == VehicleClass.Trains) continue;
+                                if (IsOnScreen(veh)) continue;
+                                if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, veh)) continue;
+                                var driver = veh.Driver;
+                                bool hasDriver = driver != null && driver.Exists();
+                                if (!hasDriver) continue;
+                                if (driver.Handle == playerHandle) continue;
+                                try { if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, driver)) continue; } catch { }
+                                veh.Delete();
+                                vehicles++;
+                            }
+                            catch { }
                         }
-                        catch { }
                     }
                 }
             }
@@ -348,7 +374,10 @@ namespace Extinction.World
             Ped[] peds;
             try
             {
-                peds = GTA.World.GetNearbyPeds(player.Position, _config.CleanupRadius);
+                float radius = _config.CleanupRadius;
+                if (_deadWorld.Enabled && _deadWorld.GlobalCleanupRadiusM > 0f)
+                    radius = _deadWorld.GlobalCleanupRadiusM;
+                peds = GTA.World.GetNearbyPeds(player.Position, radius);
             }
             catch (Exception ex)
             {
@@ -371,7 +400,11 @@ namespace Extinction.World
                 {
                     if (ped == null || !ped.Exists()) continue;
                     if (ped.Handle == player.Handle) continue;
-                    if (IsOnScreen(ped)) continue;
+                    bool skipOnScreen = IsOnScreen(ped);
+                    if (skipOnScreen && !(_deadWorld.Enabled && _deadWorld.DeleteOnScreenVehicles))
+                    {
+                        continue;
+                    }
                     bool isMission = false;
                     try { isMission = Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, ped); } catch { }
                     bool isAnimal = false;
@@ -387,7 +420,12 @@ namespace Extinction.World
                         inPlayerVehicle = veh != null && veh.Exists() && veh.Handle == playerVehHandle;
                     }
                     catch { }
-                    if (!InfectionPolicy.ShouldDeleteLoosePed(ped.IsDead, ped.Handle == player.Handle, isMission, isAnimal, isZombie, isSurvivor, inPlayerVehicle)) continue;
+                    bool shouldDelete = _deadWorld.Enabled
+                        ? DeadWorldPolicy.ShouldDeletePed(
+                            ped.IsDead, ped.Handle == player.Handle, isMission, isAnimal, isZombie, isSurvivor, inPlayerVehicle)
+                        : InfectionPolicy.ShouldDeleteLoosePed(
+                            ped.IsDead, ped.Handle == player.Handle, isMission, isAnimal, isZombie, isSurvivor, inPlayerVehicle);
+                    if (!shouldDelete) continue;
                     ped.Delete();
                     removed++;
                 }
@@ -476,7 +514,10 @@ namespace Extinction.World
                 Function.Call(Hash.SET_CREATE_RANDOM_COPS, false);
 
                 var p = player.Position;
-                Function.Call(Hash.CLEAR_AREA_OF_COPS, p.X, p.Y, p.Z, _config.CleanupRadius, 0);
+                float radius = _config.CleanupRadius;
+                if (_deadWorld.Enabled && _deadWorld.GlobalCleanupRadiusM > 0f)
+                    radius = _deadWorld.GlobalCleanupRadiusM;
+                Function.Call(Hash.CLEAR_AREA_OF_COPS, p.X, p.Y, p.Z, radius, 0);
             }
             catch (Exception ex)
             {
@@ -484,7 +525,20 @@ namespace Extinction.World
             }
         }
 
-        private void ClearTraffic(Ped player)
+        /// <summary>Removes shocking events (sirens, screams, accidents, etc.) every frame while active.</summary>
+        private void RemoveShockingEvents()
+        {
+            try
+            {
+                Function.Call((Hash)0xEAABE8FDFA21274CUL, 1);
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Failed to remove shocking events: {0}", ex.Message);
+            }
+        }
+
+        private void ClearTraffic(Ped player, bool deadWorldMode)
         {
             Vehicle[] vehicles;
             try
@@ -515,20 +569,15 @@ namespace Extinction.World
             {
                 try
                 {
-                if (vehicle == null || !vehicle.Exists())
-                {
-                    continue;
-                }
+                    if (vehicle == null || !vehicle.Exists())
+                    {
+                        continue;
+                    }
 
-                if (IsOnScreen(vehicle))
-                {
-                    continue;
-                }
-
-                if (vehicle.ClassType == VehicleClass.Trains)
-                {
-                    continue;
-                }
+                    if (vehicle.ClassType == VehicleClass.Trains)
+                    {
+                        continue;
+                    }
 
                     var driver = vehicle.Driver;
                     var driverExists = driver != null && driver.Exists();
@@ -555,9 +604,43 @@ namespace Extinction.World
                         // Treat as civilian when the check itself fails.
                     }
 
-                    if (!InfectionPolicy.ShouldDeleteTrafficVehicle(
-                        _config.Enabled, _config.TotalInfection, _config.DeleteTrafficVehicles,
-                        driverExists, driverIsPlayer, driverIsMission, vehicle.Handle == playerVehHandle, vehicleIsMission))
+                    bool skipOnScreen = IsOnScreen(vehicle);
+                    if (skipOnScreen)
+                    {
+                        if (!deadWorldMode)
+                        {
+                            continue;
+                        }
+                        // Modo mundo morto: carros fantasma (sem motorista) nunca ficam na tela.
+                        // Se tem motorista NPC e o usuário desativou DeleteOnScreenVehicles, preserva.
+                        if (!_deadWorld.DeleteOnScreenVehicles && driverExists && !driverIsPlayer && !driverIsMission)
+                        {
+                            continue;
+                        }
+                        // Whitelist: veículos de missão, do jogador ou com motorista de missão ficam.
+                        if (vehicleIsMission || vehicle.Handle == playerVehHandle || driverIsMission)
+                        {
+                            continue;
+                        }
+                    }
+
+                    bool shouldDelete;
+                    if (deadWorldMode)
+                    {
+                        // Mundo morto: remove tudo que não está na whitelist,
+                        // incluindo veículos sem motorista (carros fantasma).
+                        shouldDelete = !vehicleIsMission
+                            && vehicle.Handle != playerVehHandle
+                            && !driverIsPlayer
+                            && !driverIsMission;
+                    }
+                    else
+                    {
+                        shouldDelete = InfectionPolicy.ShouldDeleteTrafficVehicle(
+                            _config.Enabled, _config.TotalInfection, _config.DeleteTrafficVehicles,
+                            driverExists, driverIsPlayer, driverIsMission, vehicle.Handle == playerVehHandle, vehicleIsMission);
+                    }
+                    if (!shouldDelete)
                     {
                         continue;
                     }

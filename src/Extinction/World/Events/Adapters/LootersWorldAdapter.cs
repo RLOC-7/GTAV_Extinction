@@ -68,11 +68,11 @@ namespace Extinction.World.Events.Adapters
         {
             try
             {
-                // HAS_LOS_BETWEEN_COORDS native (0x022491E3)
-                return Function.Call<bool>((Hash)0x022491E3,
-                    from.X, from.Y, from.Z,
-                    to.X, to.Y, to.Z,
-                    false, false, false, false, false);
+                var ray = GTA.World.Raycast(
+                    new Vector3(from.X, from.Y, from.Z),
+                    new Vector3(to.X, to.Y, to.Z),
+                    IntersectFlags.Everything);
+                return ray.DidHit;
             }
             catch { return false; }
         }

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using Extinction.Core;
+using Extinction.Vehicles;
 using GTA;
 using GTA.Math;
 using GTA.Native;
@@ -25,6 +28,7 @@ namespace Extinction.World
         private string _savePath;
         private bool _dirty;
         private long _lastSaveMs;
+        private Vehicles.VehicleStorageManager _storageManager;
 
         public VehicleGarage(GameContext context) { _context = context; }
 
@@ -36,6 +40,7 @@ namespace Extinction.World
         {
             var configPath = _context.Configuration.FilePath;
             _savePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_vehicles.ini") : null;
+            _storageManager = _context.Services.Resolve<Vehicles.VehicleStorageManager>();
             LoadAll();
             Logger.Info("Vehicle garage initialized ({0}/{1} slots).", _slots.Count, MaxSlots);
         }
@@ -113,12 +118,7 @@ namespace Extinction.World
                 veh = player.IsInVehicle() ? player.CurrentVehicle : NearestVehicle(player, 5f);
                 if (veh == null || !veh.Exists()) return false;
                 if (FindSlotByHandle(veh.Handle) >= 0) return false;
-                // Never garage mission/event vehicles (convoy, hunters, raids).
-                try
-                {
-                    if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, veh)) return false;
-                }
-                catch { }
+                // Qualquer veículo próximo pode ser guardado (abandonado, tráfego, evento, reward).
                 _slots[index] = new GarageSlot
                 {
                     ModelHash = (uint)veh.Model.Hash,
@@ -135,10 +135,39 @@ namespace Extinction.World
                     Tint = TryGetTint(veh),
                     Plate = TryGetPlate(veh),
                     Stored = false,
-                    Kind = GaragePolicy.KindFor(SafeVehicleType(veh))
+                    Kind = GaragePolicy.KindFor(SafeVehicleType(veh)),
+                    Mods = CaptureMods(veh),
+                    Turbo = IsToggleModOn(veh, 18),
+                    XenonLights = IsToggleModOn(veh, 22),
+                    CustomTires = IsToggleModOn(veh, 23)
                 };
                 TrackLive(index, veh);
+                // Vincula o inventário do veículo ao slot da garagem (persistência de itens).
+                if (_storageManager != null)
+                {
+                    var storage = _storageManager.GetOrCreateForVehicle(veh);
+                    if (storage != null)
+                    {
+                        _storageManager.BindToGarageSlot(index, veh);
+                        _slots[index].StorageId = storage.StorageId;
+                    }
+                }
                 SaveAll();
+                // A garagem passa a ser a dona do veículo: libera das listas de
+                // despawn dos spawners (abandonados, tráfego distante) para que
+                // não sejam deletados enquanto o slot estiver ativo.
+                try
+                {
+                    var abandoned = _context.Services.Resolve<AbandonedVehicles>();
+                    abandoned?.ReleaseVehicle(veh);
+                }
+                catch { }
+                try
+                {
+                    var traffic = _context.Services.Resolve<DistantTraffic>();
+                    traffic?.ReleaseVehicle(veh);
+                }
+                catch { }
                 return true;
             }
             catch { return false; }
@@ -152,6 +181,8 @@ namespace Extinction.World
         public bool ClearSlot(int index)
         {
             if (index < 0 || index >= MaxSlots || !_slots.ContainsKey(index)) return false;
+            if (_storageManager != null)
+                _storageManager.UnbindGarageSlot(index);
             DeleteLive(index);
             _slots.Remove(index);
             DeleteSlotBlip(index);
@@ -265,7 +296,7 @@ namespace Extinction.World
 
         private static string TryGetPlate(Vehicle veh)
         {
-            try { return Function.Call<string>(Hash.GET_VEHICLE_NUMBER_PLATE_TEXT, veh) ?? string.Empty; } catch { return string.Empty; }
+            try { return (Function.Call<string>(Hash.GET_VEHICLE_NUMBER_PLATE_TEXT, veh) ?? string.Empty).Trim(); } catch { return string.Empty; }
         }
 
         private static float TryGetFuel(Vehicle veh)
@@ -276,6 +307,110 @@ namespace Extinction.World
         private static void TryApplyFuel(Vehicle veh, float fuel)
         {
             try { veh.FuelLevel = Math.Max(0f, Math.Min(100f, fuel)); } catch { }
+        }
+
+        /// <summary>Captura as customizações/tuning do veículo em uma string compacta.</summary>
+        private static string CaptureMods(Vehicle veh)
+        {
+            try
+            {
+                var parts = new List<string>();
+                parts.Add("kit:" + GetVehicleMod(veh, -1)); // mod kit
+                foreach (var comp in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 23 })
+                {
+                    parts.Add("c" + comp + ":" + GetVehicleMod(veh, comp));
+                }
+                parts.Add("turbo:" + (IsToggleModOn(veh, 18) ? 1 : 0));
+                parts.Add("xenon:" + (IsToggleModOn(veh, 22) ? 1 : 0));
+                parts.Add("customtires:" + (IsToggleModOn(veh, 23) ? 1 : 0));
+                parts.Add("wheeltype:" + (int)GetWheelType(veh));
+                return string.Join("|", parts);
+            }
+            catch { return string.Empty; }
+        }
+
+        /// <summary>Aplica customizações/tuning salvos a um veículo recriado.</summary>
+        private static void ApplyMods(Vehicle veh, string mods, bool turbo, bool xenon, bool customTires)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(mods))
+                {
+                    foreach (var part in mods.Split('|'))
+                    {
+                        if (string.IsNullOrEmpty(part)) continue;
+                        var kv = part.Split(':');
+                        if (kv.Length != 2) continue;
+                        var name = kv[0];
+                        if (!int.TryParse(kv[1], out var index)) continue;
+                        try
+                        {
+                            if (name == "kit")
+                            {
+                                SetVehicleModKit(veh, index);
+                                continue;
+                            }
+                            if (name.StartsWith("c") && name.Length > 1)
+                            {
+                                if (int.TryParse(name.Substring(1), out var comp))
+                                    SetVehicleMod(veh, comp, index);
+                                continue;
+                            }
+                            switch (name)
+                            {
+                                case "wheeltype": SetWheelType(veh, (VehicleWheelType)index); break;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                SetToggleMod(veh, 18, turbo);
+                SetToggleMod(veh, 22, xenon);
+                SetToggleMod(veh, 23, customTires);
+            }
+            catch { }
+        }
+
+        private static int GetVehicleMod(Vehicle veh, int componentIndex)
+        {
+            try { return Function.Call<int>(Hash.GET_VEHICLE_MOD, veh, componentIndex); }
+            catch { return -1; }
+        }
+
+        private static void SetVehicleMod(Vehicle veh, int componentIndex, int modIndex)
+        {
+            try { Function.Call(Hash.SET_VEHICLE_MOD, veh, componentIndex, modIndex, false); }
+            catch { }
+        }
+
+        private static void SetVehicleModKit(Vehicle veh, int kitIndex)
+        {
+            try { Function.Call(Hash.SET_VEHICLE_MOD_KIT, veh, kitIndex); }
+            catch { }
+        }
+
+        private static bool IsToggleModOn(Vehicle veh, int modIndex)
+        {
+            try { return Function.Call<bool>(Hash.IS_TOGGLE_MOD_ON, veh, modIndex); }
+            catch { return false; }
+        }
+
+        private static void SetToggleMod(Vehicle veh, int modIndex, bool on)
+        {
+            try { Function.Call(Hash.TOGGLE_VEHICLE_MOD, veh, modIndex, on); }
+            catch { }
+        }
+
+        private static VehicleWheelType GetWheelType(Vehicle veh)
+        {
+            try { return Function.Call<VehicleWheelType>(Hash.GET_VEHICLE_WHEEL_TYPE, veh); }
+            catch { return VehicleWheelType.Sport; }
+        }
+
+        private static void SetWheelType(Vehicle veh, VehicleWheelType type)
+        {
+            try { Function.Call(Hash.SET_VEHICLE_WHEEL_TYPE, veh, (int)type); }
+            catch { }
         }
 
         private void ApplyLooks(Vehicle veh, GarageSlot slot)
@@ -343,12 +478,15 @@ namespace Extinction.World
                 veh.BodyHealth = slot.Body;
                 TryApplyFuel(veh, slot.Fuel);
                 ApplyLooks(veh, slot);
+                ApplyMods(veh, slot.Mods, slot.Turbo, slot.XenonLights, slot.CustomTires);
                 slot.Stored = false;
                 slot.X = veh.Position.X;
                 slot.Y = veh.Position.Y;
                 slot.Z = veh.Position.Z;
                 slot.Heading = veh.Heading;
                 TrackLive(index, veh);
+                if (_storageManager != null)
+                    _storageManager.RestoreFromGarageSlot(index, veh, slot.StorageId);
                 MarkDirty();
                 Logger.Info("Garage slot {0} spawned near player.", index);
                 return true;
@@ -372,6 +510,10 @@ namespace Extinction.World
                     try { slot.Engine = veh.EngineHealth; } catch { }
                     try { slot.Body = veh.BodyHealth; } catch { }
                     slot.Fuel = TryGetFuel(veh);
+                    slot.Mods = CaptureMods(veh);
+                    slot.Turbo = IsToggleModOn(veh, 18);
+                    slot.XenonLights = IsToggleModOn(veh, 22);
+                    slot.CustomTires = IsToggleModOn(veh, 23);
                 }
                 catch { }
                 // Only mark stored when the live car is actually gone;
@@ -424,7 +566,8 @@ namespace Extinction.World
                         Tint = s.Tint,
                         Plate = s.Plate,
                         Stored = s.Stored,
-                        Kind = s.Kind
+                        Kind = s.Kind,
+                        StorageId = s.StorageId ?? string.Empty
                     };
                 }
                 GarageSpotData spot = null;
@@ -474,13 +617,16 @@ namespace Extinction.World
                     Tint = d.Tint,
                     Plate = d.Plate ?? string.Empty,
                     Stored = d.Stored,
-                    Kind = d.Kind
+                    Kind = d.Kind,
+                    StorageId = d.StorageId ?? string.Empty
                 };
             }
             _garageSpot = spot;
             SpawnGarageProp();
             var world = SnapshotWorldVehicles();
-            Logger.Info("Garage load: {0} mission vehicle(s) in world snapshot.", world.Count);
+            int missionCount = 0;
+            foreach (var c in world) if (c != null && c.IsMission) missionCount++;
+            Logger.Info("Garage load: {0} live vehicle(s) ({1} mission) in world snapshot.", world.Count, missionCount);
             if (world.Count == 0 && _slots.Count > 0)
             {
                 Logger.Info("Garage load: empty snapshot with saved slots (fresh session or streaming); respawning.");
@@ -494,14 +640,26 @@ namespace Extinction.World
                     world.RemoveAll(c => c != null && c.Handle == handle);
                     if (Reattach(kv.Key, kv.Value, handle)) continue;
                 }
+                int fallbackHandle = GaragePolicy.ChooseParkedFallback(
+                    world, kv.Value.ModelHash, kv.Value.Plate, kv.Value.Kind,
+                    kv.Value.X, kv.Value.Y, kv.Value.Z);
+                if (fallbackHandle >= 0)
+                {
+                    world.RemoveAll(c => c != null && c.Handle == fallbackHandle);
+                    Logger.Info("Garage slot {0} matched parked non-mission vehicle ({1}); re-attaching instead of duplicating.",
+                        kv.Key, kv.Value.ModelName);
+                    if (Reattach(kv.Key, kv.Value, fallbackHandle)) continue;
+                }
                 Respawn(kv.Key, kv.Value);
             }
             if (_dirty) SaveAll();
         }
 
         /// <summary>
-        /// Snapshots live mission vehicles once per load so every active
-        /// slot can re-attach to its real car instead of spawning a dupe.
+        /// Snapshots live world vehicles once per load so every active slot
+        /// can re-attach to its real car (mission-flagged first, with a tight
+        /// parked-position fallback for trainer-spawned vehicles) instead of
+        /// spawning a dupe on top of the old one.
         /// </summary>
         private List<GaragePolicy.GarageWorldVehicle> SnapshotWorldVehicles()
         {
@@ -517,13 +675,11 @@ namespace Extinction.World
                     {
                         if (v == null || !v.Exists() || v.IsDead) continue;
                         bool mission = false;
-                        try { mission = Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, v); } catch { continue; }
-                        if (!mission) continue;
+                        try { mission = Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, v); } catch { }
                         uint model = 0;
                         try { model = (uint)v.Model.Hash; } catch { continue; }
                         if (model == 0) continue;
-                        string plate = string.Empty;
-                        try { plate = Function.Call<string>(Hash.GET_VEHICLE_NUMBER_PLATE_TEXT, v) ?? string.Empty; } catch { }
+                        string plate = TryGetPlate(v);
                         var p = v.Position;
                         list.Add(new GaragePolicy.GarageWorldVehicle
                         {
@@ -531,7 +687,7 @@ namespace Extinction.World
                             ModelHash = model,
                             Plate = plate,
                             X = p.X, Y = p.Y, Z = p.Z,
-                            IsMission = true,
+                            IsMission = mission,
                             IsDead = false
                         });
                     }
@@ -562,9 +718,23 @@ namespace Extinction.World
                     try { slot.Engine = veh.EngineHealth; } catch { }
                     try { slot.Body = veh.BodyHealth; } catch { }
                     slot.Fuel = TryGetFuel(veh);
+                    slot.Mods = CaptureMods(veh);
+                    slot.Turbo = IsToggleModOn(veh, 18);
+                    slot.XenonLights = IsToggleModOn(veh, 22);
+                    slot.CustomTires = IsToggleModOn(veh, 23);
                 }
                 catch { }
+                // Sempre aplique as customizações salvas ao reanexar, para garantir
+                // que tuning esteja correto mesmo quando o veículo já existe no mundo.
+                ApplyMods(veh, slot.Mods, slot.Turbo, slot.XenonLights, slot.CustomTires);
                 TrackLive(index, veh);
+                // Restaura o inventário do veículo vinculado a este slot.
+                if (_storageManager != null)
+                {
+                    _storageManager.RestoreFromGarageSlot(index, veh, slot.StorageId);
+                    if (string.IsNullOrEmpty(slot.StorageId) && _storageManager.TryGetForVehicle(veh, out var restored) && restored != null)
+                        slot.StorageId = restored.StorageId;
+                }
                 MarkDirty();
                 Logger.Info("Garage slot {0} re-attached to live vehicle ({1}).", index, slot.ModelName);
                 return true;
@@ -576,6 +746,25 @@ namespace Extinction.World
         {
             try
             {
+                // Safety guard: never spawn a duplicate right on top of an identical
+                // live vehicle parked at the saved coordinates (e.g. trainer heli).
+                float guardRadius = slot.Kind == GarageVehicleKind.Land ? 5f : 10f;
+                try
+                {
+                    var savedPos = new Vector3(slot.X, slot.Y, slot.Z);
+                    foreach (var existing in GTA.World.GetNearbyVehicles(savedPos, guardRadius))
+                    {
+                        if (existing == null || !existing.Exists() || existing.IsDead) continue;
+                        if ((uint)existing.Model.Hash != slot.ModelHash) continue;
+                        if (slot.Kind == GarageVehicleKind.Land
+                            && !string.IsNullOrWhiteSpace(slot.Plate)
+                            && !string.Equals(TryGetPlate(existing), slot.Plate.Trim(), StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (Reattach(index, slot, existing.Handle)) return;
+                    }
+                }
+                catch { }
+
                 var model = new Model((int)slot.ModelHash);
                 if (!model.IsValid) return;
                 model.Request(2000);
@@ -597,7 +786,15 @@ namespace Extinction.World
                 veh.BodyHealth = slot.Body;
                 TryApplyFuel(veh, slot.Fuel);
                 ApplyLooks(veh, slot);
+                ApplyMods(veh, slot.Mods, slot.Turbo, slot.XenonLights, slot.CustomTires);
                 TrackLive(index, veh);
+                // Restaura o inventário do veículo vinculado a este slot.
+                if (_storageManager != null)
+                {
+                    _storageManager.RestoreFromGarageSlot(index, veh, slot.StorageId);
+                    if (string.IsNullOrEmpty(slot.StorageId) && _storageManager.TryGetForVehicle(veh, out var restored) && restored != null)
+                        slot.StorageId = restored.StorageId;
+                }
                 Logger.Info("Garage slot {0} respawned ({1}).", index, slot.ModelName);
             }
             catch (Exception ex) { Logger.Debug("Garage respawn failed: {0}", ex.Message); }
@@ -864,6 +1061,13 @@ namespace Extinction.World
             public string Plate = string.Empty;
             public bool Stored;
             public GarageVehicleKind Kind = GarageVehicleKind.Land;
+            public string StorageId = string.Empty; // Vincula ao inventário persistente do veículo.
+
+            // Customizações / tuning do veículo.
+            public string Mods = string.Empty;   // "kit:2|spoiler:3|engine:4|..." (componente:indice)
+            public bool Turbo;
+            public bool XenonLights;
+            public bool CustomTires;
         }
     }
 }

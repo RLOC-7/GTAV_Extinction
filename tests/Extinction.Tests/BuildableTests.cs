@@ -44,7 +44,7 @@ namespace Extinction.Tests
             Assert.Equal("Cerca", Loot.InventoryLabels.DisplayName("BUILD_SANDYFENCE"));
             Assert.Equal("Cerca de madeira", Loot.InventoryLabels.DisplayName("BUILD_FENCE"));
             Assert.Equal("prop_fncwood_01a", Buildables.ById("BUILD_FENCE").PropCandidates[0]);
-            Assert.Equal("bh1_39_stairrailing", Buildables.ById("BUILD_STAIRS").PropCandidates[0]);
+            Assert.Equal("cs6_01_247_market_railing", Buildables.ById("BUILD_STAIRS").PropCandidates[0]);
         }
 
         [Fact]

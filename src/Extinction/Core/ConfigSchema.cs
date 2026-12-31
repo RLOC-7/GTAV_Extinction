@@ -146,14 +146,17 @@ namespace Extinction.Core
 
             Add("Zombie");
             ZombieKeys();
+            Ms("AudioGlobalCooldownMs");
 
             Add("Type.*");
             ZombieKeys();
             Text("PedModels"); Chance("Chance"); Dist("ScreamRadius"); Ms("ScreamCooldownMs");
             Flag("PlayAudio"); Chance("JumpAttackChance"); Num("NightTackleMult", 0.0, 100.0);
+            Text("ScreamSpeech"); Text("ScreamSpeechParam");
 
             Add("Spawn");
             Ms("SpawnIntervalMs"); Dist("MinSpawnDistance"); Dist("MaxSpawnDistance");
+            Dist("ProximityMinSpawnDistanceM");
             Chance("AmbientModelChance");
 
             Add("DistantTraffic");
@@ -161,8 +164,10 @@ namespace Extinction.Core
             Dist("DespawnDistance"); Ms("SpawnIntervalMs"); Text("Models");
 
             Add("Population");
-            Flag("AmbientSpawnEnabled"); Num("MaxGlobal", 1.0, 10000.0);
+            Flag("AmbientSpawnEnabled"); Flag("AmbientWithInfection"); Flag("ProximityBoostEnabled");
+            Num("MaxGlobal", 1.0, 10000.0);
             Num("MaxLocal", 0.0, 10000.0); Dist("LocalCheckRadius");
+            Num("ProximityMinZombies", 0.0, 1000.0); Dist("ProximityRadiusM");
 
             Add("Despawn");
             Ms("DeadDespawnDelayMs"); Dist("CullDistance"); Ms("CorpseLootGraceMs");
@@ -175,6 +180,9 @@ namespace Extinction.Core
             Add("Noise");
             Flag("Enabled"); Dist("GunshotRadius"); Ms("GunshotCooldownMs"); Dist("SilencerRadius");
             Dist("FootstepRadius"); Ms("FootstepCooldownMs"); Dist("VehicleRadius"); Ms("VehicleCooldownMs");
+            Dist("VehicleIdleRadius"); Ms("VehicleIdleCooldownMs"); Dist("VehicleAccelRadius"); Ms("VehicleAccelCooldownMs");
+            Dist("VehicleSpeedRadius"); Ms("VehicleSpeedCooldownMs"); Dist("VehicleHonkRadius"); Ms("VehicleHonkCooldownMs");
+            Dist("VehicleCrashRadius"); Ms("VehicleCrashCooldownMs");
             Dist("HearingDistance"); Ms("EventLifetimeMs"); Dist("FlareRadius"); Ms("FlareLifetimeMs");
             Ms("FlareRefreshMs"); Dist("FlareThrowDistance");
 
@@ -194,11 +202,25 @@ namespace Extinction.Core
             Num("NightConvertMult", 0.0, 100.0); Num("MaxConvertsPerTick", 1.0, 1000.0);
             Dist("MinSpawnDistance"); Chance("MaxConvertFraction");
             Flag("SeedEnabled"); Ms("SeedIntervalMs"); Num("SeedBatchSize", 1.0, 1000.0);
+            Num("SeedBatchSizeLowPopulation", 1.0, 1000.0); Ms("SeedIntervalLowPopulationMs");
+            Dist("SeedProximityRadiusM"); Num("SeedProximityMinZombies", 0.0, 1000.0);
             Num("PedDensityMultiplier", 0.0, 100.0);
             Flag("TotalInfection"); Flag("DeleteTrafficVehicles"); Flag("ClearCops");
             Num("WantedLevel", 0.0, 5.0); Dist("CleanupRadius"); Ms("CleanupIntervalMs");
             Flag("KillTrafficScripts"); Text("TrafficScripts"); Flag("TrainsAsWrecks"); Flag("AircraftCleanup");
             Flag("BiteTurnEnabled"); Chance("BiteTurnThreshold");
+            Num("MaxVisibleSweeps", 1.0, 100.0);
+            Dist("MaxSpeedRadiusBonus"); Dist("SpeedThresholdMps");
+            Num("MaxCandidatesPerTick", 1.0, 1000.0);
+
+            Add("DeadWorld");
+            Flag("Enabled");
+            Dist("GlobalCleanupRadiusM");
+            Flag("DeleteOnScreenVehicles");
+            Flag("DisableAbandonedVehicles");
+            Flag("DisableDistantTraffic");
+            Flag("DisableAnimalSpawner");
+            Flag("RemoveShockingEvents");
 
             Add("Survival");
             Flag("Enabled");
@@ -222,6 +244,22 @@ namespace Extinction.Core
             Flag("CriticalBlocksSprint");
             Num("InitialBandages", 0.0, 100.0); Num("InitialAntibiotics", 0.0, 100.0);
             Num("MorphineHealPercent", 0.0, 100.0); Flag("RespawnRandom");
+            Ms("DeathRespawnCooldownMs"); Flag("BackpackVisualEnabled"); Text("BackpackVisualProp");
+            Num("BackpackParachuteTint", -1.0, 13.0);
+            Num("BackpackVisualComponent", -1.0, 11.0);
+            Num("BackpackVisualDrawable", -1.0, 500.0); Num("BackpackVisualTexture", 0.0, 50.0);
+            Flag("BackpackVisualAutoDetect");
+            Flag("VestVisualEnabled");
+            Num("VestVisualComponent", -1.0, 11.0);
+            Num("VestVisualDrawable", -1.0, 500.0); Num("VestVisualTexture", 0.0, 50.0);
+            Flag("VestVisualAutoDetect");
+            Num("BackpackOffsetX", -2.0, 2.0); Num("BackpackOffsetY", -2.0, 2.0); Num("BackpackOffsetZ", -2.0, 2.0);
+            Num("BackpackRotX", -360.0, 360.0); Num("BackpackRotY", -360.0, 360.0); Num("BackpackRotZ", -360.0, 360.0);
+
+            Add("FreemodePlayer");
+            Flag("Enabled"); Text("MaleModel"); Text("FemaleModel"); Text("PreferredGender", "Male", "Female", "None");
+            Flag("PreserveInventory"); Flag("PreserveHealth"); Ms("SpawnDelayMs");
+            Flag("AutoRestoreAppearance"); Num("DeathPenaltyXpPercent", 0.0, 100.0); Flag("DeathClearInventoryOnNewLife");
 
             Add("SafeArea");
             Num("HealPerSec", 0.0, 1000.0); Ms("CombatGraceMs"); Dist("TentRadius");
@@ -249,11 +287,16 @@ namespace Extinction.Core
             Num("BgOpacity", 0.0, 255.0); Num("SlotOpacity", 0.0, 255.0); Num("Scale", 0.1, 10.0);
 
             Add("Survivors");
-            Flag("Enabled"); Num("MaxSurvivors", 0.0, 1000.0); Num("MaxFollowers", 0.0, 1000.0);
+            Flag("Enabled"); Flag("StreetRecruitmentEnabled"); Num("MaxSurvivors", 0.0, 1000.0); Num("MaxFollowers", 0.0, 1000.0);
             Ms("SpawnIntervalMs"); Dist("SpawnRingMin"); Dist("SpawnRingMax");
             Dist("OrderRadius"); Dist("FollowerVehicleRadius");
             Chance("PatrolChance"); Dist("PatrolRadius");
             Num("PatrolGroupMin", 0.0, 100.0); Num("PatrolGroupMax", 0.0, 100.0);
+
+            Add("SurvivorEvents");
+            Flag("Enabled"); Ms("IntervalSeconds"); Chance("SpawnChance");
+            Ms("MerryweatherTimeoutSeconds");
+            Flag("AllowFriendly"); Flag("AllowHostile"); Flag("AllowMerryweather");
 
             Add("Survivor.*");
             Text("Models"); Chance("Chance"); Text("Faction", "Friendly", "Neutral", "Hostile");
@@ -264,12 +307,39 @@ namespace Extinction.Core
 
             Add("Loot");
             Dist("PromptRadius"); Ms("ScanMs"); Ms("SpotCooldownMs"); Ms("RepairMs");
+            Flag("WeaponCrateEnabled");
             Num("DefaultAmmo", 0.0, 100000.0); Num("MaxPerItem", 1.0, 100000.0);
             Text("LootKey"); Text("InventoryKey"); Text("InventoryCloseKey");
             Num("GridCols", 1.0, 100.0); Num("GridRows", 1.0, 100.0);
+            Text("ShelfModels"); Dist("ShelfScanRadius"); Dist("ShelfInteractRadius");
+            Ms("ShelfScanMs"); Chance("ShelfFoodChance"); Text("ShelfFoodItem"); Text("ShelfWaterItem");
 
             Add("Shelter");
             Dist("SleepEnemyRadius"); Num("SleepHours", 0.0, 24.0); Flag("SleepWarnBlip");
+
+            Add("ShelterHud");
+            Num("GridCols", 1.0, 8.0); Num("GridRows", 1.0, 6.0);
+            Num("SlotWidth", 60.0, 200.0); Num("SlotHeight", 80.0, 220.0);
+            Num("SlotGapX", 0.0, 30.0); Num("SlotGapY", 0.0, 30.0);
+            Num("SlotStartY", 40.0, 200.0);
+            Num("PanelWidth", 300.0, 900.0); Num("PanelGap", 0.0, 60.0);
+            Num("DragThreshold", 1.0, 40.0); Num("DoubleClickMs", 100.0, 1000.0);
+            Num("OverlayAlpha", 128.0, 255.0); Num("StorageRadius", 1.0, 10.0);
+
+            Add("RotaVHud");
+            Flag("Enabled");
+            Num("GapAboveMinimapPx", 0.0, 1000.0);
+
+            Add("RotaVGps");
+            Flag("Enabled"); Flag("ShowCityName"); Flag("ShowZoneName"); Flag("ShowStreetName");
+            Flag("ShowCompass"); Flag("ShowCoordinates"); Flag("ShowWaypoint");
+
+            Add("RotaVFuel");
+            Flag("Enabled"); Flag("SegmentedFuelBar"); Flag("ShowPercentage");
+            Flag("ShowRange"); Flag("ShowWarningText"); Flag("ShowVehicleLabel");
+            Flag("ShowSpeed"); Flag("ShowGear"); Flag("UseMph");
+            Text("Style", "bar", "compact");
+            Num("LowThreshold", 0.0, 100.0); Num("CriticalThreshold", 0.0, 100.0);
 
             Add("Progression");
             Flag("Enabled"); Num("XpBase", 1.0, 1000000.0); Num("XpExponent", 0.0, 10.0);
@@ -293,6 +363,7 @@ namespace Extinction.Core
             Add("Abandoned");
             Flag("Enabled"); Num("Count", 0.0, 1000.0); Dist("RingMin"); Dist("RingMax");
             Dist("DespawnDistance"); Ms("SpawnIntervalMs"); Dist("SpotSpawnDistance");
+            Chance("WreckedChance");
 
             Add("Abandoned.*");
             Text("Kind", "Land", "Air", "Water"); Text("Models"); Chance("Chance");
@@ -348,18 +419,18 @@ namespace Extinction.Core
 
             Add("Event.Raiders");
             Text("Models"); Text("Loadout"); Num("Ammo", 0.0, 1000000.0);
-            Num("Garrison", 0.0, 1000.0); Num("SquadMin", 0.0, 1000.0); Num("SquadMax", 0.0, 1000.0);
+            Num("Garrison", 0.0, 1000.0); Num("SquadMin", 1.0, 4.0); Num("SquadMax", 1.0, 4.0);
             Text("Vehicle"); Dist("GarrisonRingMin"); Dist("GarrisonRingMax");
             Dist("CrateRingMin"); Dist("CrateRingMax"); Text("CrateModel"); Text("CrateTables");
             Dist("CrateSpotRadius"); Dist("CrateMaxSlopeDz"); Num("CrateSettleTries", 0.0, 1000.0);
             Ms("RaidLifeMs"); Num("RaidSpeed", 0.0, 1000.0); Dist("ArriveM"); Ms("RetaskMs");
             Ms("BaseCheckMs"); Dist("GarrisonRespawnM");
             Text("BlipColor"); Text("BlipName"); Text("BaseBlipName");
-            Text("NotifyRaid"); Text("NotifyBaseRaid"); Text("NotifyArrived");
+            Text("NotifyRaid"); Text("NotifyBaseRaid"); Text("NotifyArrived"); Dist("HostileDeleteRangeM");
 
             Add("Event.Hunters");
             Text("CarModels"); Num("Speed", 0.0, 1000.0);
-            Text("BlipColor"); Text("BlipName"); Text("NotifyAlert"); Text("NotifyArrived");
+            Text("BlipColor"); Text("BlipName"); Text("NotifyAlert"); Text("NotifyArrived"); Dist("HostileDeleteRangeM");
 
             Add("Event.Convoy");
             Text("Models"); Text("CrewModel"); Num("CrewPerVehicle", 0.0, 100.0);
@@ -367,6 +438,7 @@ namespace Extinction.Core
             Num("Ammo", 0.0, 1000000.0); Text("Routes"); Ms("CombatRetaskMs"); Dist("CargoBlastNoiseRadius");
             Text("BlipColor"); Text("BlipName");
             Text("NotifySighted"); Text("NotifyAlert"); Text("NotifyCargo"); Text("NotifyEscaped");
+            Dist("HostileDeleteRangeM");
 
             Add("Shops");
             Flag("Enabled"); Num("ShopZombies", 0.0, 1000.0); Chance("ShopLockpickChance"); Ms("ShopRestockMs");
@@ -399,6 +471,26 @@ namespace Extinction.Core
             Text("Result"); Num("Count", 1.0, 1000000.0); Flag("Basic"); Text("Station");
 
             Add("Trader", true);
+            Add("Trader.Sell", true);
+
+            Add("WeaponDurability", true);
+            Num("InitialDurability", 0.0, 100.0);
+            Num("WearPerShot", 0.0, 10.0);
+            Num("WearPerShotHeavy", 0.0, 10.0);
+            Num("RepairPerKit", 0.0, 100.0);
+            Num("RepairScrapCost", 0.0, 1000.0);
+            Num("RepairMetalCost", 0.0, 1000.0);
+
+            Add("ShelterMaintenance", true);
+            Num("MaintenanceScrap", 0.0, 10000.0);
+            Num("MaintenanceMetal", 0.0, 10000.0);
+            Num("MaintenancePlank", 0.0, 10000.0);
+            Num("MaintenanceCloth", 0.0, 10000.0);
+            Ms("MaintenanceIntervalMs");
+
+            Add("Vehicles", true);
+            Text("VehicleStorageKey", "B");
+            Num("VehicleStorageRadius", 0.0, 1000.0);
         }
 
         private static void ZombieKeys()
@@ -412,12 +504,14 @@ namespace Extinction.Core
             Text("AttackAnimDict"); Text("AttackAnimName"); Flag("AllowClimbing");
             Dist("StuckDistance"); Ms("StuckTimeMs"); Dist("OrbitRadius"); Ms("OrbitSwitchMs");
             Ms("OrbitTimeoutMs"); Dist("HeightGiveUpZ"); Ms("HeightGiveUpMs");
+            Ms("EngagedUpdateMs"); Ms("DistantIdleUpdateMs"); Num("MaxUpdatesPerTick", 1.0, 1000.0); Dist("DistantThreshold");
             Dist("SensingRange"); Ms("TargetScanIntervalMs"); Flag("HunterBlipEnabled");
             Num("SneakArcDeg", 0.0, 360.0); Dist("SneakRevealDistance");
             Text("CombatMovement", "Stationary", "Defensive", "Offensive", "Suicidal");
             Text("CombatRange", "Near", "Medium", "Far");
             Num("RunnerNightWeight", 0.0, 100.0); Dist("PackCallRadius"); Chance("GrabChance");
             Text("FeedAnimDict"); Text("FeedAnimName");
+            Flag("MuteSpeech"); Ms("SpeechMuteMs");
         }
 
         private static void EventsKeys()
@@ -463,8 +557,10 @@ namespace Extinction.Core
             Text("RaidersBase"); Ms("RaidersRestockMs");
             Flag("HuntersEnabled"); Chance("HuntersChance"); Ms("HuntersCooldownMs");
             Dist("HuntersRingMin"); Dist("HuntersRingMax");
-            Num("HuntersSquadMin", 0.0, 1000.0); Num("HuntersSquadMax", 0.0, 1000.0);
+            Num("HuntersSquadMin", 1.0, 4.0); Num("HuntersSquadMax", 1.0, 4.0);
             Dist("HuntersDissolveDistance"); Dist("HuntersArriveRadius"); Ms("HuntersRetaskMs"); Ms("HuntersLifeMs");
+            Flag("HostileBlipEnabled"); Num("HostilePedGroupMax", 0.0, 12.0);
+            Text("HostileRelationshipGroup");
         }
 
         /// <summary>Finds the rule for a section (exact first, then prefix).</summary>

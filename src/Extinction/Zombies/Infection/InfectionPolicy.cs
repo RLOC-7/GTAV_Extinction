@@ -90,6 +90,29 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
+        /// Vehicle density applied on a frame. Total infection suppresses
+        /// ambient traffic; otherwise the native density remains untouched.
+        /// </summary>
+        public static float EffectiveVehicleDensity(InfectionConfig config)
+        {
+            if (config == null || !config.Enabled)
+            {
+                return 1f;
+            }
+
+            return config.TotalInfection ? 0f : 1f;
+        }
+
+        /// <summary>
+        /// Deletes a vehicle only when its visibility check succeeded and it
+        /// is confirmed to be outside the player's view.
+        /// </summary>
+        public static bool ShouldDeleteOffScreenVehicle(bool visibilityQuerySucceeded, bool isOnScreen)
+        {
+            return visibilityQuerySucceeded && !isOnScreen;
+        }
+
+        /// <summary>
         /// Whether a traffic vehicle must go: it has a driver that is neither
         /// the player nor a mission-critical ped.
         /// </summary>
@@ -242,6 +265,32 @@ namespace Extinction.Zombies.Infection
             }
 
             return eligible && !converted;
+        }
+
+        /// <summary>
+        /// Whether a civilian that has been visible, eligible and unconverted
+        /// for <paramref name="consecutiveVisibleSweeps"/> sweeps should now be
+        /// removed. Keeps the on-screen check for immediate deletion but allows
+        /// a graceful transition so civilians are not deleted the moment they
+        /// appear, nor linger indefinitely in the active area.
+        /// </summary>
+        public static bool ShouldRemoveLingeringCivilian(InfectionConfig config, int consecutiveVisibleSweeps)
+        {
+            if (config == null || !config.Enabled) return false;
+            return consecutiveVisibleSweeps >= config.MaxVisibleSweeps;
+        }
+
+        /// <summary>
+        /// Effective scan radius when accounting for player movement speed.
+        /// When the player moves faster than <see cref="InfectionConfig.SpeedThresholdMps"/>,
+        /// the bonus radius is added so newly reached areas are screened sooner.
+        /// </summary>
+        public static float EffectiveScanRadius(InfectionConfig config, float baseRadius, float playerSpeedMps)
+        {
+            if (config == null || !config.Enabled) return baseRadius;
+            if (playerSpeedMps > config.SpeedThresholdMps)
+                return baseRadius + config.MaxSpeedRadiusBonus;
+            return baseRadius;
         }
 
         /// <summary>

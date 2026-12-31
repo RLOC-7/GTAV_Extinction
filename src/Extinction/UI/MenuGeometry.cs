@@ -23,6 +23,26 @@ namespace Extinction.UI
             return new RectangleF((CanvasWidth - w) / 2f, (CanvasHeight - h) / 2f, w, h);
         }
 
+        public static RectangleF Panel(
+            float width,
+            float height,
+            float scale,
+            float screenWidth,
+            float screenHeight,
+            float safeInsetX,
+            float safeInsetY)
+        {
+            float w = width * scale;
+            float h = height * scale;
+            float safeWidth = Math.Max(0f, screenWidth - 2f * safeInsetX);
+            float safeHeight = Math.Max(0f, screenHeight - 2f * safeInsetY);
+            return new RectangleF(
+                safeInsetX + (safeWidth - w) / 2f,
+                safeInsetY + (safeHeight - h) / 2f,
+                w,
+                h);
+        }
+
         /// <summary>Panel docked to the top-left corner (M-menu style).</summary>
         public static RectangleF PanelTopLeft(float width, float height, float scale)
         {

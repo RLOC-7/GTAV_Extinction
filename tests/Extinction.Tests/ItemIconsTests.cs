@@ -30,6 +30,11 @@ namespace Extinction.Tests
         [InlineData("WEAPON_KNIFE", "..\\..\\weapons\\weapon_knife.png")]
         [InlineData("weapon_pistol", "..\\..\\weapons\\weapon_pistol.png")]
         [InlineData("WEAPON_CARBINERIFLE_MK2", "..\\..\\weapons\\weapon_carbinerifle_mk2.png")]
+        [InlineData("WEAPON_ASSAULTRIFLE_MK2", "..\\..\\weapons\\weapon_assaultriflemk2.png")]
+        [InlineData("WEAPON_BULLPUPRIFLE_MK2", "..\\..\\weapons\\weapon_bullpupriflemk2.png")]
+        [InlineData("WEAPON_COMBATMG_MK2", "..\\..\\weapons\\weapon_combatmgmk2.png")]
+        [InlineData("WEAPON_HEAVYSNIPER_MK2", "..\\..\\weapons\\weapon_heavysnipermk2.png")]
+        [InlineData("WEAPON_GADGET_PARACHUTE", "..\\..\\weapons\\gadget_parachute.png")]
         public void ResolvesPerWeaponIcon(string id, string expected)
         {
             Assert.Equal(expected, ItemIcons.Resolve(id));

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Extinction.Core;
 using GTA;
 using GTA.Math;
@@ -9,8 +10,13 @@ namespace Extinction.World.Events.Adapters
     internal sealed class HuntersWorldAdapter : IHuntersWorld
     {
         private readonly EventManager _manager;
+        private readonly HostileMotorizedAdapter _hostile;
 
-        public HuntersWorldAdapter(EventManager manager) { _manager = manager; }
+        public HuntersWorldAdapter(EventManager manager)
+        {
+            _manager = manager;
+            _hostile = new HostileMotorizedAdapter(manager);
+        }
 
         public bool HasSurvivors
         {
@@ -26,13 +32,17 @@ namespace Extinction.World.Events.Adapters
         {
             var cfg = _manager._context.Configuration;
             float ringMin = Math.Max(40f, (float)cfg.GetDouble("Events", "HuntersRingMin", 150.0));
-            int squadMin = Math.Max(1, cfg.GetInt("Events", "HuntersSquadMin", 3));
+            int squadMin = Math.Max(1, Math.Min(
+                HuntersPolicy.MaxVehicleCrew,
+                cfg.GetInt("Events", "HuntersSquadMin", 3)));
             return new Events.HuntersFireTuning
             {
                 RingMin = ringMin,
                 RingMax = Math.Max(ringMin + 10f, (float)cfg.GetDouble("Events", "HuntersRingMax", 400.0)),
                 SquadMin = squadMin,
-                SquadMax = Math.Max(squadMin, cfg.GetInt("Events", "HuntersSquadMax", 4)),
+                SquadMax = Math.Max(squadMin, Math.Min(
+                    HuntersPolicy.MaxVehicleCrew,
+                    cfg.GetInt("Events", "HuntersSquadMax", 4))),
                 LifeMs = Math.Max(60000, cfg.GetInt("Events", "HuntersLifeMs", 600000))
             };
         }
@@ -108,7 +118,13 @@ namespace Extinction.World.Events.Adapters
             Survivors.SurvivorManager survivors = null;
             try { survivors = _manager._context.Services.Resolve<Survivors.SurvivorManager>(); } catch { }
             if (survivors == null) return null;
-            try { return survivors.SpawnAt(pos, Survivors.SurvivorType.Bandit, false); } catch { return null; }
+            try
+            {
+                var hunter = survivors.SpawnAt(pos, Survivors.SurvivorType.Bandit, false);
+                if (hunter != null) _hostile.ApplyHostileAttitude(hunter);
+                return hunter;
+            }
+            catch { return null; }
         }
 
         public bool BoardPed(Ped ped, Vehicle veh, VehicleSeat seat)
@@ -166,5 +182,34 @@ namespace Extinction.World.Events.Adapters
         public void Notify(string text) => _manager.NotifyEvent(text);
 
         public void Cue(string sound, string soundSet) => _manager.CueAudio(sound, soundSet);
+
+        // Shared hostile motorized seam (IHostileMotorizedWorld).
+        public Events.HostileMotorizedTuning GetHostileTuning()
+        {
+            var cfg = _manager._hunters;
+            return new Events.HostileMotorizedTuning
+            {
+                BlipEnabled = cfg.HostileBlipEnabled,
+                DeleteRangeM = cfg.HostileDeleteRangeM,
+                PedGroupMax = cfg.HostilePedGroupMax
+            };
+        }
+
+        public Blip CreatePedBlip(Ped ped) => _hostile.CreatePedBlip(ped);
+
+        public void SetBlipAlpha(Blip blip, int alpha) => _hostile.SetBlipAlpha(blip, alpha);
+
+        public void BindHostileGroup(Ped leader, IReadOnlyList<Ped> members, int maxMembers)
+        {
+            _hostile.BindGroup(leader, members, maxMembers);
+        }
+
+        public void ReleaseHostileGroup(Ped leader) => _hostile.ReleaseGroup(leader);
+
+        public bool IsInVehicle(Ped ped) => _hostile.IsInVehicle(ped);
+
+        public bool IsInCombat(Ped ped) => _hostile.IsInCombat(ped);
+
+        public WorldPosition PedPos(Ped ped) => _hostile.PedPos(ped);
     }
 }

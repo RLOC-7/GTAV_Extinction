@@ -27,7 +27,18 @@ namespace Extinction.Zombies
             float retaskDistance,
             long retaskIntervalMs)
         {
-            if (lastTaskMs <= 0)
+            return ShouldRetask(nowMs, lastTaskMs, lastTaskMs != 0, movedDistance, retaskDistance, retaskIntervalMs);
+        }
+
+        public static bool ShouldRetask(
+            long nowMs,
+            long lastTaskMs,
+            bool hasPreviousTask,
+            float movedDistance,
+            float retaskDistance,
+            long retaskIntervalMs)
+        {
+            if (!hasPreviousTask)
             {
                 return true;
             }

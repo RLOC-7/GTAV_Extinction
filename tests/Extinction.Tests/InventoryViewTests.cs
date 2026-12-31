@@ -63,7 +63,8 @@ namespace Extinction.Tests
         {
             Assert.Equal("Bandagem", InventoryLabels.DisplayName("Bandage"));
             Assert.Equal("Comida enlatada", InventoryLabels.DisplayName("CannedFood"));
-            Assert.Equal("Balas PISTOL", InventoryLabels.DisplayName("AMMO:WEAPON_PISTOL"));
+            Assert.Equal("Balas 9mm", InventoryLabels.DisplayName("AMMO:WEAPON_PISTOL"));
+            Assert.Equal("Balas 9mm", InventoryLabels.DisplayName("AMMO:9MM"));
             Assert.Equal("Morfina", InventoryLabels.DisplayName("Morphine"));
             Assert.Equal("Bancada portatil", InventoryLabels.DisplayName("Workbench"));
             Assert.Equal("Colete", InventoryLabels.DisplayName("Vest"));
@@ -88,7 +89,9 @@ namespace Extinction.Tests
             Assert.Equal("Pedra", InventoryLabels.DisplayName("Stone"));
             Assert.Equal("Bloco de areia 5", InventoryLabels.DisplayName("BUILD_SANDBLOCK_5"));
             Assert.Equal("Barricada de madeira", InventoryLabels.DisplayName("BUILD_WOODENBARRICADE"));
-            Assert.Equal("Balas PISTOL", InventoryLabels.DisplayName("AMMO:WEAPON_PISTOL"));
+            Assert.Equal("Balas 9mm", InventoryLabels.DisplayName("AMMO:WEAPON_PISTOL"));
+            Assert.Equal("Balas 9mm", InventoryLabels.DisplayName("AMMO:9MM"));
+            Assert.Equal("Carabina", InventoryLabels.DisplayName("WEAPON_CARBINERIFLE"));
             Assert.True(InventoryLabels.IsUsable("SalineBag"));
             Assert.True(InventoryLabels.IsUsable("IronTablets"));
             Assert.True(InventoryLabels.IsUsable("Vest"));

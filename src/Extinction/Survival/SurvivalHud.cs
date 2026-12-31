@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using Extinction.Core;
+using Extinction.UI;
 using GTA;
 using GTA.UI;
 
@@ -11,8 +12,8 @@ namespace Extinction.Survival
     {
         private readonly GameContext _context;
         private SurvivalHudConfig _config = new SurvivalHudConfig();
+        private MenuTheme _theme = MenuTheme.Default();
         private SurvivalManager _survivalManager;
-        private World.VehicleFuelManager _fuelManager;
 
         private string _hpIconPath;
         private string _foodIconPath;
@@ -36,6 +37,17 @@ namespace Extinction.Survival
 
         private int _minimapHandle = -1;
         private long _lastHideMs;
+        private float _hudViewportWidth = 1280f;
+        private float _hudViewportHeight = 720f;
+        private float _hudSafeInsetX;
+        private float _hudSafeInsetY;
+        private long _lastViewportRefreshMs;
+        private bool _viewportReady;
+        private bool _viewportWarningLogged;
+
+        private bool IsIconOnlyTextFallback =>
+            _config.Layout == "IconOnlyRight"
+            && HudPolicy.ShouldUseIconOnlyTextFallback(_config.Icons, _iconsLoaded, _config.IconMode);
 
         private void HideVanillaBars()
         {
@@ -64,6 +76,7 @@ namespace Extinction.Survival
         public void Initialize()
         {
             var cfg = _context.Configuration;
+            _theme = MenuTheme.FromConfig(cfg);
             _config = new SurvivalHudConfig
             {
                 Enabled = cfg.GetBool("Hud", "Enabled", true),
@@ -76,8 +89,7 @@ namespace Extinction.Survival
                 IconScale = (float)cfg.GetDouble("Hud", "IconScale", 1.0),
                 Layout = cfg.GetString("Hud", "Layout", "IconOnlyRight"),
                 IconMode = cfg.GetString("Hud", "IconMode", "Percent"),
-                HideVanillaBars = cfg.GetBool("Hud", "HideVanillaBars", true),
-                FuelBar = cfg.GetBool("Hud", "FuelBar", true)
+                HideVanillaBars = cfg.GetBool("Hud", "HideVanillaBars", true)
             };
             _config.Scale = Math.Max(0.5f, Math.Min(2f, _config.Scale));
             _config.Opacity = Math.Max(0, Math.Min(255, _config.Opacity));
@@ -188,10 +200,6 @@ namespace Extinction.Survival
             {
                 _survivalManager = _context.Services.Resolve<SurvivalManager>();
             }
-            if (_fuelManager == null)
-            {
-                try { _fuelManager = _context.Services.Resolve<World.VehicleFuelManager>(); } catch { }
-            }
 
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists()) return;
@@ -206,9 +214,13 @@ namespace Extinction.Survival
             long infectionUntilMs = stats != null ? stats.InfectionStageUntilMs : 0;
 
             long nowMs = Environment.TickCount;
+            RefreshViewport(nowMs);
+            string layout = IsIconOnlyTextFallback ? "HorizontalCenter" : _config.Layout;
             for (int i = 0; i < HudPolicy.IconCount; i++)
             {
-                var g = HudPolicy.HudLayout(i, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
+                var g = HudPolicy.HudLayout(
+                    i, _config.Scale, _config.OffsetX, _config.OffsetY, layout,
+                    _hudViewportWidth, _hudViewportHeight, _hudSafeInsetX, _hudSafeInsetY);
                 switch (i)
                 {
                     case 0:
@@ -238,13 +250,11 @@ namespace Extinction.Survival
                 }
             }
 
-            DrawFuelBar(nowMs);
-
             if (bleedStacks > 0)
             {
                 var gb = BadgeSlot(0);
                 DrawStatusBadge(_bleedIconPath, _bleedIconLoaded, 0.1, bleedStacks + "x", gb, nowMs,
-                    bleedStacks >= 3, Color.FromArgb(255, 220, 50, 50));
+                    bleedStacks >= 3, _theme.Danger);
             }
             if (infectionStage != InfectionStage.None)
             {
@@ -266,9 +276,13 @@ namespace Extinction.Survival
         {
             if (_config.Layout == "IconOnlyRight")
             {
-                return HudPolicy.BadgeLayout(slot, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
+                return HudPolicy.BadgeLayout(
+                    slot, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout,
+                    _hudViewportWidth, _hudViewportHeight, _hudSafeInsetX, _hudSafeInsetY);
             }
-            var hp = HudPolicy.HudLayout(0, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
+            var hp = HudPolicy.HudLayout(
+                0, _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout,
+                _hudViewportWidth, _hudViewportHeight, _hudSafeInsetX, _hudSafeInsetY);
             float dy = (slot + 1) * 22f * _config.Scale;
             return new HudPolicy.BarGeometry
             {
@@ -301,8 +315,10 @@ namespace Extinction.Survival
         /// <summary>Live HUD scale (for the F10 HUD menu).</summary>
         public float HudScale => _config.Scale;
 
-        /// <summary>Live fuel-bar switch (for the F10 HUD menu).</summary>
-        public bool FuelBarEnabled => _config.FuelBar;
+        public float HudViewportWidth => _hudViewportWidth;
+        public float HudViewportHeight => _hudViewportHeight;
+        public float HudSafeInsetX => _hudSafeInsetX;
+        public float HudSafeInsetY => _hudSafeInsetY;
 
         /// <summary>Moves the HUD live and persists to extinction.ini.</summary>
         public void NudgeHud(float dx, float dy)
@@ -328,13 +344,6 @@ namespace Extinction.Survival
             PersistHud();
         }
 
-        /// <summary>Toggles the fuel bar live and persists.</summary>
-        public void ToggleFuelBar()
-        {
-            _config.FuelBar = !_config.FuelBar;
-            PersistHud();
-        }
-
         private void PersistHud()
         {
             try
@@ -346,53 +355,35 @@ namespace Extinction.Survival
                 content = Core.IniFile.SetValue(content, "Hud", "OffsetX", _config.OffsetX.ToString("0.0", invariant));
                 content = Core.IniFile.SetValue(content, "Hud", "OffsetY", _config.OffsetY.ToString("0.0", invariant));
                 content = Core.IniFile.SetValue(content, "Hud", "Scale", _config.Scale.ToString("0.0", invariant));
-                content = Core.IniFile.SetValue(content, "Hud", "FuelBar", _config.FuelBar ? "true" : "false");
                 Core.SaveFiles.WriteAtomic(path, content);
             }
             catch (Exception ex) { Logger.Debug("HUD persist failed: {0}", ex.Message); }
         }
 
-        /// <summary>
-        /// Full-width fuel bar below the icon row, shown only while driving
-        /// a fueled vehicle. Replaces the legacy text gauge position.
-        /// </summary>
-        private void DrawFuelBar(long nowMs)
+        private void RefreshViewport(long nowMs)
         {
-            if (!_config.FuelBar || _config.Layout != "IconOnlyRight") return;
-            if (_fuelManager == null) return;
-            double fraction;
+            if (_viewportReady && Core.GameClock.ElapsedMs(nowMs, _lastViewportRefreshMs) < 1000) return;
+            _lastViewportRefreshMs = nowMs;
+            _viewportReady = true;
+
             try
             {
-                if (!_fuelManager.TryGetPlayerFuel(out fraction)) return;
+                float width = GTA.UI.Screen.ScaledWidth;
+                float height = GTA.UI.Screen.Height;
+                float safeZoneSize = GTA.Native.Function.Call<float>(GTA.Native.Hash.GET_SAFE_ZONE_SIZE);
+                var safeInsets = HudPolicy.SafeZoneInsets(width, height, safeZoneSize);
+                _hudViewportWidth = width;
+                _hudViewportHeight = height;
+                _hudSafeInsetX = safeInsets.X;
+                _hudSafeInsetY = safeInsets.Y;
             }
-            catch { return; }
-            fraction = HudPolicy.Clamp01(fraction);
-            var g = HudPolicy.FuelBarLayout(_config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout);
-            if (g.Width <= 0f) return;
-
-            var bg = new ContainerElement(new PointF(g.X, g.Y), new SizeF(g.Width, g.Height), Color.FromArgb(110, 0, 0, 0));
-            try { bg.Draw(); } catch { }
-
-            float fillW = HudPolicy.FillWidth(g.Width, fraction);
-            if (fillW > 0.001f)
+            catch (Exception ex)
             {
-                var fill = new ContainerElement(new PointF(g.X, g.Y), new SizeF(fillW, g.Height),
-                    Color.FromArgb(_config.Opacity, HudPolicy.BarColor(fraction)));
-                try { fill.Draw(); } catch { }
-            }
-
-            if (_config.ShowValues)
-            {
-                var pctText = $"{(int)Math.Round(fraction * 100)}%";
-                float pctScale = 0.22f * _config.Scale;
-                var pctPos = new PointF(g.LabelX, g.LabelY);
-                try
+                if (!_viewportWarningLogged)
                 {
-                    var txt = new TextElement(pctText, pctPos, pctScale, Color.FromArgb(255, 240, 240, 240),
-                        GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                    txt.Draw();
+                    Logger.Warning("HUD viewport detection failed; using 1280x720 defaults: {0}", ex.Message);
+                    _viewportWarningLogged = true;
                 }
-                catch { }
             }
         }
 
@@ -434,7 +425,7 @@ namespace Extinction.Survival
             // Skip background/fill bars for IconOnlyRight layout
             if (_config.Layout != "IconOnlyRight")
             {
-                var bg = new ContainerElement(new PointF(g.X, g.Y), new SizeF(g.Width, g.Height), Color.FromArgb(110, 0, 0, 0));
+                var bg = new ContainerElement(new PointF(g.X, g.Y), new SizeF(g.Width, g.Height), _theme.Slot);
                 try { bg.Draw(); } catch { }
 
                 if (_config.Layout == "VerticalLeft")
@@ -461,7 +452,8 @@ namespace Extinction.Survival
             }
 
             // Draw icon if enabled and loaded
-            if (_config.Icons && _iconsLoaded && !string.IsNullOrEmpty(_config.IconMode) && _config.IconMode != "None")
+            if (_config.Icons && _iconsLoaded && !string.IsNullOrEmpty(_config.IconMode)
+                && !string.Equals(_config.IconMode, "None", StringComparison.OrdinalIgnoreCase))
             {
                 var iconPath = GetIconPathForBar(name);
                 if (!string.IsNullOrEmpty(iconPath))
@@ -496,7 +488,7 @@ namespace Extinction.Survival
                     Color pctColor;
                     if (isCritical)
                     {
-                        pctColor = HudPolicy.ShouldBlink(nowMs) ? Color.FromArgb(255, 255, 70, 70) : Color.FromArgb(0, 255, 70, 70);
+                        pctColor = MenuTheme.WithOpacity(_theme.Danger, HudPolicy.ShouldBlink(nowMs) ? 255 : 0);
                     }
                     else
                     {
@@ -513,8 +505,8 @@ namespace Extinction.Survival
                 }
             }
 
-            // Legacy text label for non-IconOnlyRight layouts
-            if (_config.Layout != "IconOnlyRight")
+            // Text labels for classic layouts and the icon-only text fallback
+            if (_config.Layout != "IconOnlyRight" || IsIconOnlyTextFallback)
             {
                 string label;
                 if (isCritical)
@@ -527,7 +519,7 @@ namespace Extinction.Survival
                     label = _config.ShowValues ? $"{name} {(int)Math.Round(displayValue)}" : name;
                 }
 
-                Color textColor = isCritical ? Color.FromArgb(255, 255, 70, 70) : Color.FromArgb(255, 240, 240, 240);
+                Color textColor = isCritical ? _theme.Danger : _theme.Text;
                 float textScale = 0.27f * _config.Scale;
                 var pos = new PointF(g.LabelX, g.LabelY);
 

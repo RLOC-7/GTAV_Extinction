@@ -3,28 +3,56 @@ using Extinction.Core;
 namespace Extinction.Zombies
 {
     /// <summary>
-    /// What the zombie "senses" about the world in a single update. Produced by
-    /// the game adapter (sight, hearing, distance) and consumed by the pure AI,
-    /// keeping the state machine free of any GTA-specific code.
+    /// Tipo de estímulo de ruído ouvido pelo zumbi. Diferentes estímulos
+    /// têm alcance de audição e prioridade diferentes.
+    /// </summary>
+    public enum ZombieNoiseType
+    {
+        None = 0,
+        /// <summary>Passos, respiração, movimento silencioso (curto alcance).</summary>
+        Footsteps = 1,
+        /// <summary>Tiros, explosões (longo alcance).</summary>
+        Gunshot = 2,
+        /// <summary>Motor de veículo, buzina (médio-longo alcance).</summary>
+        Vehicle = 3,
+        /// <summary>Grito de zumbi screamer, pack howl (médio alcance).</summary>
+        Scream = 4,
+        /// <summary>Corpo caindo, vidro quebrando (curto-médio alcance).</summary>
+        Impact = 5,
+    }
+
+    /// <summary>
+    /// O que o zumbi "sente" sobre o mundo em uma única atualização. Produzido
+    /// pelo game adapter (visão, audição, distância) e consumido pela AI pura,
+    /// mantendo a state machine livre de qualquer tipo GTA.
     /// </summary>
     public sealed class ZombiePerception
     {
-        /// <summary>True when there is a valid target (the player is alive).</summary>
+        /// <summary>True quando há um alvo válido (o player está vivo).</summary>
         public bool HasTarget;
 
-        /// <summary>Current target position.</summary>
+        /// <summary>Posição atual do alvo.</summary>
         public WorldPosition TargetPosition;
 
-        /// <summary>Distance from the zombie to the target.</summary>
+        /// <summary>Distância do zumbi até o alvo.</summary>
         public float TargetDistance;
 
-        /// <summary>True when the target is within sight range and unobstructed.</summary>
+        /// <summary>True quando o alvo está dentro do alcance de visão e sem obstrução.</summary>
         public bool CanSeeTarget;
 
-        /// <summary>True when a noise was heard this tick (horde phase will feed this).</summary>
+        /// <summary>True quando um ruído foi ouvido neste tick.</summary>
         public bool HeardNoise;
 
-        /// <summary>Position of a heard noise, when <see cref="HeardNoise"/> is true.</summary>
+        /// <summary>Tipo do ruído ouvido (inválido quando <see cref="HeardNoise"/> é false).</summary>
+        public ZombieNoiseType NoiseType;
+
+        /// <summary>Volume/intensidade do ruído (0..1). Quanto maior, maior o alcance de audição.</summary>
+        public float NoiseVolume;
+
+        /// <summary>Posição do ruído ouvido, quando <see cref="HeardNoise"/> é true.</summary>
         public WorldPosition NoisePosition;
+
+        /// <summary>True quando o alvo está se movendo silenciosamente (agachado, não correndo).</summary>
+        public bool TargetSneaking;
     }
 }

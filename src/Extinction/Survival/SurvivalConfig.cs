@@ -10,8 +10,10 @@ namespace Extinction.Survival
     {
         public bool Enabled = true;
 
-        public double HungerDrainPerSec = 0.08333333333333333;
-        public double ThirstDrainPerSec = 0.125;
+        // Drenos balanceados (config/extinction.ini): fome ~100 min, sede ~50 min do cheio a zero.
+        // O INI sobrescreve esses valores; estes defaults aplicam-se quando o INI não carrega.
+        public double HungerDrainPerSec = 0.0166667;
+        public double ThirstDrainPerSec = 0.0333333;
         public double FatigueGainPerSecSprinting = 1.38;
         public double SymptomaticFatigueMultiplier = 1.5;
         public double FatigueRecoveryPerSecIdle = 0.96;
@@ -49,8 +51,20 @@ namespace Extinction.Survival
         public bool RespawnRandom = true;
         public double MorphineHealPercent = 30.0;
 
+        // Tempo (ms) que o mod aguarda apos detectar IsDead antes de reviver
+        // e teleportar o player, evitando interferir na tela de carregamento
+        // nativa do hospital (prevenindo carregamento infinito apos a morte).
+        public long DeathRespawnCooldownMs = 3000;
+
         public FatigueMode FatigueMode = FatigueMode.Custom;
         public double StaminaRegenBoost = 8.0;
         public bool SprintLockedWhenExhausted = true;
+
+        // Visual do colete
+        public bool VestVisualEnabled = true;
+        public int VestVisualComponent = -1;
+        public int VestVisualDrawable = -1;
+        public int VestVisualTexture = 0;
+        public bool VestVisualAutoDetect = true;
     }
 }

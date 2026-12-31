@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
 using Extinction.Core;
+using Extinction.Survival;
 using Extinction.UI;
 using Extinction.Zombies;
 using GTA;
@@ -15,6 +16,7 @@ namespace Extinction.Survivors
     public sealed class SurvivorManager : IGameSystem, IFrequencyTickable
     {
         private readonly GameContext _context;
+        private MenuTheme _theme = MenuTheme.Default();
         private readonly List<SurvivorInstance> _instances = new List<SurvivorInstance>();
         private readonly HashSet<int> _pedHandles = new HashSet<int>();
         private readonly SurvivorAI _ai;
@@ -55,6 +57,9 @@ namespace Extinction.Survivors
 
         public int SurvivorCount => _instances.Count;
 
+        /// <summary>Maximum followers allowed (configurable).</summary>
+        public int GetMaxFollowers() => _maxFollowers;
+
         public int FollowerCount
         {
             get
@@ -73,6 +78,7 @@ namespace Extinction.Survivors
         public void Initialize()
         {
             var cfg = _context.Configuration;
+            _theme = MenuTheme.FromConfig(cfg);
             _enabled = cfg.GetBool("Survivors", "Enabled", true);
             _maxSurvivors = Math.Max(0, cfg.GetInt("Survivors", "MaxSurvivors", 4));
             _maxFollowers = Math.Max(1, cfg.GetInt("Survivors", "MaxFollowers", 8));
@@ -315,6 +321,18 @@ namespace Extinction.Survivors
             _pedHandles.Remove(handle);
         }
 
+        /// <summary>Releases a tracked ped: deletes it and unregisters from the survivor system.</summary>
+        public void ReleasePed(Ped ped)
+        {
+            if (ped == null) return;
+            try
+            {
+                if (ped.Exists()) ped.Delete();
+            }
+            catch { }
+            UnregisterPed(ped.Handle);
+        }
+
         public bool TryShop()
         {
             var player = GamePlayer.TryGetPed();
@@ -380,14 +398,9 @@ namespace Extinction.Survivors
             DrawPrompt(label);
         }
 
-        private static void DrawPrompt(string label)
+        private void DrawPrompt(string label)
         {
-            try
-            {
-                var txt = new TextElement(label, new PointF(640f, 560f), 0.35f, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                txt.Draw();
-            }
-            catch { }
+            MenuChrome.DrawPrompt(_theme, label, new PointF(640f, 560f), 0.35f);
         }
 
         /// <summary>Teleports followers to the player (manual regroup).</summary>
@@ -494,6 +507,63 @@ namespace Extinction.Survivors
             try { Survival.PlayerAnims.TryPlay(player, _context.Configuration, "Wave"); } catch { }
             SaveFollowers();
             return true;
+        }
+
+        /// <summary>
+        /// Recruits an existing street ped (civilian not yet tracked by the
+        /// survivor system) as a follower. Returns false when blocked.
+        /// </summary>
+        public bool RecruitStreetPed(Ped ped)
+        {
+            if (ped == null || !ped.Exists() || ped.IsDead) return false;
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists()) return false;
+
+            try
+            {
+                if (ped.Handle == player.Handle) return false;
+                if (ped.IsInCombatAgainst(player)) return false;
+                if (World.AnimalPed.IsAnimal(ped)) return false;
+                if (Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, ped)) return false;
+                if (_pedHandles.Contains(ped.Handle)) return false;
+                if (FollowerCount >= _maxFollowers) return false;
+            }
+            catch { return false; }
+
+            try
+            {
+                var status = new SurvivorStatus(_nextId++, SurvivorType.Civilian, SurvivorFaction.Friendly,
+                    ToWorld(ped.Position), Environment.TickCount)
+                {
+                    MaxHealth = ped.MaxHealth,
+                    Health = ped.Health,
+                    IsFollower = true,
+                    State = SurvivorState.Follow,
+                    GuardPoint = ToWorld(ped.Position),
+                    ModelName = ped.Model.Hash.ToString()
+                };
+                var entity = new SurvivorEntity(ped, status, _aiConfig, _context.Logger);
+                _instances.Add(new SurvivorInstance(entity));
+                _pedHandles.Add(ped.Handle);
+
+                try
+                {
+                    if (_survivorGroup != null) ped.RelationshipGroup = _survivorGroup;
+                }
+                catch { }
+
+                try { Extinction.Survival.PlayerAnims.TryPlay(player, _context.Configuration, "Wave"); } catch { }
+
+                SaveFollowers();
+                Logger.Info("Street ped {0} recruited as follower ({1}/{2}).", ped.Handle, FollowerCount, _maxFollowers);
+                Notify.Show($"Recrutado ({FollowerCount}/{_maxFollowers})");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Street ped recruit failed: {0}", ex.Message);
+                return false;
+            }
         }
 
         public enum FollowerOrder
@@ -860,18 +930,40 @@ namespace Extinction.Survivors
                 Notify.Show("Sem arma na mao!");
                 return true;
             }
+            var survival = ResolveSurvivalManager();
+            if (survival == null) return false;
             var follower = NearestFollower(player);
             if (follower == null || follower.Entity == null) return false;
             int ammo = 0;
             try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, current); } catch { }
+            int storedAmmo = survival.Inventory.Get("AMMO:" + name);
+            if (storedAmmo > int.MaxValue - ammo) return false;
             try
             {
                 var status = follower.Entity.Status;
                 if (status == null) return false;
                 // Give-before-take: the player's gun is only removed after the
                 // follower is confirmed armed, so an ArmPed failure destroys nothing.
-                if (!ArmPed(follower.Entity.Ped, name, Math.Max(1, ammo))) return false;
-                try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, current); } catch { }
+                if (!ArmPed(follower.Entity.Ped, name, Math.Max(1, ammo + storedAmmo))) return false;
+                if (survival.IsWeaponEquippedInSlot(name))
+                {
+                    if (!survival.TryDetachEquippedWeapon(name, out _))
+                    {
+                        try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, follower.Entity.Ped, current); }
+                        catch (Exception rollbackEx) { Logger.Warning("Could not roll back follower weapon handoff: {0}", rollbackEx.Message); }
+                        return false;
+                    }
+                }
+                else
+                {
+                    Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, current);
+                    if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, current, false))
+                    {
+                        try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, follower.Entity.Ped, current); }
+                        catch (Exception rollbackEx) { Logger.Warning("Could not roll back follower weapon handoff: {0}", rollbackEx.Message); }
+                        return false;
+                    }
+                }
                 status.WeaponName = name;
                 Notify.Show("Arma entregue!");
                 Logger.Info("Survivor {0} received {1}.", status.Id, name);
@@ -901,15 +993,30 @@ namespace Extinction.Survivors
             }
             int ammo = 0;
             try { ammo = Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, ped, current); } catch { }
+            var survival = ResolveSurvivalManager();
+            if (survival == null) return false;
+            bool owned;
+            int previousAmmo = 0;
             try
             {
                 // Give-before-take: grant the player first; the follower is
                 // only disarmed (and its status cleared) once that succeeded.
-                bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, current, false);
+                owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, current, false);
+                if (owned) previousAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, current));
                 if (!owned) Function.Call(Hash.GIVE_WEAPON_TO_PED, player, current, Math.Max(1, ammo), false, false);
                 else if (ammo > 0) Function.Call(Hash.ADD_AMMO_TO_PED, player, current, ammo);
             }
             catch (Exception ex) { Logger.Debug("Take weapon grant failed: {0}", ex.Message); return false; }
+            if (!survival.TryStoreWeaponLoot(name, 0, out _))
+            {
+                try
+                {
+                    if (owned) player.Weapons[(WeaponHash)current].Ammo = previousAmmo;
+                    else Function.Call(Hash.REMOVE_WEAPON_FROM_PED, player, current);
+                }
+                catch (Exception ex) { Logger.Warning("Could not roll back failed weapon transfer: {0}", ex.Message); }
+                return false;
+            }
             try { Function.Call(Hash.REMOVE_WEAPON_FROM_PED, ped, current); } catch { }
             try
             {
@@ -921,6 +1028,16 @@ namespace Extinction.Survivors
                 return true;
             }
             catch (Exception ex) { Logger.Debug("Take weapon from follower failed: {0}", ex.Message); return false; }
+        }
+
+        private SurvivalManager ResolveSurvivalManager()
+        {
+            try { return _context.Services.Resolve<SurvivalManager>(); }
+            catch (Exception ex)
+            {
+                Logger.Warning("Could not resolve survival inventory for weapon transfer: {0}", ex.Message);
+                return null;
+            }
         }
 
         private SurvivorInstance NearestFollower(Ped player)
@@ -1106,8 +1223,16 @@ namespace Extinction.Survivors
             }
             if (modelName == null)
             {
-                if (config.PedModels.Length == 0) return null;
-                modelName = config.PedModels[_random.Next(config.PedModels.Length)];
+                if (hostile || type == SurvivorType.Bandit)
+                {
+                    bool elite = type == SurvivorType.Military;
+                    modelName = World.HostileLoadoutPolicy.PickSkin(_random.NextDouble(), elite);
+                }
+                else
+                {
+                    if (config.PedModels.Length == 0) return null;
+                    modelName = config.PedModels[_random.Next(config.PedModels.Length)];
+                }
             }
 
             Ped ped;
@@ -1159,7 +1284,7 @@ namespace Extinction.Survivors
             {
                 status.WeaponName = !string.IsNullOrEmpty(weaponOverride) ? weaponOverride : PickLoadoutWeapon();
                 ArmPed(ped, status.WeaponName, _random.Next(_loadoutAmmoMin, _loadoutAmmoMax + 1));
-                try { Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 5, true); } catch { }
+                ApplyHostileCombatSetup(ped, type == SurvivorType.Military, status.WeaponName);
             }
             else
             {
@@ -1197,6 +1322,32 @@ namespace Extinction.Survivors
         {
             if (_loadoutWeapons.Count == 0) return "WEAPON_PISTOL";
             return _loadoutWeapons[_random.Next(_loadoutWeapons.Count)];
+        }
+
+        private void ApplyHostileCombatSetup(Ped ped, bool elite, string weaponName)
+        {
+            if (ped == null || !ped.Exists()) return;
+            try
+            {
+                var stats = World.HostileLoadoutPolicy.RollStats(_random.NextDouble(), elite);
+                ped.Armor = stats.Armor;
+                ped.Accuracy = stats.Accuracy;
+                Function.Call(Hash.SET_PED_SHOOT_RATE, ped, stats.ShootRate);
+                Function.Call(Hash.SET_PED_COMBAT_ABILITY, ped, stats.CombatAbility);
+                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 5, true);
+                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, ped, 46, true);
+                Function.Call(Hash.SET_PED_RANDOM_COMPONENT_VARIATION, ped, 0);
+                Function.Call(Hash.SET_PED_RANDOM_PROPS, ped, 0);
+                if (TryParseWeapon(weaponName, out var hash))
+                {
+                    try { Function.Call(Hash.SET_PED_WEAPON_TINT_INDEX, ped, (uint)hash, stats.TintIndex); } catch { }
+                    foreach (uint comp in World.HostileLoadoutPolicy.GetAttachmentsFor(hash))
+                    {
+                        try { Function.Call(Hash.GIVE_WEAPON_COMPONENT_TO_PED, ped, (uint)hash, comp); } catch { }
+                    }
+                }
+            }
+            catch (Exception ex) { Logger.Debug("Hostile combat setup failed: {0}", ex.Message); }
         }
 
         public bool ArmPedRandom(Ped ped)

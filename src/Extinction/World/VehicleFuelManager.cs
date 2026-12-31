@@ -22,20 +22,26 @@ namespace Extinction.World
     public sealed class VehicleFuelManager : IGameSystem, IFrequencyTickable
     {
         public const string JerryCanId = "JerryCan";
+        public const string EmptyJerryCanId = "EmptyJerryCan";
+        public const string WeaponPetrolCanId = "WEAPON_PETROLCAN";
+        public const string AmmoPetrolCanId = "AMMO:WEAPON_PETROLCAN";
         public const string BottleId = "EmptyBottle";
         public const string LockpickId = "Lockpick";
 
-        private const float InteractRadius = 4f;
-        private const float ScanRadius = 150f;
         private const long DrainIntervalMs = 1000;
+        private const long PumpScanIntervalMs = 250;
 
         private readonly GameContext _context;
         private FuelConfig _config = new FuelConfig();
+        private UI.MenuTheme _theme = UI.MenuTheme.Default();
+        private Model[] _pumpModels = Array.Empty<Model>();
+        private readonly Dictionary<string, double> _pumpReserves = new Dictionary<string, double>(StringComparer.Ordinal);
         private readonly HashSet<int> _emptyWarned = new HashSet<int>();
         private readonly HashSet<int> _lowWarned = new HashSet<int>();
         private readonly HashSet<int> _alarmFired = new HashSet<int>();
         private long _lastDrainMs;
-        private long _lastPruneMs;
+        private long _lastPumpScanMs;
+        private string _pumpPrompt;
 
         private NoiseManager _noise;
         private AbandonedVehicles _abandoned;
@@ -49,22 +55,26 @@ namespace Extinction.World
         public void Initialize()
         {
             var cfg = _context.Configuration;
+            _theme = UI.MenuTheme.FromConfig(cfg);
+            _pumpModels = new Model[GasPumpPolicy.PumpModelNames.Length];
+            for (int i = 0; i < GasPumpPolicy.PumpModelNames.Length; i++)
+                _pumpModels[i] = new Model(GasPumpPolicy.PumpModelNames[i]);
             _config = new FuelConfig
             {
                 Enabled = cfg.GetBool("Fuel", "Enabled", true),
                 TankCapacity = Math.Max(10.0, cfg.GetDouble("Fuel", "TankCapacity", 100.0)),
-                DrainIdlePerSec = Math.Max(0.0, cfg.GetDouble("Fuel", "DrainIdlePerSec", 0.03)),
-                DrainPerMps = Math.Max(0.0, cfg.GetDouble("Fuel", "DrainPerMps", 0.005)),
+                DrainIdlePerSec = Math.Max(0.0, cfg.GetDouble("Fuel", "DrainIdlePerSec", 0.008)),
+                DrainPerMps = Math.Max(0.0, cfg.GetDouble("Fuel", "DrainPerMps", 0.0014)),
                 MultCar = Math.Max(0.0, cfg.GetDouble("Fuel", "MultCar", 1.0)),
-                MultMoto = Math.Max(0.0, cfg.GetDouble("Fuel", "MultMoto", 0.6)),
-                MultTruck = Math.Max(0.0, cfg.GetDouble("Fuel", "MultTruck", 1.4)),
-                MultOffroad = Math.Max(0.0, cfg.GetDouble("Fuel", "MultOffroad", 1.1)),
-                MultHeli = Math.Max(0.0, cfg.GetDouble("Fuel", "MultHeli", 2.5)),
-                MultPlane = Math.Max(0.0, cfg.GetDouble("Fuel", "MultPlane", 2.0)),
-                MultBoat = Math.Max(0.0, cfg.GetDouble("Fuel", "MultBoat", 1.5)),
+                MultMoto = Math.Max(0.0, cfg.GetDouble("Fuel", "MultMoto", 0.55)),
+                MultTruck = Math.Max(0.0, cfg.GetDouble("Fuel", "MultTruck", 1.25)),
+                MultOffroad = Math.Max(0.0, cfg.GetDouble("Fuel", "MultOffroad", 1.05)),
+                MultHeli = Math.Max(0.0, cfg.GetDouble("Fuel", "MultHeli", 1.6)),
+                MultPlane = Math.Max(0.0, cfg.GetDouble("Fuel", "MultPlane", 1.4)),
+                MultBoat = Math.Max(0.0, cfg.GetDouble("Fuel", "MultBoat", 1.2)),
                 LowWarnPct = Math.Max(1.0, Math.Min(90.0, cfg.GetDouble("Fuel", "LowWarnPct", 20.0))),
-                JerryCanLiters = Math.Max(1.0, cfg.GetDouble("Fuel", "JerryCanLiters", 25.0)),
-                SiphonUnits = Math.Max(1.0, cfg.GetDouble("Fuel", "SiphonUnits", 10.0)),
+                JerryCanLiters = Math.Max(1.0, cfg.GetDouble("Fuel", "JerryCanLiters", 35.0)),
+                SiphonUnits = Math.Max(1.0, cfg.GetDouble("Fuel", "SiphonUnits", 15.0)),
                 UnlockChance = Math.Max(0.0, Math.Min(1.0, cfg.GetDouble("Fuel", "UnlockChance", 0.6))),
                 AlarmNoiseRadius = Math.Max(0.0, cfg.GetDouble("Fuel", "AlarmNoiseRadius", 80.0))
             };
@@ -79,10 +89,13 @@ namespace Extinction.World
             if (player == null || !player.Exists() || player.IsDead) return;
             long nowMs = Environment.TickCount;
 
+            bool inVehicle = false;
             try
             {
-                if (player.IsInVehicle())
+                inVehicle = player.IsInVehicle();
+                if (inVehicle)
                 {
+                    _pumpPrompt = null;
                     var current = player.CurrentVehicle;
                     if (current != null && current.Exists() && NeedsFuel(current))
                     {
@@ -92,61 +105,74 @@ namespace Extinction.World
             }
             catch { }
 
+            if (!inVehicle)
+            {
+                if (Core.GameClock.ElapsedMs(nowMs, _lastPumpScanMs) >= PumpScanIntervalMs)
+                {
+                    _lastPumpScanMs = nowMs;
+                    UpdatePumpPrompt(player);
+                }
+                if (!string.IsNullOrEmpty(_pumpPrompt))
+                {
+                    try { UI.MenuChrome.DrawPrompt(_theme, _pumpPrompt, new PointF(640f, 520f), 0.30f); } catch { }
+                }
+            }
+
             if (Core.GameClock.ElapsedMs(nowMs, _lastDrainMs) < DrainIntervalMs) return;
             long dtMs = _lastDrainMs == 0 ? DrainIntervalMs : Core.GameClock.ElapsedMs(nowMs, _lastDrainMs);
             _lastDrainMs = nowMs;
             double dtSec = Math.Max(0.2, Math.Min(5.0, dtMs / 1000.0));
 
-            if (Core.GameClock.ElapsedMs(nowMs, _lastPruneMs) > 10000) { _lastPruneMs = nowMs; Prune(player); }
-            DrainNearby(player, dtSec);
+            // Drena APENAS o veículo que o player está dirigindo. Nunca escaneia
+            // nem drena todos os carros do raio (era a causa do consumo em massa
+            // de combustível de veículos próximos).
+            if (inVehicle)
+            {
+                var current = player.CurrentVehicle;
+                if (current != null && current.Exists() && NeedsFuel(current))
+                {
+                    DrainVehicle(current, dtSec);
+                }
+            }
         }
 
-        private void DrainNearby(Ped player, double dtSec)
+        private void DrainVehicle(Vehicle veh, double dtSec)
         {
             try
             {
-                var seen = new HashSet<int>();
-                foreach (var veh in GTA.World.GetNearbyVehicles(player.Position, ScanRadius))
+                if (veh == null || !veh.Exists() || veh.IsDead) return;
+                if (!NeedsFuel(veh)) return;
+                float speed = 0f;
+                bool engineOn = false;
+                try { speed = veh.Speed; engineOn = veh.IsEngineRunning; } catch { }
+                if (!engineOn && speed < 0.5f) return;
+                var vc = Classify(veh);
+                double drain = FuelPolicy.DrainPerSec(speed, vc, _config) * dtSec;
+                if (drain <= 0) return;
+                float fuel = 0f;
+                try { fuel = veh.FuelLevel; } catch { return; }
+                fuel = (float)FuelPolicy.Clamp(fuel - drain, _config);
+                try { veh.FuelLevel = fuel; } catch { }
+                if (FuelPolicy.IsEmpty(fuel))
                 {
-                    try
+                    try { Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, false, true, false); } catch { }
+                    if (_emptyWarned.Add(veh.Handle))
                     {
-                        if (veh == null || !veh.Exists() || veh.IsDead) continue;
-                        if (!NeedsFuel(veh)) continue;
-                        seen.Add(veh.Handle);
-                        float speed = 0f;
-                        bool engineOn = false;
-                        try { speed = veh.Speed; engineOn = veh.IsEngineRunning; } catch { }
-                        if (!engineOn && speed < 0.5f) continue;
-                        var vc = Classify(veh);
-                        double drain = FuelPolicy.DrainPerSec(speed, vc, _config) * dtSec;
-                        if (drain <= 0) continue;
-                        float fuel = 0f;
-                        try { fuel = veh.FuelLevel; } catch { continue; }
-                        fuel = (float)FuelPolicy.Clamp(fuel - drain, _config);
-                        try { veh.FuelLevel = fuel; } catch { }
-                        if (FuelPolicy.IsEmpty(fuel))
-                        {
-                            try { Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, false, true, false); } catch { }
-                            if (_emptyWarned.Add(veh.Handle))
-                            {
-                                UI.Notify.Show("Sem gasolina! Motor morto.");
-                                Logger.Info("Vehicle out of fuel (engine killed).");
-                            }
-                        }
-                        else if (FuelPolicy.IsLow(fuel, _config))
-                        {
-                            if (_lowWarned.Add(veh.Handle)) UI.Notify.Show("Combustível baixo!");
-                        }
-                        else
-                        {
-                            _lowWarned.Remove(veh.Handle);
-                            _emptyWarned.Remove(veh.Handle);
-                        }
+                        UI.Notify.Show("Sem gasolina! Motor morto.");
+                        Logger.Info("Vehicle out of fuel (engine killed).");
                     }
-                    catch { }
+                }
+                else if (FuelPolicy.IsLow(fuel, _config))
+                {
+                    if (_lowWarned.Add(veh.Handle)) UI.Notify.Show("Combustível baixo!");
+                }
+                else
+                {
+                    _lowWarned.Remove(veh.Handle);
+                    _emptyWarned.Remove(veh.Handle);
                 }
             }
-            catch (Exception ex) { Logger.Debug("Fuel drain failed: {0}", ex.Message); }
+            catch { }
         }
 
         private void CheckAlarm(Vehicle current)
@@ -167,22 +193,6 @@ namespace Extinction.World
                 catch { }
                 UI.Notify.Show("Alarme disparou! Corra!");
                 Logger.Info("Car alarm triggered (noise emitted).");
-            }
-            catch { }
-        }
-
-        private void Prune(Ped player)
-        {
-            try
-            {
-                var nearby = new HashSet<int>();
-                foreach (var veh in GTA.World.GetNearbyVehicles(player.Position, ScanRadius))
-                {
-                    try { if (veh != null && veh.Exists()) nearby.Add(veh.Handle); } catch { }
-                }
-                _emptyWarned.RemoveWhere(h => !nearby.Contains(h));
-                _lowWarned.RemoveWhere(h => !nearby.Contains(h));
-                _alarmFired.RemoveWhere(h => !nearby.Contains(h));
             }
             catch { }
         }
@@ -220,11 +230,25 @@ namespace Extinction.World
             var player = GamePlayer.TryGetPed(Logger);
             if (player == null || !player.Exists() || player.IsDead) return false;
             try { if (player.IsInVehicle()) return false; } catch { return false; }
-            var veh = NearestFueled(player);
-            if (veh == null) return false;
 
             var survival = Survival();
             if (survival == null) return false;
+
+            var veh = NearestFueled(player);
+
+            if (TryFindNearestGasPump(player, out string pumpKey))
+            {
+                if (TryInteractWithPump(player, survival, pumpKey, veh))
+                    return true;
+            }
+
+            if (veh == null) return false;
+
+            if (Vehicles.VehicleStorageManager.IsVehicleDestroyed(veh))
+            {
+                UI.Notify.Show("Veiculo destruido! Nao e possivel abastecer.");
+                return true;
+            }
 
             if (IsLocked(veh))
             {
@@ -251,22 +275,27 @@ namespace Extinction.World
             float fuel = 0f;
             try { fuel = (float)FuelPolicy.Clamp(veh.FuelLevel, _config); } catch { return false; }
 
-            if (survival.Inventory.Get(JerryCanId) > 0 && fuel < _config.TankCapacity - 0.5)
+            if (fuel < _config.TankCapacity - 0.5)
             {
-                double added = FuelPolicy.RefuelAmount(fuel, _config);
-                if (added <= 0) { UI.Notify.Show("Tanque cheio!"); return true; }
-                survival.Inventory.Consume(JerryCanId);
-                bool wasEmpty = FuelPolicy.IsEmpty(fuel);
-                try { veh.FuelLevel = (float)FuelPolicy.Clamp(fuel + added, _config); } catch { }
-                if (wasEmpty)
+                if (TryRefuelFromPedPetrolCan(player, veh, fuel)) return true;
+                if (TryRefuelFromJerryCan(survival, veh, fuel)) return true;
+                if (TryRefuelFromInventoryPetrolCan(survival, veh, fuel)) return true;
+            }
+
+            if (survival.Inventory.Get(EmptyJerryCanId) > 0 && fuel > 5.0)
+            {
+                int room = survival.Inventory.MaxPerItem - survival.Inventory.Get(JerryCanId);
+                if (room <= 0) { UI.Notify.Show("Sem espaco p/ galao!"); return true; }
+                double request = Math.Min(fuel, _config.JerryCanLiters);
+                if (request > 0.5)
                 {
-                    try { Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, true, true, false); } catch { }
-                    _emptyWarned.Remove(veh.Handle);
+                    survival.Inventory.Consume(EmptyJerryCanId);
+                    try { veh.FuelLevel = (float)FuelPolicy.Clamp(fuel - request, _config); } catch { }
+                    survival.Inventory.Add(JerryCanId, 1);
+                    UI.Notify.Show($"Sifonado +{request:F0}L p/ galao!");
+                    Logger.Info("Siphoned {0:F0} fuel into EmptyJerryCan -> JerryCan.", request);
+                    return true;
                 }
-                _lowWarned.Remove(veh.Handle);
-                UI.Notify.Show("+" + (int)Math.Round(added) + " gasolina!");
-                Logger.Info("Refueled +{0:F0} (jerrycan).", added);
-                return true;
             }
 
             if (survival.Inventory.Get(BottleId) > 0 && fuel > 1.0)
@@ -284,9 +313,271 @@ namespace Extinction.World
             }
 
             if (fuel >= _config.TankCapacity - 0.5) UI.Notify.Show("Tanque cheio! ⛽");
-            else if (survival.Inventory.Get(JerryCanId) <= 0 && survival.Inventory.Get(BottleId) <= 0)
+            else if (HasNoFuelContainer(player, survival))
                 UI.Notify.Show("Sem galão! Saqueie veículos (E).");
             else UI.Notify.Show("⛽ " + (int)Math.Round(fuel / _config.TankCapacity * 100.0) + "%");
+            return true;
+        }
+
+        private bool TryRefuelFromPedPetrolCan(Ped player, Vehicle veh, float fuel)
+        {
+            try
+            {
+                if (!Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)WeaponHash.PetrolCan, false))
+                    return false;
+                int pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)WeaponHash.PetrolCan));
+                if (pedAmmo <= 0) return false;
+
+                double added = FuelPolicy.PetrolCanTransfer(fuel, pedAmmo, _config, out int unitsConsumed);
+                if (added <= 0 || unitsConsumed <= 0) return false;
+
+                int remaining = Math.Max(0, pedAmmo - unitsConsumed);
+                Function.Call(Hash.SET_PED_AMMO, player, (uint)WeaponHash.PetrolCan, remaining);
+                ApplyAddedFuel(veh, fuel, added);
+                int pctLeft = (int)Math.Round(remaining * 100.0 / FuelPolicy.MaxPetrolCanUnits);
+                UI.Notify.Show(remaining > 0
+                    ? $"+{(int)Math.Round(added)} gasolina! (Galao {pctLeft}%)"
+                    : $"+{(int)Math.Round(added)} gasolina! Galao vazio, encha na bomba (X).");
+                Logger.Info("Refueled +{0:F0} from ped PetrolCan (ammo {1}->{2}).", added, pedAmmo, remaining);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private bool TryRefuelFromJerryCan(Survival.SurvivalManager survival, Vehicle veh, float fuel)
+        {
+            if (survival.Inventory.Get(JerryCanId) <= 0) return false;
+            double added = FuelPolicy.RefuelAmount(fuel, _config);
+            if (added <= 0) { UI.Notify.Show("Tanque cheio!"); return true; }
+            if (!survival.Inventory.Consume(JerryCanId)) return false;
+            if (survival.Inventory.Get(EmptyJerryCanId) < survival.Inventory.MaxPerItem)
+                survival.Inventory.Add(EmptyJerryCanId, 1);
+            ApplyAddedFuel(veh, fuel, added);
+            UI.Notify.Show("+" + (int)Math.Round(added) + " gasolina! (Galao vazio devolvido)");
+            Logger.Info("Refueled +{0:F0} (jerrycan -> empty).", added);
+            return true;
+        }
+
+        private bool TryRefuelFromInventoryPetrolCan(Survival.SurvivalManager survival, Vehicle veh, float fuel)
+        {
+            if (survival.Inventory.Get(WeaponPetrolCanId) <= 0) return false;
+            int invAmmo = survival.Inventory.Get(AmmoPetrolCanId);
+            if (invAmmo > 0)
+            {
+                double added = FuelPolicy.PetrolCanTransfer(fuel, invAmmo, _config, out int unitsConsumed);
+                if (added <= 0 || unitsConsumed <= 0) return false;
+                if (!survival.Inventory.Consume(AmmoPetrolCanId, unitsConsumed)) return false;
+                int remaining = survival.Inventory.Get(AmmoPetrolCanId);
+                if (remaining <= 0)
+                {
+                    survival.Inventory.Consume(WeaponPetrolCanId, 1);
+                    if (survival.Inventory.Get(EmptyJerryCanId) < survival.Inventory.MaxPerItem)
+                        survival.Inventory.Add(EmptyJerryCanId, 1);
+                }
+                ApplyAddedFuel(veh, fuel, added);
+                int pctLeft = (int)Math.Round(remaining * 100.0 / FuelPolicy.MaxPetrolCanUnits);
+                UI.Notify.Show(remaining > 0
+                    ? $"+{(int)Math.Round(added)} gasolina! (Galao {pctLeft}%)"
+                    : $"+{(int)Math.Round(added)} gasolina! (Galao esvaziou)");
+                Logger.Info("Refueled +{0:F0} from inventory WEAPON_PETROLCAN (ammo left={1}).", added, remaining);
+                return true;
+            }
+
+            double charge = FuelPolicy.RefuelAmount(fuel, _config);
+            if (charge <= 0) { UI.Notify.Show("Tanque cheio!"); return true; }
+            if (!survival.Inventory.Consume(WeaponPetrolCanId, 1)) return false;
+            if (survival.Inventory.Get(EmptyJerryCanId) < survival.Inventory.MaxPerItem)
+                survival.Inventory.Add(EmptyJerryCanId, 1);
+            ApplyAddedFuel(veh, fuel, charge);
+            UI.Notify.Show("+" + (int)Math.Round(charge) + " gasolina! (Galao vazio devolvido)");
+            Logger.Info("Refueled +{0:F0} from standalone inventory WEAPON_PETROLCAN.", charge);
+            return true;
+        }
+
+        private void ApplyAddedFuel(Vehicle veh, float currentFuel, double added)
+        {
+            bool wasEmpty = FuelPolicy.IsEmpty(currentFuel);
+            try { veh.FuelLevel = (float)FuelPolicy.Clamp(currentFuel + added, _config); } catch { }
+            if (wasEmpty)
+            {
+                try { Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, true, true, false); } catch { }
+                _emptyWarned.Remove(veh.Handle);
+            }
+            _lowWarned.Remove(veh.Handle);
+        }
+
+        private static bool HasNoFuelContainer(Ped player, Survival.SurvivalManager survival)
+        {
+            if (survival.Inventory.Get(JerryCanId) > 0 || survival.Inventory.Get(BottleId) > 0
+                || survival.Inventory.Get(WeaponPetrolCanId) > 0 || survival.Inventory.Get(EmptyJerryCanId) > 0)
+                return false;
+            try
+            {
+                if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)WeaponHash.PetrolCan, false)
+                    && Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)WeaponHash.PetrolCan) > 0)
+                    return false;
+            }
+            catch { }
+            return true;
+        }
+
+        private bool TryFindNearestGasPump(Ped player, out string pumpKey)
+        {
+            pumpKey = null;
+            if (_pumpModels == null || _pumpModels.Length == 0) return false;
+            try
+            {
+                var props = GTA.World.GetNearbyProps(player.Position, GasPumpPolicy.PumpInteractRadius, _pumpModels);
+                if (props == null || props.Length == 0) return false;
+                Prop best = null;
+                float bestDist = float.MaxValue;
+                for (int i = 0; i < props.Length; i++)
+                {
+                    var prop = props[i];
+                    if (prop == null || !prop.Exists()) continue;
+                    float d = player.Position.DistanceTo(prop.Position);
+                    if (d <= GasPumpPolicy.PumpInteractRadius && d < bestDist)
+                    {
+                        bestDist = d;
+                        best = prop;
+                    }
+                }
+                if (best == null) return false;
+                var p = best.Position;
+                pumpKey = GasPumpPolicy.PumpKey(new WorldPosition(p.X, p.Y, p.Z));
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private void UpdatePumpPrompt(Ped player)
+        {
+            if (TryFindNearestGasPump(player, out string pumpKey))
+            {
+                double reserve = GasPumpPolicy.GetReserve(_pumpReserves, pumpKey);
+                int pct = (int)Math.Round(reserve * 100.0 / GasPumpPolicy.DefaultPumpReserveLiters);
+                _pumpPrompt = reserve > 0.5
+                    ? $"X Sifonar bomba ({pct}%)"
+                    : "Bomba seca";
+            }
+            else
+            {
+                _pumpPrompt = null;
+            }
+        }
+
+        private bool TryInteractWithPump(Ped player, Survival.SurvivalManager survival, string pumpKey, Vehicle nearbyVeh)
+        {
+            double reserve = GasPumpPolicy.GetReserve(_pumpReserves, pumpKey);
+            if (reserve <= 0.5)
+            {
+                if (nearbyVeh != null) return false;
+                UI.Notify.Show("Bomba de combustivel seca!");
+                return true;
+            }
+
+            if (survival.Inventory.Get(EmptyJerryCanId) > 0)
+            {
+                if (survival.Inventory.Get(JerryCanId) >= survival.Inventory.MaxPerItem)
+                {
+                    UI.Notify.Show("Mochila cheia para galao!");
+                    return true;
+                }
+                if (GasPumpPolicy.TryDraw(_pumpReserves, pumpKey, _config.JerryCanLiters, out double drawn, out double rem))
+                {
+                    survival.Inventory.Consume(EmptyJerryCanId);
+                    survival.Inventory.Add(JerryCanId, 1);
+                    int pct = (int)Math.Round(rem * 100.0 / GasPumpPolicy.DefaultPumpReserveLiters);
+                    UI.Notify.Show($"Galao abastecido na bomba (+{drawn:F0}L)! Bomba {pct}%");
+                    Logger.Info("Pump {0} refilled EmptyJerryCan -> JerryCan ({1:F0}L, rem={2:F0}L).", pumpKey, drawn, rem);
+                    return true;
+                }
+            }
+
+            try
+            {
+                if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)WeaponHash.PetrolCan, false))
+                {
+                    int pedAmmo = Math.Max(0, Function.Call<int>(Hash.GET_AMMO_IN_PED_WEAPON, player, (uint)WeaponHash.PetrolCan));
+                    if (pedAmmo < FuelPolicy.MaxPetrolCanUnits)
+                    {
+                        double missingLiters = (FuelPolicy.MaxPetrolCanUnits - pedAmmo) / (double)FuelPolicy.PetrolCanUnitsPerLiter;
+                        double req = Math.Min(missingLiters, _config.JerryCanLiters);
+                        if (GasPumpPolicy.TryDraw(_pumpReserves, pumpKey, req, out double drawn, out double rem))
+                        {
+                            int addUnits = Math.Max(1, (int)Math.Round(drawn * FuelPolicy.PetrolCanUnitsPerLiter));
+                            int nextAmmo = Math.Min(FuelPolicy.MaxPetrolCanUnits, pedAmmo + addUnits);
+                            Function.Call(Hash.SET_PED_AMMO, player, (uint)WeaponHash.PetrolCan, nextAmmo);
+                            int pct = (int)Math.Round(rem * 100.0 / GasPumpPolicy.DefaultPumpReserveLiters);
+                            UI.Notify.Show($"Galao portatil abastecido (+{drawn:F0}L)! Bomba {pct}%");
+                            Logger.Info("Pump {0} refilled ped PetrolCan ({1}->{2}).", pumpKey, pedAmmo, nextAmmo);
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (survival.Inventory.Get(WeaponPetrolCanId) > 0)
+            {
+                int invAmmo = survival.Inventory.Get(AmmoPetrolCanId);
+                if (invAmmo < FuelPolicy.MaxPetrolCanUnits)
+                {
+                    double missingLiters = (FuelPolicy.MaxPetrolCanUnits - invAmmo) / (double)FuelPolicy.PetrolCanUnitsPerLiter;
+                    double req = Math.Min(missingLiters, _config.JerryCanLiters);
+                    if (GasPumpPolicy.TryDraw(_pumpReserves, pumpKey, req, out double drawn, out double rem))
+                    {
+                        int addUnits = Math.Max(1, (int)Math.Round(drawn * FuelPolicy.PetrolCanUnitsPerLiter));
+                        survival.Inventory.AddWithMaximum(AmmoPetrolCanId, addUnits, FuelPolicy.MaxPetrolCanUnits);
+                        int pct = (int)Math.Round(rem * 100.0 / GasPumpPolicy.DefaultPumpReserveLiters);
+                        UI.Notify.Show($"Galao abastecido na bomba (+{drawn:F0}L)! Bomba {pct}%");
+                        Logger.Info("Pump {0} refilled inventory WEAPON_PETROLCAN.", pumpKey);
+                        return true;
+                    }
+                }
+            }
+
+            if (survival.Inventory.Get(BottleId) > 0)
+            {
+                if (survival.Inventory.Get(JerryCanId) >= survival.Inventory.MaxPerItem)
+                {
+                    UI.Notify.Show("Mochila cheia para galao!");
+                    return true;
+                }
+                if (GasPumpPolicy.TryDraw(_pumpReserves, pumpKey, _config.SiphonUnits, out double drawn, out double rem))
+                {
+                    survival.Inventory.Consume(BottleId);
+                    survival.Inventory.Add(JerryCanId, 1);
+                    int pct = (int)Math.Round(rem * 100.0 / GasPumpPolicy.DefaultPumpReserveLiters);
+                    UI.Notify.Show($"Sifonado da bomba: +1 galao! Bomba {pct}%");
+                    Logger.Info("Pump {0} siphoned via EmptyBottle ({1:F0}L, rem={2:F0}L).", pumpKey, drawn, rem);
+                    return true;
+                }
+            }
+
+            if (nearbyVeh != null && !Vehicles.VehicleStorageManager.IsVehicleDestroyed(nearbyVeh) && !IsLocked(nearbyVeh))
+            {
+                float vFuel = 0f;
+                try { vFuel = (float)FuelPolicy.Clamp(nearbyVeh.FuelLevel, _config); } catch { }
+                if (vFuel < _config.TankCapacity - 0.5)
+                {
+                    double req = FuelPolicy.RefuelAmount(vFuel, _config);
+                    if (GasPumpPolicy.TryDraw(_pumpReserves, pumpKey, req, out double drawn, out double rem))
+                    {
+                        ApplyAddedFuel(nearbyVeh, vFuel, drawn);
+                        int pct = (int)Math.Round(rem * 100.0 / GasPumpPolicy.DefaultPumpReserveLiters);
+                        UI.Notify.Show($"+{(int)Math.Round(drawn)} gasolina da bomba! Bomba {pct}%");
+                        Logger.Info("Pump {0} refueled vehicle directly (+{1:F0}L).", pumpKey, drawn);
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            if (nearbyVeh != null) return false;
+
+            int pumpPct = (int)Math.Round(reserve * 100.0 / GasPumpPolicy.DefaultPumpReserveLiters);
+            UI.Notify.Show($"Bomba ({pumpPct}%): use Galao vazio, Galao portatil ou Garrafa vazia!");
             return true;
         }
 
@@ -295,14 +586,18 @@ namespace Extinction.World
             try
             {
                 Vehicle best = null;
-                float bestDist = InteractRadius;
-                foreach (var veh in GTA.World.GetNearbyVehicles(player.Position, InteractRadius))
+                float bestDist = float.MaxValue;
+                const float searchRadius = 8.0f;
+                foreach (var veh in GTA.World.GetNearbyVehicles(player.Position, searchRadius))
                 {
                     try
                     {
-                        if (veh == null || !veh.Exists() || !NeedsFuel(veh)) continue;
+                        if (veh == null || !veh.Exists() || veh.IsDead) continue;
+                        var vc = Classify(veh);
+                        if (!FuelPolicy.NeedsFuel(vc)) continue;
+                        float allowed = FuelPolicy.InteractRadiusFor(vc);
                         float d = player.Position.DistanceTo(veh.Position);
-                        if (d < bestDist) { bestDist = d; best = veh; }
+                        if (d <= allowed && d < bestDist) { bestDist = d; best = veh; }
                     }
                     catch { }
                 }
@@ -313,7 +608,7 @@ namespace Extinction.World
 
         private static bool IsLocked(Vehicle veh)
         {
-            try { return veh.LockStatus != VehicleLockStatus.Unlocked; } catch { return false; }
+            try { return FuelPolicy.IsVehicleLocked((int)veh.LockStatus); } catch { return false; }
         }
 
         private Survival.SurvivalManager Survival()
@@ -369,6 +664,8 @@ namespace Extinction.World
             _emptyWarned.Clear();
             _lowWarned.Clear();
             _alarmFired.Clear();
+            _pumpReserves.Clear();
+            _pumpPrompt = null;
         }
     }
 }

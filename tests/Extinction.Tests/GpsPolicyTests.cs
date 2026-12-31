@@ -31,5 +31,23 @@ namespace Extinction.Tests
             Assert.True(p.X >= 0 && p.X < 400);
             Assert.True(p.Y > 400 && p.Y < 700);
         }
+
+        [Fact]
+        public void GpsLayoutUsesStableMinimapAnchor()
+        {
+            var p = GpsPolicy.GpsLayout(1f, 0, 0);
+
+            // Same X as minimap (20px base + safeInsetX).
+            Assert.Equal(20f, p.X);
+            Assert.Equal(496f, p.Y);
+        }
+
+        [Fact]
+        public void GpsLayoutRespectsSafeZoneInsets()
+        {
+            var p = GpsPolicy.GpsLayout(1f, 0, 0, 86f, 36f);
+            Assert.Equal(106f, p.X); // 20 + 86
+            Assert.Equal(532f, p.Y); // 496 + 36
+        }
     }
 }

@@ -36,5 +36,24 @@ namespace Extinction.Noise
             if (walking) return 10;
             return 0;
         }
+
+        /// <summary>
+        /// Whether a weapon class wears down faster per shot (rifles, shotguns,
+        /// SMGs, heavies) vs. standard pistols/revolvers.
+        /// </summary>
+        public static bool IsHeavyWeapon(string weaponName)
+        {
+            if (string.IsNullOrEmpty(weaponName)) return false;
+            string name = weaponName.Trim().ToUpperInvariant();
+            if (!name.StartsWith("WEAPON_")) name = "WEAPON_" + name;
+            // Pistols and revolvers wear slower.
+            if (name.Contains("PISTOL") || name.Contains("REVOLVER")) return false;
+            // Everything else that fires bullets wears faster.
+            if (name.Contains("KNIFE") || name.Contains("BAT") || name.Contains("CROWBAR")
+                || name.Contains("BOTTLE") || name.Contains("DAGGER") || name.Contains("MACHETE")
+                || name.Contains("UNARMED") || name.Contains("FLASHLIGHT") || name.Contains("NIGHTSTICK"))
+                return false;
+            return true;
+        }
     }
 }

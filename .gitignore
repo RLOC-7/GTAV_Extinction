@@ -21,17 +21,23 @@ config/*.ini.copy
 
 # Local survival save (per-player progress, never commit)
 config/extinction_save.ini
+config/extinction_save_*.ini
 config/extinction_followers.ini
 config/extinction_shelter.ini
+config/extinction_shelter_*.ini
 config/extinction_vehicles.ini
 config/extinction_progression.ini
+config/extinction_progression_*.ini
 config/extinction_system.ini
 config/extinction_shops.ini
+docs/SP_ZombiesMod
+docs/gta-v-mod
 
 # Local session notes (opencode resume handles, never commit)
 /sessões.txt
 
 # IDE
 .idea/
+.opencode
 .vscode/
 .opencode

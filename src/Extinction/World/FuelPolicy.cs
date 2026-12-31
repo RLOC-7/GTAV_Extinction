@@ -87,5 +87,63 @@ namespace Extinction.World
             if (chance >= 1) return true;
             return roll < chance;
         }
+
+        /// <summary>
+        /// True when a GTA VehicleLockStatus raw value represents a locked vehicle.
+        /// Both None (0) and Unlocked (1) are treated as accessible/unlocked so
+        /// normal spawned and trainer vehicles can always be refueled.
+        /// </summary>
+        public static bool IsVehicleLocked(int lockStatus)
+        {
+            return lockStatus != 0 && lockStatus != 1;
+        }
+
+        public const int PetrolCanUnitsPerLiter = 45;
+        public const int MaxPetrolCanUnits = 4500;
+
+        /// <summary>
+        /// Calculates how much vehicle fuel (liters) can be transferred from a
+        /// GTA PetrolCan (WEAPON_PETROLCAN, 0..4500 units) and how many units
+        /// are consumed from it, capped by tank room and cfg.JerryCanLiters.
+        /// </summary>
+        public static double PetrolCanTransfer(
+            double currentFuel,
+            int availableUnits,
+            FuelConfig cfg,
+            out int unitsConsumed)
+        {
+            unitsConsumed = 0;
+            if (cfg == null || availableUnits <= 0) return 0.0;
+            double maxFuelStep = RefuelAmount(currentFuel, cfg);
+            if (maxFuelStep <= 0.0) return 0.0;
+
+            double maxFromUnits = availableUnits / (double)PetrolCanUnitsPerLiter;
+            double added = maxFuelStep < maxFromUnits ? maxFuelStep : maxFromUnits;
+            if (added <= 0.0) return 0.0;
+
+            unitsConsumed = (int)System.Math.Ceiling(added * PetrolCanUnitsPerLiter);
+            if (unitsConsumed > availableUnits) unitsConsumed = availableUnits;
+            if (unitsConsumed <= 0) return 0.0;
+            return added;
+        }
+
+        /// <summary>
+        /// Interaction radius (center-to-player) for refueling/siphoning/unlocking.
+        /// Larger vehicles (trucks, helis, planes, boats) need a wider radius
+        /// because their center point sits farther from where the player stands.
+        /// </summary>
+        public static float InteractRadiusFor(FuelVehicleClass vc)
+        {
+            switch (vc)
+            {
+                case FuelVehicleClass.Heli:
+                case FuelVehicleClass.Plane:
+                case FuelVehicleClass.Boat:
+                case FuelVehicleClass.Truck:
+                    return 7.5f;
+                default:
+                    return 4.5f;
+            }
+        }
     }
 }

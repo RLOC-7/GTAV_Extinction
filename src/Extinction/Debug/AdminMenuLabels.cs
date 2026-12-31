@@ -3,7 +3,7 @@ using Extinction.World;
 namespace Extinction.Debug
 {
     /// <summary>
-    /// Pure label formatting for the F9 admin menu (LemonUI). No GTA or
+    /// Pure label formatting for the admin submenu in the F10 menu (LemonUI). No GTA or
     /// LemonUI types; the HUD only consumes strings. Fully unit-testable.
     /// </summary>
     public static class AdminMenuLabels

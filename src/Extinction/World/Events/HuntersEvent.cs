@@ -28,21 +28,39 @@ namespace Extinction.World.Events
             private readonly List<Vehicle> _vehicles = new List<Vehicle>();
             private readonly List<Ped> _peds = new List<Ped>();
             private readonly List<Blip> _blips = new List<Blip>();
+            private readonly List<Blip> _pedBlips = new List<Blip>();
             public int Phase { get; private set; }
             public long ExpireMs { get; private set; }
             public long LastRetaskMs { get; private set; }
+            public Blip VehicleBlip { get; private set; }
+            public Ped Leader { get; private set; }
 
             public IReadOnlyList<Vehicle> Vehicles => _vehicles;
             public IReadOnlyList<Ped> Peds => _peds;
             public IReadOnlyList<Blip> Blips => _blips;
+            public IReadOnlyList<Blip> PedBlips => _pedBlips;
 
             public void SetTarget(WorldPosition target) => Target = target;
             public void SetPhase(int phase) => Phase = phase;
             public void SetExpireMs(long ms) => ExpireMs = ms;
             public void SetLastRetaskMs(long ms) => LastRetaskMs = ms;
+            public void SetLeader(Ped leader) => Leader = leader;
+            public void SetVehicleBlip(Blip blip) { VehicleBlip = blip; if (blip != null) _blips.Add(blip); }
             public void AddVehicle(Vehicle veh) => _vehicles.Add(veh);
             public void AddPed(Ped ped) => _peds.Add(ped);
-            public void AddBlip(Blip blip) => _blips.Add(blip);
+            public void AddPedBlip(Blip blip) => _pedBlips.Add(blip);
+
+            public Blip RemovePedAt(int index)
+            {
+                Blip blip = null;
+                if (index >= 0 && index < _pedBlips.Count)
+                {
+                    blip = _pedBlips[index];
+                    _pedBlips.RemoveAt(index);
+                }
+                if (index >= 0 && index < _peds.Count) _peds.RemoveAt(index);
+                return blip;
+            }
         }
 
         private readonly GameContext _context;
@@ -73,6 +91,7 @@ namespace Extinction.World.Events
             }
             if (!_world.HasSurvivors) return false;
             var tuning = _world.GetFireTuning();
+            var hostile = _world.GetHostileTuning();
             var ring = _world.RingPoint(playerPos, tuning.RingMin, tuning.RingMax);
             if (ring == null) return false;
             var ground = _world.SnapForVehicle(ring.Value, playerPos.Z);
@@ -86,7 +105,7 @@ namespace Extinction.World.Events
             squad.SetLastRetaskMs(nowMs);
             squad.AddVehicle(veh);
             var blip = _world.CreateVehicleBlip(veh);
-            if (blip != null) squad.AddBlip(blip);
+            if (blip != null) squad.SetVehicleBlip(blip);
             int want = HuntersPolicy.SquadSize(_rng.NextDouble(), tuning.SquadMin, tuning.SquadMax);
             int boarded = 0;
             foreach (var seat in CrewSeats)
@@ -105,6 +124,15 @@ namespace Extinction.World.Events
             {
                 ReleaseSquad(squad);
                 return false;
+            }
+            squad.SetLeader(driver);
+            int groupMax = HostileMotorizedPolicy.ClampPedGroupMax(hostile.PedGroupMax);
+            if (groupMax > 0) _world.BindHostileGroup(driver, squad.Peds, groupMax);
+            if (hostile.BlipEnabled)
+            {
+                for (int i = 0; i < squad.Peds.Count; i++)
+                    squad.AddPedBlip(_world.CreatePedBlip(squad.Peds[i]));
+                UpdateHostileBlips(squad, hostile, veh);
             }
             _world.DriveTo(driver, veh, playerPos, _config.Speed);
             _squads.Add(squad);
@@ -147,6 +175,8 @@ namespace Extinction.World.Events
         private bool UpdateSquad(Squad squad, Ped player, WorldPosition playerPos, long nowMs)
         {
             var tuning = _world.GetUpdateTuning();
+            var hostile = _world.GetHostileTuning();
+            ApplyDeleteRange(squad, hostile, playerPos);
             int alive = 0;
             foreach (var ped in squad.Peds)
             {
@@ -163,6 +193,7 @@ namespace Extinction.World.Events
                 _context.Logger.Info("Event: hunters dissolved (alive={0}).", alive);
                 return true;
             }
+            UpdateHostileBlips(squad, hostile, veh);
             if (squad.Phase == 0)
             {
                 var vp = veh != null ? _world.VehiclePos(veh) : playerPos;
@@ -183,7 +214,7 @@ namespace Extinction.World.Events
                     {
                         squad.SetPhase(1);
                     }
-                    else
+                    else if (HostileMotorizedPolicy.ShouldDrive(true, _world.IsInCombat(driver)))
                     {
                         _world.DriveTo(driver, veh, playerPos, _config.Speed);
                     }
@@ -192,10 +223,60 @@ namespace Extinction.World.Events
             return false;
         }
 
+        private void ApplyDeleteRange(Squad squad, HostileMotorizedTuning hostile, WorldPosition playerPos)
+        {
+            float maxRange = HostileMotorizedPolicy.ClampDeleteRangeM(hostile.DeleteRangeM);
+            if (maxRange <= 0f) return;
+            for (int i = squad.Peds.Count - 1; i >= 0; i--)
+            {
+                var ped = squad.Peds[i];
+                if (!_world.IsAlivePed(ped)) continue;
+                if (_world.IsInVehicle(ped)) continue;
+                float dist = (float)_world.PedPos(ped).DistanceTo(playerPos);
+                if (!HostileMotorizedPolicy.ShouldDeleteByRange(dist, maxRange)) continue;
+                if (ReferenceEquals(ped, squad.Leader)) squad.SetLeader(null);
+                _world.ReleaseHostileGroup(ped);
+                var blip = squad.RemovePedAt(i);
+                if (blip != null) _world.DeleteBlip(blip);
+                _world.ReleasePed(ped);
+            }
+        }
+
+        private void UpdateHostileBlips(Squad squad, HostileMotorizedTuning hostile, Vehicle veh)
+        {
+            if (!hostile.BlipEnabled) return;
+            if (squad.VehicleBlip != null)
+            {
+                var driver = veh != null ? _world.GetDriver(veh) : null;
+                _world.SetBlipAlpha(squad.VehicleBlip,
+                    HostileMotorizedPolicy.VehicleBlipAlpha(_world.IsAlivePed(driver)));
+            }
+            int count = Math.Min(squad.Peds.Count, squad.PedBlips.Count);
+            for (int i = 0; i < count; i++)
+            {
+                var blip = squad.PedBlips[i];
+                if (blip == null) continue;
+                var ped = squad.Peds[i];
+                _world.SetBlipAlpha(blip, HostileMotorizedPolicy.PedBlipAlpha(
+                    _world.IsInVehicle(ped), !_world.IsAlivePed(ped)));
+            }
+        }
+
         private void ReleaseSquad(Squad squad)
         {
+            if (squad.Leader != null)
+            {
+                try { _world.ReleaseHostileGroup(squad.Leader); }
+                catch { }
+            }
             foreach (var blip in squad.Blips)
             {
+                try { _world.DeleteBlip(blip); }
+                catch { }
+            }
+            foreach (var blip in squad.PedBlips)
+            {
+                if (blip == null) continue;
                 try { _world.DeleteBlip(blip); }
                 catch { }
             }

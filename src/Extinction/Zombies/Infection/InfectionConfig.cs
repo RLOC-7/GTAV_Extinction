@@ -43,6 +43,18 @@ namespace Extinction.Zombies.Infection
         /// <summary>How many zombies a single seeding event requests.</summary>
         public int SeedBatchSize = 2;
 
+        /// <summary>How many zombies a single seeding event requests when few zombies are near the player.</summary>
+        public int SeedBatchSizeLowPopulation = 4;
+
+        /// <summary>Milliseconds between seeding events when few zombies are near the player.</summary>
+        public long SeedIntervalLowPopulationMs = 4000;
+
+        /// <summary>Radius (meters) around the player counted as "nearby" for low-population seed.</summary>
+        public float SeedProximityRadiusM = 60f;
+
+        /// <summary>Minimum zombies desired near the player before low-population seed kicks in.</summary>
+        public int SeedProximityMinZombies = 3;
+
         /// <summary>
         /// Ambient civilian density multiplier applied every frame while enabled
         /// (SET_PED_DENSITY_MULTIPLIER_THIS_FRAME). Raises the local pedestrian
@@ -91,5 +103,33 @@ namespace Extinction.Zombies.Infection
         /// Health fraction (0..1) at or below which a bitten civilian turns.
         /// </summary>
         public float BiteTurnThreshold = 0.25f;
+
+        /// <summary>
+        /// Consecutive conversion sweeps an eligible civilian may remain
+        /// visible and unconverted before being removed. Keeps the on-screen
+        /// check for immediate deletion but allows a graceful transition so
+        /// civilians are not deleted the moment they appear, nor linger
+        /// indefinitely in the active area.
+        /// </summary>
+        public int MaxVisibleSweeps = 4;
+
+        /// <summary>
+        /// Extra radius (meters) added to the sweep when the player is moving
+        /// fast (sprinting or driving), so newly reached areas are screened
+        /// sooner instead of waiting for the next fixed cadence.
+        /// </summary>
+        public float MaxSpeedRadiusBonus = 40f;
+
+        /// <summary>
+        /// Speed (m/s) above which the player is considered to be moving fast,
+        /// triggering the <see cref="MaxSpeedRadiusBonus"/> radius expansion.
+        /// </summary>
+        public float SpeedThresholdMps = 5f;
+
+        /// <summary>
+        /// Maximum number of candidate peds to process per sweep tick. Limits
+        /// CPU spike in dense areas.
+        /// </summary>
+        public int MaxCandidatesPerTick = 20;
     }
 }

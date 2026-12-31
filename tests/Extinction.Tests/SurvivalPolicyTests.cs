@@ -194,5 +194,70 @@ namespace Extinction.Tests
             Assert.Equal(50, SurvivalPolicy.ResolveFatigue(FatigueMode.Native, 0.5, 50), 3);
             Assert.Equal(100, SurvivalPolicy.ResolveFatigue(FatigueMode.Native, 0.0, 50), 3);
         }
+
+        private static SurvivalConfig BalancedCfg()
+        {
+            return new SurvivalConfig
+            {
+                Enabled = true,
+                HungerDrainPerSec = 0.0166667,
+                ThirstDrainPerSec = 0.0333333,
+                FatigueGainPerSecSprinting = 1.38,
+                SymptomaticFatigueMultiplier = 1.5,
+                FatigueRecoveryPerSecIdle = 0.96,
+                FatigueRecoveryPerSecWalking = 0.92,
+                FatigueRecoveryPerSecRunning = 0.88,
+                StarvationDamagePerSec = 2,
+                DehydrationDamagePerSec = 3,
+                ExhaustionDamagePerSec = 1,
+                ExhaustionThreshold = 100
+            };
+        }
+
+        [Fact]
+        public void BalancedDefaultsDrainHungerSlowly()
+        {
+            // 0.0166667 por segundo -> 100 pontos em 6000s (~100 min).
+            var s = new SurvivalStats { Hunger = 100, Thirst = 100, Fatigue = 0 };
+            SurvivalPolicy.ApplyDrains(s, BalancedCfg(), deltaSec: 6000, isMoving: false, isSprinting: false);
+            Assert.Equal(0, s.Hunger);
+        }
+
+        [Fact]
+        public void BalancedDefaultsDrainThirstSlowerThanHunger()
+        {
+            // 0.0333333 por segundo -> 100 pontos em 3000s (~50 min), mas fome leva o dobro do tempo.
+            var s = new SurvivalStats { Hunger = 100, Thirst = 100, Fatigue = 0 };
+            SurvivalPolicy.ApplyDrains(s, BalancedCfg(), deltaSec: 3000, isMoving: false, isSprinting: false);
+            Assert.Equal(0, s.Thirst, 3);
+            Assert.True(s.Hunger > 0);
+        }
+
+        [Fact]
+        public void DrainScaleAcceleratesHungerAndThirst()
+        {
+            var normal = new SurvivalStats { Hunger = 100, Thirst = 100, Fatigue = 0 };
+            var overloaded = new SurvivalStats { Hunger = 100, Thirst = 100, Fatigue = 0 };
+            SurvivalPolicy.ApplyDrains(normal, BalancedCfg(), deltaSec: 100, isMoving: false, isSprinting: false, drainScale: 1.0);
+            SurvivalPolicy.ApplyDrains(overloaded, BalancedCfg(), deltaSec: 100, isMoving: false, isSprinting: false, drainScale: 2.0);
+            Assert.True(overloaded.Hunger < normal.Hunger);
+            Assert.True(overloaded.Thirst < normal.Thirst);
+        }
+
+        [Fact]
+        public void RestoreHungerAndThirstClamp0To100()
+        {
+            var stats = new SurvivalStats { Hunger = 0, Thirst = 0 };
+            stats.Hunger = SurvivalStats.Clamp01(stats.Hunger + 100);
+            stats.Thirst = SurvivalStats.Clamp01(stats.Thirst + 100);
+            Assert.Equal(100, stats.Hunger);
+            Assert.Equal(100, stats.Thirst);
+
+            var over = new SurvivalStats { Hunger = 90, Thirst = 90 };
+            over.Hunger = SurvivalStats.Clamp01(over.Hunger + 100);
+            over.Thirst = SurvivalStats.Clamp01(over.Thirst + 100);
+            Assert.Equal(100, over.Hunger);
+            Assert.Equal(100, over.Thirst);
+        }
     }
 }

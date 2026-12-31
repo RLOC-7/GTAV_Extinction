@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Extinction.Core;
 using GTA;
 using GTA.Math;
@@ -18,16 +19,42 @@ namespace Extinction.Zombies
 
         private readonly Logger _logger;
         private readonly ZombieAIConfig _aiConfig;
+        private readonly Random _random = new Random();
         private ZombieState _appliedTaskState = (ZombieState)(-1);
         private float _lastHealth;
         private long _lastIdleWanderMs;
         private long _lastChaseTaskMs;
         private long _lastAudioMs;
         private long _lastSpeechMuteMs;
+        private long _speechResumeUntilMs;
+        private bool _hasPlayedHuntAudio;
+        private bool _hasMutedSpeech;
+        private bool _hasSpeechResumeWindow;
+        private string _lastPlayedSoundId;
+        private readonly List<string> _recentSoundIds = new List<string>();
+        private const int MaxRecentSoundIds = 4;
+        private bool _hasLastChaseTask;
+        private bool _hasLastNavTask;
         private bool _feeding;
         private WorldPosition _lastChaseOrderTarget;
         private WorldPosition _lastNavTarget;
         private long _lastNavMs;
+        private long _lastIdleMoanMs;
+
+        /// <summary>Chance (0..1) per tick of an idle moan while not chasing/attacking.</summary>
+        public double IdleMoanChance { get; set; }
+
+        /// <summary>Minimum milliseconds between two idle moans.</summary>
+        public long IdleMoanIntervalMs { get; set; } = 10000;
+
+        /// <summary>Vanilla sound played when this zombie's attack connects.</summary>
+        public string AttackImpactSound { get; set; }
+
+        /// <summary>Vanilla sound played when this zombie dies.</summary>
+        public string DeathMoanSound { get; set; }
+
+        /// <summary>Pitch variation applied to hunt audio (0 = none, 1 = full random).</summary>
+        public double HuntAudioPitchVariation { get; set; } = 0.15;
 
         /// <summary>The wrapped game ped, when valid.</summary>
         public Ped Ped { get; private set; }
@@ -76,8 +103,17 @@ namespace Extinction.Zombies
             return grabbed;
         }
 
-        /// <summary>Whether to groan (pain audio + facial anim) while hunting.</summary>
+        /// <summary>Whether to play hunt groans and configured scream speech.</summary>
         public bool PlayAudio { get; set; }
+
+        /// <summary>Whether zombie voice audio is enabled by the global audio setting.</summary>
+        public bool AudioEnabled { get; set; } = true;
+
+        /// <summary>Vanilla speech line used for the archetype's scream.</summary>
+        public string ScreamSpeech { get; set; }
+
+        /// <summary>Vanilla speech parameters used for the archetype's scream.</summary>
+        public string ScreamSpeechParam { get; set; } = "SPEECH_PARAMS_FORCE_SHOUTED";
 
         /// <summary>Whether ambient dialogue lines are cut (screams preserved).</summary>
         public bool MuteSpeech { get; set; } = true;
@@ -140,7 +176,7 @@ namespace Extinction.Zombies
     /// </summary>
     public void ApplyState(ZombieAI ai, Ped target, long nowMs)
     {
-        ApplyState(ai, target, nowMs, 1.0);
+        ApplyState(ai, target, nowMs, _random.NextDouble());
     }
 
     /// <summary>
@@ -162,7 +198,7 @@ namespace Extinction.Zombies
         {
             if (target != null && target.Exists() && target.IsDead)
             {
-                PlayFeedAnim();
+                PlayFeedAnim(nowMs);
                 return;
             }
 
@@ -195,14 +231,12 @@ namespace Extinction.Zombies
                         RetaskChase(target, nowMs);
                     }
                 }
-                MaybePlayHuntAudio(nowMs);
             }
             else if (Status.State == ZombieState.Idle)
             {
-                var nowMs2 = (long)Environment.TickCount;
-                if (Core.GameClock.ElapsedMs(nowMs2, _lastIdleWanderMs) >= IdleWanderReissueMs)
+                if (Core.GameClock.ElapsedMs(nowMs, _lastIdleWanderMs) >= IdleWanderReissueMs)
                 {
-                    _lastIdleWanderMs = nowMs2;
+                    _lastIdleWanderMs = nowMs;
                     Wander();
                 }
             }
@@ -212,9 +246,12 @@ namespace Extinction.Zombies
                 // the same drift/interval rule as chasing, not fire-once.
                 var dest = Status.LastKnownTargetPosition;
                 float moved = dest.DistanceTo(_lastNavTarget);
-                if (ChaseRetaskPolicy.ShouldRetask(nowMs, _lastNavMs, moved, _aiConfig.ChaseRetaskDistance, _aiConfig.ChaseRetaskIntervalMs))
+                if (ChaseRetaskPolicy.ShouldRetask(
+                    nowMs, _lastNavMs, _hasLastNavTask, moved,
+                    _aiConfig.ChaseRetaskDistance, _aiConfig.ChaseRetaskIntervalMs))
                 {
                     _lastNavMs = nowMs;
+                    _hasLastNavTask = true;
                     _lastNavTarget = dest;
                     FollowPosition(dest, _aiConfig.WalkSpeed);
                 }
@@ -224,11 +261,12 @@ namespace Extinction.Zombies
         }
 
             _appliedTaskState = Status.State;
-            _lastIdleWanderMs = 0;
+            _lastIdleWanderMs = Status.State == ZombieState.Idle ? nowMs : 0;
             if (Status.State != ZombieState.Chasing)
             {
                 Status.IsOrbiting = false;
                 Status.HeightStuckSinceMs = 0;
+                Status.HasHeightStuckTimer = false;
             }
             ClearTasks();
 
@@ -241,6 +279,7 @@ namespace Extinction.Zombies
                 case ZombieState.Investigating:
                 case ZombieState.Searching:
                     _lastNavMs = nowMs;
+                    _hasLastNavTask = true;
                     _lastNavTarget = Status.LastKnownTargetPosition;
                     FollowPosition(Status.LastKnownTargetPosition, _aiConfig.WalkSpeed);
                     break;
@@ -251,6 +290,7 @@ namespace Extinction.Zombies
                             ? ToWorld(target.Position)
                             : Status.LastKnownTargetPosition;
                         _lastChaseTaskMs = nowMs;
+                        _hasLastChaseTask = true;
                         _lastChaseOrderTarget = chasePos;
                         Status.LastProgressPosition = Status.Position;
                         Status.LastProgressMs = nowMs;
@@ -278,7 +318,11 @@ namespace Extinction.Zombies
             try
             {
                 ClearTasks();
-                Ped.Ragdoll(4000, RagdollType.Relax);
+                // Ragdoll de longa duração para o zumbi ficar no chão como um
+                // ped morto natural, até ser despawnado pelo sistema. 4000 ms
+                // era insuficiente e deixava o cadáver "em pé" ou estranho.
+                Ped.Ragdoll(600000, RagdollType.Relax);
+                TryPlayDeathMoan();
             }
             catch (Exception ex)
             {
@@ -311,13 +355,13 @@ namespace Extinction.Zombies
                     return;
                 }
 
-                if (TryJumpAttack(target, roll))
+                if (TryJumpAttack(target, roll, nowMs))
                 {
                     ai.CompleteAttack(Status, nowMs);
                     return;
                 }
 
-                PlayAttackAnimation();
+                PlayAttackAnimation(nowMs);
 
                 if (target != null && target.Exists())
                 {
@@ -327,6 +371,7 @@ namespace Extinction.Zombies
                     Function.Call(Hash.APPLY_DAMAGE_TO_PED, target, damage, true, true);
                     LastAttackTarget = target;
                     AttackPerformed = true;
+                    TryPlayAttackImpact();
                     try
                     {
                         var player = GamePlayer.TryGetPed();
@@ -347,6 +392,84 @@ namespace Extinction.Zombies
             }
         }
 
+        private void TryPlayAttackImpact()
+        {
+            if (string.IsNullOrWhiteSpace(AttackImpactSound)) return;
+            if (ZombieAudioPolicy.IsRecentSound(AttackImpactSound, _recentSoundIds, MaxRecentSoundIds)) return;
+            try
+            {
+                Function.Call(
+                    Hash.PLAY_SOUND_FROM_ENTITY,
+                    -1,
+                    AttackImpactSound,
+                    Ped,
+                    0,
+                    0,
+                    0);
+                RegisterPlayedSound(AttackImpactSound);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Attack impact sound failed for zombie {0}: {1}", Status.Id, ex.Message);
+            }
+        }
+
+        private void TryPlayDeathMoan()
+        {
+            if (string.IsNullOrWhiteSpace(DeathMoanSound)) return;
+            if (ZombieAudioPolicy.IsRecentSound(DeathMoanSound, _recentSoundIds, MaxRecentSoundIds)) return;
+            try
+            {
+                Function.Call(
+                    Hash.PLAY_SOUND_FROM_ENTITY,
+                    -1,
+                    DeathMoanSound,
+                    Ped,
+                    0,
+                    0,
+                    0);
+                RegisterPlayedSound(DeathMoanSound);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Death moan sound failed for zombie {0}: {1}", Status.Id, ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Plays an occasional idle moan when the zombie is not chasing or
+        /// attacking. Helps break the silence of a horde.
+        /// </summary>
+        public bool TryPlayIdleMoan(long nowMs)
+        {
+            if (IdleMoanChance <= 0) return false;
+            if (Status.State == ZombieState.Chasing || Status.State == ZombieState.Attacking) return false;
+            if (Status.State == ZombieState.Dead) return false;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastIdleMoanMs) < IdleMoanIntervalMs) return false;
+            if (_random.NextDouble() > IdleMoanChance) return false;
+
+            var sound = !string.IsNullOrWhiteSpace(ScreamSpeech) ? ScreamSpeech : "PAIN_LOW";
+            if (ZombieAudioPolicy.IsRecentSound(sound, _recentSoundIds, MaxRecentSoundIds)) return false;
+
+            _lastIdleMoanMs = nowMs;
+            try
+            {
+                Function.Call(
+                    Hash.PLAY_PED_AMBIENT_SPEECH_NATIVE,
+                    Ped,
+                    sound,
+                    "SPEECH_PARAMS_FORCE_NORMAL",
+                    0);
+                RegisterPlayedSound(sound);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Idle moan failed for zombie {0}: {1}", Status.Id, ex.Message);
+                return false;
+            }
+        }
+
         /// <summary>Deals quarter damage through closed car doors.</summary>
         private const float VehicleDamageScale = 0.25f;
 
@@ -361,13 +484,13 @@ namespace Extinction.Zombies
             try
             {
                 if (target == null || !target.Exists() || Ped == null || !Ped.Exists()) return false;
-                if (Ped.Position.DistanceTo(target.Position) > AttackRange * 1.5f) return false;
+                if (Ped.Position.DistanceTo(target.Position) > AttackRange) return false;
                 return ZombieLos.HasClearSight(Ped, target);
             }
             catch { return false; }
         }
 
-        private bool TryJumpAttack(Ped target, double roll)
+        private bool TryJumpAttack(Ped target, double roll, long nowMs)
         {
             if (JumpAttackChance <= 0 || roll >= JumpAttackChance || Status.Tackled)
             {
@@ -381,7 +504,7 @@ namespace Extinction.Zombies
 
             try
             {
-                PlayAttackAnimation();
+                PlayAttackAnimation(nowMs);
                 Ped.Task.Jump();
                 target.Ragdoll(2000, RagdollType.Relax);
                 float jumpVehicleScale = TargetInVehicle(target) ? VehicleDamageScale : 1f;
@@ -399,7 +522,7 @@ namespace Extinction.Zombies
             }
         }
 
-        private void PlayFeedAnim()
+        private void PlayFeedAnim(long nowMs)
         {
             if (_feeding)
             {
@@ -412,8 +535,7 @@ namespace Extinction.Zombies
             {
                 ClearTasks();
 
-                Function.Call(Hash.REQUEST_ANIM_DICT, FeedAnimDict);
-                if (!Function.Call<bool>(Hash.HAS_ANIM_DICT_LOADED, FeedAnimDict))
+                if (!ZombieAnimationDictionaryCache.EnsureLoaded(FeedAnimDict, nowMs))
                 {
                     _feeding = false;
                     return;
@@ -447,9 +569,22 @@ namespace Extinction.Zombies
         /// </summary>
         private void MaybeMuteSpeech(long nowMs)
         {
-            if (!MuteSpeech || SpeechMuteMs <= 0) return;
-            if (Core.GameClock.ElapsedMs(nowMs, _lastSpeechMuteMs) < SpeechMuteMs) return;
+            // Be conservative with STOP_PED_SPEAKING so third-party audio
+            // mods (e.g. WalkersSounds) are not silenced inadvertently. Only
+            // mute when audio is explicitly disabled for this zombie or the
+            // global audio flag is off.
+            bool shouldMute = !AudioEnabled || MuteSpeech;
+            if (!shouldMute) return;
+            if (_hasSpeechResumeWindow)
+            {
+                if (Core.GameClock.ElapsedMs(nowMs, _speechResumeUntilMs) < 0) return;
+                _hasSpeechResumeWindow = false;
+                _hasMutedSpeech = false;
+            }
+            long muteIntervalMs = SpeechMuteMs > 0 ? SpeechMuteMs : 1500;
+            if (_hasMutedSpeech && Core.GameClock.ElapsedMs(nowMs, _lastSpeechMuteMs) < muteIntervalMs) return;
             _lastSpeechMuteMs = nowMs;
+            _hasMutedSpeech = true;
             try
             {
                 var ped = Ped;
@@ -462,23 +597,90 @@ namespace Extinction.Zombies
             }
         }
 
-        private void MaybePlayHuntAudio(long nowMs)
+        public bool CanPlayHuntAudio(long nowMs)
         {
-            if (!PlayAudio || Core.GameClock.ElapsedMs(nowMs, _lastAudioMs) < 5000)
-            {
-                return;
-            }
+            return AudioEnabled
+                && PlayAudio
+                && Status.State == ZombieState.Chasing
+                && IsValid
+                && ZombieAudioPolicy.CanPlay(nowMs, _lastAudioMs, _hasPlayedHuntAudio, 5000);
+        }
 
-            _lastAudioMs = nowMs;
+        public bool TryPlayHuntAudio(long nowMs)
+        {
+            if (!CanPlayHuntAudio(nowMs)) return false;
+
+            // Hunt audio uses PAIN; avoid repeating the same sound back-to-back.
+            const string huntSoundId = "PAIN";
+            if (ZombieAudioPolicy.IsRecentSound(huntSoundId, _recentSoundIds, MaxRecentSoundIds)) return false;
 
             try
             {
                 Function.Call(Hash.PLAY_PAIN, Ped, 8, 0, 0);
                 Function.Call(Hash.PLAY_FACIAL_ANIM, Ped, "burning_1", "facials@gen_male@base");
+                _lastAudioMs = nowMs;
+                _hasPlayedHuntAudio = true;
+                RegisterPlayedSound(huntSoundId);
+                return true;
             }
             catch (Exception ex)
             {
                 _logger.Debug("Hunt audio failed for zombie {0}: {1}", Status.Id, ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Records a played sound ID so the same sound is not repeated
+        /// back-to-back. Keeps a small ring buffer; oldest entries drop off
+        /// when <see cref="MaxRecentSoundIds"/> is exceeded.
+        /// </summary>
+        private void RegisterPlayedSound(string soundId)
+        {
+            if (string.IsNullOrEmpty(soundId)) return;
+            if (_lastPlayedSoundId == soundId) return;
+            _recentSoundIds.Add(soundId);
+            while (_recentSoundIds.Count > MaxRecentSoundIds)
+                _recentSoundIds.RemoveAt(0);
+            _lastPlayedSoundId = soundId;
+        }
+
+        public bool TryPlayScreamAudio(long nowMs)
+        {
+            if (!AudioEnabled || !PlayAudio || !IsValid || Ped.IsDead
+                || string.IsNullOrWhiteSpace(ScreamSpeech))
+            {
+                return false;
+            }
+
+            // Avoid repeating the same scream ID back-to-back.
+            if (ZombieAudioPolicy.IsRecentSound(ScreamSpeech, _recentSoundIds, MaxRecentSoundIds)) return false;
+
+            try
+            {
+                if (MuteSpeech)
+                {
+                    Function.Call(Hash.STOP_PED_SPEAKING, Ped, false);
+                    _speechResumeUntilMs = nowMs + 2000;
+                    _hasSpeechResumeWindow = true;
+                }
+
+                Function.Call(
+                    Hash.PLAY_PED_AMBIENT_SPEECH_NATIVE,
+                    Ped,
+                    ScreamSpeech,
+                    string.IsNullOrWhiteSpace(ScreamSpeechParam)
+                        ? "SPEECH_PARAMS_FORCE_SHOUTED"
+                        : ScreamSpeechParam,
+                    0);
+                Function.Call(Hash.PLAY_FACIAL_ANIM, Ped, "burning_1", "facials@gen_male@base");
+                RegisterPlayedSound(ScreamSpeech);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("Scream audio failed for zombie {0}: {1}", Status.Id, ex.Message);
+                return false;
             }
         }
 
@@ -524,7 +726,7 @@ namespace Extinction.Zombies
                 Status.IsOrbiting = false;
                 Status.LastProgressPosition = Status.Position;
                 Status.LastProgressMs = nowMs;
-                _lastChaseTaskMs = 0;
+                _hasLastChaseTask = false;
                 RetaskChase(target, nowMs);
                 return;
             }
@@ -532,7 +734,7 @@ namespace Extinction.Zombies
             Status.LastProgressPosition = Status.Position;
             Status.LastProgressMs = nowMs;
 
-            if (nowMs >= Status.OrbitNextSwitchMs)
+            if (Core.GameClock.ElapsedMs(nowMs, Status.OrbitNextSwitchMs) >= 0)
             {
                 Status.OrbitDirection = -Status.OrbitDirection;
                 Status.OrbitNextSwitchMs = nowMs + _aiConfig.OrbitSwitchMs;
@@ -575,11 +777,13 @@ namespace Extinction.Zombies
             if (ChaseRetaskPolicy.ShouldRetask(
                     nowMs,
                     _lastChaseTaskMs,
+                    _hasLastChaseTask,
                     moved,
                     _aiConfig.ChaseRetaskDistance,
                     _aiConfig.ChaseRetaskIntervalMs))
             {
                 _lastChaseTaskMs = nowMs;
+                _hasLastChaseTask = true;
                 _lastChaseOrderTarget = targetPos;
                 FollowTarget(target, _aiConfig.ChaseSpeed);
             }
@@ -605,21 +809,20 @@ namespace Extinction.Zombies
             }
         }
 
-        private void PlayAttackAnimation()
+        private void PlayAttackAnimation(long nowMs)
         {
             var dict = string.IsNullOrWhiteSpace(AttackAnimDict) ? "melee@unarmed@streamed_core" : AttackAnimDict;
             var anim = string.IsNullOrWhiteSpace(AttackAnimName) ? "heavy_punch_a" : AttackAnimName;
 
-            if (TryPlayAnim(dict, anim)) return;
-            TryPlayAnim("melee@unarmed@streamed_core", "heavy_punch_a");
+            if (TryPlayAnim(dict, anim, nowMs)) return;
+            TryPlayAnim("melee@unarmed@streamed_core", "heavy_punch_a", nowMs);
         }
 
-        private bool TryPlayAnim(string dict, string anim)
+        private bool TryPlayAnim(string dict, string anim, long nowMs)
         {
             try
             {
-                Function.Call(Hash.REQUEST_ANIM_DICT, dict);
-                if (!Function.Call<bool>(Hash.HAS_ANIM_DICT_LOADED, dict))
+                if (!ZombieAnimationDictionaryCache.EnsureLoaded(dict, nowMs))
                 {
                     return false;
                 }

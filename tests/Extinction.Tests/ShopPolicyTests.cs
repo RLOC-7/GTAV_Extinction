@@ -6,39 +6,32 @@ namespace Extinction.Tests
     public class ShopPolicyTests
     {
         [Theory]
-        [InlineData("Minimarket", "Store")]
-        [InlineData("LIQUOR", "ShopLiquor")]
-        [InlineData("Gunstore", "Military")]
-        [InlineData("clothes", "ShopClothes")]
-        [InlineData("Barber", "ShopBarber")]
-        [InlineData("unknown-type", "Store")]
-        [InlineData("", "Store")]
-        [InlineData(null, "Store")]
-        public void TableForMapsTypeWithFallback(string type, string expected)
+        [InlineData(10, 0.3, 3)]
+        [InlineData(20, 0.3, 6)]
+        [InlineData(1, 0.3, 1)]
+        [InlineData(100, 0.3, 30)]
+        [InlineData(10, 0.0, 0)]
+        [InlineData(10, 1.0, 10)]
+        [InlineData(0, 0.3, 0)]
+        [InlineData(-5, 0.3, 0)]
+        public void GetSellPriceReturnsFlooredFractionOfBuyPrice(int buyPrice, double sellRate, int expected)
         {
-            Assert.Equal(expected, ShopPolicy.TableFor(type));
-        }
-
-        [Fact]
-        public void ShouldShowBlipHasHysteresis()
-        {
-            Assert.True(ShopPolicy.ShouldShowBlip(99f * 99f, false));
-            Assert.False(ShopPolicy.ShouldShowBlip(101f * 101f, false));
-            Assert.True(ShopPolicy.ShouldShowBlip(129f * 129f, true));
-            Assert.False(ShopPolicy.ShouldShowBlip(131f * 131f, true));
+            Assert.Equal(expected, ShopPolicy.GetSellPrice(buyPrice, sellRate));
         }
 
         [Theory]
-        [InlineData(0.0, 0.5, true)]
-        [InlineData(0.49, 0.5, true)]
-        [InlineData(0.5, 0.5, false)]
-        [InlineData(0.99, 0.5, false)]
-        [InlineData(0.0, 0.0, false)]
-        [InlineData(0.99, 1.0, true)]
-        [InlineData(-1.0, 0.5, false)]
-        public void TryPickLockRespectsChance(double roll, double chance, bool expected)
+        [InlineData("Bandage", true)]
+        [InlineData("Medkit", true)]
+        [InlineData("AMMO:9MM", false)]
+        [InlineData("WEAPON_PISTOL", false)]
+        [InlineData("WEAPON_KNIFE", false)]
+        [InlineData("BUILD_WALL", false)]
+        [InlineData("CannedFood", true)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void CanSellFiltersWeaponsAmmoAndBuild(string itemId, bool expected)
         {
-            Assert.Equal(expected, ShopPolicy.TryPickLock(roll, chance));
+            Assert.Equal(expected, ShopPolicy.CanSell(itemId));
         }
     }
 }

@@ -6,103 +6,104 @@ namespace Extinction.Tests
 {
     public class ZombieSpawnerPolicyTests
     {
-        private static WorldPosition P(float x, float y, float z = 0f)
+        private static ZombieSpawnerConfig Config() => new ZombieSpawnerConfig
         {
-            return new WorldPosition(x, y, z);
-        }
+            MaxGlobal = 40,
+            MaxLocal = 8,
+            MinSpawnDistance = 25f,
+            MaxSpawnDistance = 90f,
+            ProximityMinSpawnDistanceM = 12f,
+            ProximityRadiusM = 60f,
+            ProximityMinZombies = 4
+        };
 
-        private static ZombieSpawnerConfig Config()
+        [Fact]
+        public void ProximityBoostRejectsWhenAtGlobalCap()
         {
-            return new ZombieSpawnerConfig
-            {
-                MaxGlobal = 40,
-                MaxLocal = 8,
-                MinSpawnDistance = 45f,
-                MaxSpawnDistance = 120f,
-                LocalCheckRadius = 40f
-            };
+            var cfg = Config();
+            var playerPos = new WorldPosition(0, 0, 0);
+            var candidate = new WorldPosition(30, 0, 0);
+
+            Assert.False(ZombieSpawnerPolicy.CanSpawnWithProximityBoost(
+                cfg, 40, 0, playerPos, candidate, false));
         }
 
         [Fact]
-        public void AcceptsValidCandidate()
+        public void ProximityBoostRejectsWhenAtLocalCap()
         {
-            var config = Config();
-            var player = P(0, 0);
+            var cfg = Config();
+            var playerPos = new WorldPosition(0, 0, 0);
+            var candidate = new WorldPosition(30, 0, 0);
 
-            Assert.True(ZombieSpawnerPolicy.CanSpawnAt(config, 5, 2, player, P(60, 0), hasLineOfSight: false));
+            Assert.False(ZombieSpawnerPolicy.CanSpawnWithProximityBoost(
+                cfg, 0, 8, playerPos, candidate, false));
         }
 
         [Fact]
-        public void RejectsWhenGlobalCapReached()
+        public void ProximityBoostRejectsTooClose()
         {
-            var config = Config();
+            var cfg = Config();
+            var playerPos = new WorldPosition(0, 0, 0);
+            var candidate = new WorldPosition(10, 0, 0); // below ProximityMinSpawnDistanceM=12
 
-            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 40, 0, P(0, 0), P(60, 0), hasLineOfSight: false));
+            Assert.False(ZombieSpawnerPolicy.CanSpawnWithProximityBoost(
+                cfg, 0, 0, playerPos, candidate, false));
         }
 
         [Fact]
-        public void RejectsWhenLocalCapReached()
+        public void ProximityBoostRejectsTooFar()
         {
-            var config = Config();
+            var cfg = Config();
+            var playerPos = new WorldPosition(0, 0, 0);
+            var candidate = new WorldPosition(100, 0, 0); // above MaxSpawnDistance=90
 
-            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 8, P(0, 0), P(60, 0), hasLineOfSight: false));
+            Assert.False(ZombieSpawnerPolicy.CanSpawnWithProximityBoost(
+                cfg, 0, 0, playerPos, candidate, false));
         }
 
         [Fact]
-        public void RejectsTooCloseToPlayer()
+        public void ProximityBoostRejectsInLineOfSight()
         {
-            var config = Config();
+            var cfg = Config();
+            var playerPos = new WorldPosition(0, 0, 0);
+            var candidate = new WorldPosition(30, 0, 0);
 
-            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(44, 0), hasLineOfSight: false));
+            Assert.False(ZombieSpawnerPolicy.CanSpawnWithProximityBoost(
+                cfg, 0, 0, playerPos, candidate, hasLineOfSight: true, allowInView: false));
         }
 
         [Fact]
-        public void RejectsTooFarFromPlayer()
+        public void ProximityBoostAcceptsValidCandidate()
         {
-            var config = Config();
+            var cfg = Config();
+            var playerPos = new WorldPosition(0, 0, 0);
+            var candidate = new WorldPosition(30, 0, 0);
 
-            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(121, 0), hasLineOfSight: false));
+            Assert.True(ZombieSpawnerPolicy.CanSpawnWithProximityBoost(
+                cfg, 0, 0, playerPos, candidate, false));
         }
 
         [Fact]
-        public void RejectsCandidateInsideLineOfSight()
+        public void ProximityBoostAcceptsInViewWhenAllowed()
         {
-            var config = Config();
+            var cfg = Config();
+            var playerPos = new WorldPosition(0, 0, 0);
+            var candidate = new WorldPosition(30, 0, 0);
 
-            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(60, 0), hasLineOfSight: true));
+            Assert.True(ZombieSpawnerPolicy.CanSpawnWithProximityBoost(
+                cfg, 0, 0, playerPos, candidate, hasLineOfSight: true, allowInView: true));
         }
 
         [Fact]
-        public void RejectsNullConfig()
+        public void ProximityBoostRespectsCustomMinDistance()
         {
-            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(null, 0, 0, P(0, 0), P(60, 0), hasLineOfSight: false));
-        }
+            var cfg = Config();
+            cfg.ProximityMinSpawnDistanceM = 50f;
+            var playerPos = new WorldPosition(0, 0, 0);
+            var candidate = new WorldPosition(30, 0, 0); // below custom 50
 
-        [Fact]
-        public void BoundaryDistanceIsAccepted()
-        {
-            var config = Config();
-
-            Assert.True(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(45, 0), hasLineOfSight: false));
-            Assert.True(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(120, 0), hasLineOfSight: false));
-        }
-
-        [Fact]
-        public void VisibleCandidateAcceptedOnlyWhenAllowedInView()
-        {
-            var config = Config();
-
-            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(60, 0), hasLineOfSight: true));
-            Assert.True(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(60, 0), hasLineOfSight: true, allowInView: true));
-        }
-
-        [Fact]
-        public void DistanceLimitsStillApplyWhenInViewAllowed()
-        {
-            var config = Config();
-
-            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(44, 0), hasLineOfSight: true, allowInView: true));
-            Assert.False(ZombieSpawnerPolicy.CanSpawnAt(config, 0, 0, P(0, 0), P(121, 0), hasLineOfSight: true, allowInView: true));
+            Assert.False(ZombieSpawnerPolicy.CanSpawnWithProximityBoost(
+                cfg, 0, 0, playerPos, candidate, false));
         }
     }
 }

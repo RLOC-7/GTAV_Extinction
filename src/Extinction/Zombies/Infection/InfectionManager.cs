@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Extinction.Core;
 using GTA;
 using GTA.Math;
@@ -29,8 +30,20 @@ namespace Extinction.Zombies.Infection
         private Zones.ZoneManager _zoneManager;
         private Progression.ProgressionManager _progressionManager;
         private long _lastSweepMs;
+        private long _lastCleanupMs;
         private long _lastSeedMs;
         private bool _reportedNoZombieSystem;
+        /// <summary>
+        /// Consecutive conversion sweeps an eligible civilian has remained
+        /// visible and unconverted. Keyed by ped handle. Used to remove
+        /// lingering civilians gradually instead of deleting them on first
+        /// sight (which would cause abrupt pop-out) or letting them stay
+        /// indefinitely.
+        /// </summary>
+        private readonly Dictionary<int, int> _visibleCivilianDwell = new Dictionary<int, int>();
+
+        // PR 6: desempenho - atualizacoes distribuídas de infecção
+        private int _infectionIndex; // round-robin cursor para candidatos
 
         /// <summary>Initializes the infection system bound to a game context.</summary>
         public InfectionManager(GameContext context)
@@ -39,7 +52,7 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <inheritdoc />
-        public TickFrequency TickFrequency => TickFrequency.Slow;
+        public TickFrequency TickFrequency => TickFrequency.EveryFrame;
 
         /// <summary>Whether infection is currently active.</summary>
         public bool IsEnabled => _config.Enabled;
@@ -54,6 +67,9 @@ namespace Extinction.Zombies.Infection
 
         /// <summary>Health fraction at or below which a bitten civilian turns.</summary>
         public float BiteTurnThreshold => _config.BiteTurnThreshold;
+
+        /// <summary>Whether total infection mode is active (densities zeroed, world holds only the infected).</summary>
+        public bool IsTotalInfectionActive => _config.TotalInfection;
 
         /// <summary>Configured conversion radius around the player (meters).</summary>
         public float Radius => _config.Radius;
@@ -107,9 +123,13 @@ namespace Extinction.Zombies.Infection
                 CleanupRadius = Math.Max(10f, ReadFloat(config, "Infection", "CleanupRadius", 80f)),
                 CleanupIntervalMs = Math.Max(250, config.GetInt("Infection", "CleanupIntervalMs", 1000)),
                 BiteTurnEnabled = config.GetBool("Infection", "BiteTurnEnabled", true),
-                BiteTurnThreshold = Math.Max(0f, ReadFloat(config, "Infection", "BiteTurnThreshold", 0.25f))
+                BiteTurnThreshold = Math.Max(0f, ReadFloat(config, "Infection", "BiteTurnThreshold", 0.25f)),
+                MaxVisibleSweeps = Math.Max(1, config.GetInt("Infection", "MaxVisibleSweeps", 4))
             };
 
+            _lastSweepMs = Environment.TickCount;
+            _lastCleanupMs = _lastSweepMs;
+            _lastSeedMs = _lastSweepMs;
             _zombieManager = _context.Services.Resolve<ZombieManager>();
             try { _zoneManager = _context.Services.Resolve<Zones.ZoneManager>(); } catch { }
 
@@ -142,22 +162,49 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
+            var nowMs = (long)Environment.TickCount;
+
+            if (_config.TotalInfection)
+            {
+                ApplyTotalInfectionDensity();
+            }
+            else
+            {
+                ApplyDensityMultiplier();
+            }
+
+            var sweepDue = Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) >= _config.IntervalMs;
+            var trafficCleanupDue = _config.TotalInfection
+                && _config.DeleteTrafficVehicles
+                && Core.GameClock.ElapsedMs(nowMs, _lastCleanupMs) >= _config.CleanupIntervalMs;
+
+            if (!sweepDue && !trafficCleanupDue)
+            {
+                return;
+            }
+
             var player = GamePlayer.TryGetPed(_context.Logger);
             if (player == null || !player.Exists())
             {
                 return;
             }
 
-            var nowMs = (long)Environment.TickCount;
+            if (trafficCleanupDue)
+            {
+                _lastCleanupMs = nowMs;
+                var removedVehicles = CleanupAmbientTraffic(player);
+                if (removedVehicles > 0)
+                {
+                    Logger.Debug("Infection traffic cleanup: removed={0}.", removedVehicles);
+                }
+            }
 
-            if (!_config.TotalInfection)
+            if (!sweepDue)
             {
-                ApplyDensityMultiplier();
+                return;
             }
-            else
-            {
-                ApplyZeroDensity();
-            }
+
+            _lastSweepMs = nowMs;
 
             if (_zombieManager == null)
             {
@@ -170,17 +217,22 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
-            if (Core.GameClock.ElapsedMs(nowMs, _lastSweepMs) < _config.IntervalMs)
+            // Item 4: adaptação de raio à velocidade do jogador. Quando o
+            // jogador se move rápido (sprintando ou dirigindo), expande o raio
+            // da varredura para screenear áreas recém-alcançadas mais cedo,
+            // evitando que civis fiquem sem tratamento durante deslocamento.
+            float effectiveRadius = _config.Radius;
+            try
             {
-                return;
+                float speedMps = player.Speed;
+                effectiveRadius = InfectionPolicy.EffectiveScanRadius(_config, _config.Radius, speedMps);
             }
-
-            _lastSweepMs = nowMs;
+            catch { }
 
             Ped[] peds;
             try
             {
-                peds = GTA.World.GetNearbyPeds(player.Position, _config.Radius);
+                peds = GTA.World.GetNearbyPeds(player.Position, effectiveRadius);
             }
             catch (Exception ex)
             {
@@ -190,6 +242,10 @@ namespace Extinction.Zombies.Infection
 
             var screened = peds?.Length ?? 0;
 
+            // Item 5: evita processar o mesmo handle duas vezes numa única
+            // varredura, mesmo que apareça múltiplas vezes na enumeração.
+            var processedHandles = new HashSet<int>();
+
             var candidates = CollectCandidates(peds, player);
             if (candidates.Count == 0)
             {
@@ -198,14 +254,15 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
+            var availableHeadroom = _zombieManager.AvailableSpawnHeadroom;
+            var effectivePopulation = _zombieManager.TargetPopulation - availableHeadroom;
             var budget = InfectionPolicy.ConversionBudget(
                 _config,
                 candidates.Count,
-                _zombieManager.ZombieCount,
-                _zombieManager.MaxGlobal);
+                effectivePopulation,
+                _zombieManager.TargetPopulation);
             budget = Zones.DensityPolicy.ScaleBudget(budget, CurrentZoneDensity() * Difficulty());
-            budget = InfectionPolicy.ClampBudget(
-                _config, budget, _zombieManager.MaxGlobal - _zombieManager.ZombieCount);
+            budget = InfectionPolicy.ClampBudget(_config, budget, availableHeadroom);
 
             if (budget <= 0)
             {
@@ -216,36 +273,71 @@ namespace Extinction.Zombies.Infection
                 return;
             }
 
+            // PR 6: desempenho - processa apenas um subconjunto de candidatos
+            // por tick para evitar spikes de CPU em áreas com muitos peds.
+            int candidatesToProcess = Math.Min(_config.MaxCandidatesPerTick, candidates.Count - _infectionIndex);
+            if (candidatesToProcess <= 0)
+            {
+                // Reiniciou o índice: todos já foram processados nesta varredura.
+                _infectionIndex = 0;
+                candidatesToProcess = Math.Min(_config.MaxCandidatesPerTick, candidates.Count);
+            }
+
             Shuffle(candidates);
 
             var converted = 0;
-            var convertedHandles = _config.TotalInfection ? new HashSet<int>() : null;
+            var convertedHandles = new HashSet<int>();
+            var deferred = 0; // não convertidos por chance ou por orçamento
+            var protectedPeds = 0; // missão / sobrevivente / protegido
             float hour = 12f;
             try { hour = (float)GTA.World.CurrentTimeOfDay.TotalHours; } catch { }
             bool isNight = ZombieNightPolicy.IsNight(hour);
-            foreach (var ped in candidates)
+            int processedThisTick = 0;
+            for (var i = _infectionIndex; i < candidates.Count && processedThisTick < candidatesToProcess; i++)
             {
-                if (converted >= budget)
-                {
-                    break;
-                }
+                var ped = candidates[i];
+                processedThisTick++;
 
                 if (ped == null || !ped.Exists())
                 {
                     continue;
                 }
 
+                // Item 5: pula se já foi processado nesta varredura.
+                if (!processedHandles.Add(ped.Handle))
+                {
+                    continue;
+                }
+
                 if (!InfectionPolicy.RollSucceeds(_config, _random.NextDouble(), isNight))
                 {
+                    deferred++;
                     continue;
                 }
 
                 if (_zombieManager.ConvertPed(ped) >= 0)
                 {
                     converted++;
-                    convertedHandles?.Add(ped.Handle);
+                    convertedHandles.Add(ped.Handle);
+                }
+                else
+                {
+                    deferred++;
                 }
             }
+
+            // Avança o índice round-robin para o próximo lote.
+            _infectionIndex += processedThisTick;
+            if (_infectionIndex >= candidates.Count)
+            {
+                _infectionIndex = 0;
+            }
+
+            // Conta quantos candidatos foram protegidos (não elegíveis para
+            // conversão: missão, sobrevivente, protegido, animal, morto,
+            // dentro de veículo, player, fora do alcance).
+            var elegibles = candidates.Count(p => InfectionPolicy.IsEligible(_config, player.Position.DistanceTo(p.Position)));
+            protectedPeds = candidates.Count - elegibles;
 
             var deleted = 0;
             if (_config.TotalInfection)
@@ -253,13 +345,85 @@ namespace Extinction.Zombies.Infection
                 deleted = DeleteLeftovers(candidates, convertedHandles);
             }
 
+            // Civis elegíveis que ficaram visíveis e não convertidos são
+            // removidos gradualmente após MaxVisibleSweeps varreduras
+            // consecutivas. Isso evita que civis ambientais permaneçam
+            // indefinidamente, sem deletá-los no primeiro frame em que
+            // aparecem (pop-out abrupto).
+            var lingeringRemoved = 0;
+            var stillVisible = new HashSet<int>();
+            foreach (var ped in candidates)
+            {
+                if (ped == null || !ped.Exists())
+                {
+                    continue;
+                }
+
+                // Convertido nesta varredura: não acumula dwell.
+                if (convertedHandles.Contains(ped.Handle))
+                {
+                    _visibleCivilianDwell.Remove(ped.Handle);
+                    continue;
+                }
+
+                bool onScreen;
+                try
+                {
+                    onScreen = Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, ped);
+                }
+                catch
+                {
+                    // Falha fechada: não conta como visível, não remove.
+                    continue;
+                }
+
+                if (onScreen)
+                {
+                    stillVisible.Add(ped.Handle);
+                    int dwell = _visibleCivilianDwell.TryGetValue(ped.Handle, out var d) ? d + 1 : 1;
+                    _visibleCivilianDwell[ped.Handle] = dwell;
+                    if (InfectionPolicy.ShouldRemoveLingeringCivilian(_config, dwell))
+                    {
+                        try
+                        {
+                            ped.Delete();
+                            lingeringRemoved++;
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Debug("Failed to delete lingering civilian: {0}", ex.Message);
+                        }
+                        _visibleCivilianDwell.Remove(ped.Handle);
+                    }
+                }
+                else
+                {
+                    // Saiu da tela: zera o dwell (não está mais lingering visível).
+                    _visibleCivilianDwell.Remove(ped.Handle);
+                }
+            }
+
+            // Limpa entradas de peds que deixaram de existir ou não são mais
+            // candidatos (ex.: viraram zumbi por outra via).
+            var stale = _visibleCivilianDwell.Keys
+                .Where(h => !stillVisible.Contains(h) && !convertedHandles.Contains(h))
+                .ToList();
+            foreach (var h in stale)
+            {
+                _visibleCivilianDwell.Remove(h);
+            }
+
+            // Item 6: telemetria completa da varredura.
             Logger.Debug(
-                "Infection sweep: screened={0}, candidates={1}, budget={2}, converted={3}, deleted={4}.",
+                "Infection sweep: screened={0}, elegibles={1}, protected={2}, deferred={3}, converted={4}, budget={5}, deleted={6}, lingeringRemoved={7}.",
                 screened,
-                candidates.Count,
-                budget,
+                elegibles,
+                protectedPeds,
+                deferred,
                 converted,
-                deleted);
+                budget,
+                deleted,
+                lingeringRemoved);
         }
 
         /// <inheritdoc />
@@ -329,6 +493,115 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
+        /// Removes only civilian-driven traffic vehicles that are confirmed
+        /// off-screen. Empty/parked vehicles, player vehicles, mission vehicles
+        /// and mission drivers are preserved.
+        /// </summary>
+        private int CleanupAmbientTraffic(Ped player)
+        {
+            const int maxDeletesPerPass = 4;
+            var deleted = 0;
+            Vehicle[] vehicles;
+
+            try
+            {
+                var radius = Math.Max(_config.Radius, _config.CleanupRadius);
+                vehicles = GTA.World.GetNearbyVehicles(player.Position, radius);
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug("Failed to enumerate nearby traffic vehicles: {0}", ex.Message);
+                return deleted;
+            }
+
+            if (vehicles == null || vehicles.Length == 0)
+            {
+                return deleted;
+            }
+
+            Vehicle playerVehicle = null;
+            try { playerVehicle = player.CurrentVehicle; } catch { }
+
+            foreach (var vehicle in vehicles)
+            {
+                if (deleted >= maxDeletesPerPass)
+                {
+                    break;
+                }
+
+                try
+                {
+                    if (vehicle == null || !vehicle.Exists())
+                    {
+                        continue;
+                    }
+
+                    var vehicleHasPlayer = playerVehicle != null
+                        && playerVehicle.Exists()
+                        && playerVehicle.Handle == vehicle.Handle;
+                    var vehicleIsMission = Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, vehicle);
+                    var driverHandle = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, vehicle, -1);
+                    var driverExists = driverHandle != 0
+                        && Function.Call<bool>(Hash.DOES_ENTITY_EXIST, driverHandle);
+                    var driverIsPlayer = driverExists && driverHandle == player.Handle;
+                    var driverIsMission = driverExists
+                        && Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, driverHandle);
+
+                    if (!InfectionPolicy.ShouldDeleteTrafficVehicle(
+                            _config.Enabled,
+                            _config.TotalInfection,
+                            _config.DeleteTrafficVehicles,
+                            driverExists,
+                            driverIsPlayer,
+                            driverIsMission,
+                            vehicleHasPlayer,
+                            vehicleIsMission))
+                    {
+                        continue;
+                    }
+
+                    bool vehicleOnScreen;
+                    bool driverOnScreen;
+                    try
+                    {
+                        vehicleOnScreen = Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, vehicle);
+                        driverOnScreen = Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, driverHandle);
+                    }
+                    catch
+                    {
+                        // Fail closed: never delete traffic if visibility is unknown.
+                        continue;
+                    }
+
+                    if (!InfectionPolicy.ShouldDeleteOffScreenVehicle(true, vehicleOnScreen)
+                        || driverOnScreen)
+                    {
+                        continue;
+                    }
+
+                    var driver = Entity.FromHandle(driverHandle) as Ped;
+                    if (driver == null || !driver.Exists())
+                    {
+                        continue;
+                    }
+
+                    driver.Delete();
+                    if (vehicle.Exists())
+                    {
+                        vehicle.Delete();
+                    }
+                    deleted++;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug("Failed to clean up ambient traffic vehicle: {0}", ex.Message);
+                }
+            }
+
+            return deleted;
+        }
+
+        /// <summary>
         /// Boosts ambient civilian density for this frame so conversion sweeps
         /// have peds to turn. Runs every frame while the configured multiplier
         /// is above 1.0.
@@ -352,26 +625,27 @@ namespace Extinction.Zombies.Infection
         }
 
         /// <summary>
-        /// Zeroes all native density multipliers for this frame so the game
-        /// does not spawn new traffic or civilians while TotalInfection owns
-        /// the world. Runs every frame while TotalInfection is active.
+        /// Suppresses ambient pedestrians and traffic while total infection is
+        /// active. These native multipliers are frame-scoped and must be applied
+        /// continuously, before the slower conversion/cleanup cadence checks.
         /// </summary>
-        private void ApplyZeroDensity()
+        private void ApplyTotalInfectionDensity()
         {
             try
             {
-                Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
                 Function.Call(Hash.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
-                Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
-                Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
                 Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0f);
+                Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
+                Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
+                Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, InfectionPolicy.EffectiveVehicleDensity(_config));
             }
             catch (Exception ex)
             {
-                Logger.Debug("Failed to apply zero density multiplier: {0}", ex.Message);
+                Logger.Debug("Failed to suppress ambient world density: {0}", ex.Message);
             }
         }
 
+        /// <summary>
         /// <summary>
         /// Fallback for sweeps that found no convertible civilians: requests
         /// fresh zombies through the shared spawn ring. Cadence and headroom are
@@ -379,25 +653,42 @@ namespace Extinction.Zombies.Infection
         /// </summary>
         private void TrySeed(Ped player, long nowMs)
         {
+            if (_zombieManager.QueuedSpawnCount > 0
+                || _zombieManager.HasPendingSpawn
+                || _zombieManager.AvailableSpawnHeadroom <= 0)
+            {
+                return;
+            }
+
+            // Low-population proximity: when few zombies are near the player,
+            // seed more aggressively (larger batch, shorter interval).
+            int nearCount = _zombieManager.HostilesNear(ToWorld(player.Position), _config.SeedProximityRadiusM);
+            bool lowPopulation = nearCount < _config.SeedProximityMinZombies;
+
+            long effectiveInterval = lowPopulation ? _config.SeedIntervalLowPopulationMs : _config.SeedIntervalMs;
+            int effectiveBatch = lowPopulation ? _config.SeedBatchSizeLowPopulation : _config.SeedBatchSize;
+
             if (!InfectionSeedPolicy.ShouldSeed(
                     _config,
                     _zombieManager.ZombieCount,
                     _zombieManager.TargetPopulation,
                     nowMs,
-                    _lastSeedMs))
+                    _lastSeedMs,
+                    effectiveInterval))
             {
                 return;
             }
 
             _lastSeedMs = nowMs;
 
-            var spawned = _zombieManager.SeedZombiesFromInfection(_config.SeedBatchSize);
+            var spawned = _zombieManager.SeedZombiesFromInfection(effectiveBatch);
             if (spawned > 0)
             {
                 Logger.Debug(
-                    "Infection found no civilians to convert; seeded {0} zombie(s) ({1} total).",
+                    "Infection found no civilians to convert; seeded {0} zombie(s) ({1} total, lowPop={2}).",
                     spawned,
-                    _zombieManager.ZombieCount);
+                    _zombieManager.ZombieCount,
+                    lowPopulation);
             }
             else
             {

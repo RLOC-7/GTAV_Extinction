@@ -1,6 +1,7 @@
 using System;
 using Extinction.Core;
 using GTA;
+using GTA.Native;
 
 namespace Extinction.Noise
 {
@@ -20,10 +21,16 @@ namespace Extinction.Noise
         private bool _wasInMovingVehicle;
         private long _lastGunshotMs;
         private long _lastFootstepMs;
-        private long _lastVehicleMs;
+        private long _lastVehicleIdleMs;
+        private long _lastVehicleAccelMs;
+        private long _lastVehicleSpeedMs;
+        private long _lastVehicleHonkMs;
+        private long _lastVehicleCrashMs;
+        private float _lastVehicleSpeed;
         private long _flareUntilMs;
         private long _lastFlareEmitMs;
         private WorldPosition _flarePos;
+        private Survival.SurvivalManager _survivalManager;
 
         /// <summary>Initializes the noise system bound to a game context.</summary>
         public NoiseManager(GameContext context)
@@ -71,6 +78,8 @@ namespace Extinction.Noise
             Enabled = _config.Enabled;
             Bus = new NoiseEventBus(128, _config.EventLifetimeMs);
 
+            try { _survivalManager = _context.Services.Resolve<Survival.SurvivalManager>(); } catch { }
+
             Logger.Info(
                 "Noise system initialized (enabled={0}, gunshot={1}m, footstep={2}m, vehicle={3}m, hearing={4}m).",
                 Enabled,
@@ -102,16 +111,24 @@ namespace Extinction.Noise
             float stealthScale = StealthNoiseScale();
             var shooting = player.IsShooting;
             var weaponName = CurrentWeaponName(player);
-            if (shooting && !_wasShooting && Core.GameClock.ElapsedMs(nowMs, _lastGunshotMs) >= _config.GunshotCooldownMs)
+            bool shootingEdge = shooting && !_wasShooting;
+            if (shootingEdge && Core.GameClock.ElapsedMs(nowMs, _lastGunshotMs) >= _config.GunshotCooldownMs)
             {
                 double radius = CurrentWeaponSuppressed(player)
                     ? _config.SilencerRadius
                     : WeaponNoisePolicy.GunshotRadius(weaponName, _config.GunshotRadius);
                 Emit(NoiseType.Gunshot, position, (float)radius * stealthScale);
                 _lastGunshotMs = nowMs;
+
+                // Weapon durability wear on shot.
+                if (_survivalManager != null && !string.IsNullOrEmpty(weaponName))
+                {
+                    string weaponId = "WEAPON_" + weaponName.ToUpperInvariant();
+                    var isHeavy = WeaponNoisePolicy.IsHeavyWeapon(weaponName);
+                    _survivalManager.WearWeapon(weaponId, isHeavy);
+                }
             }
 
-            bool shootingEdge = shooting && !_wasShooting;
             _wasShooting = shooting;
 
             if (FlareNoisePolicy.ShouldStart(weaponName, shootingEdge))
@@ -133,21 +150,67 @@ namespace Extinction.Noise
             }
 
             var inVehicle = player.IsInVehicle();
-            var inMovingVehicle = false;
+            var vehicleSpeed = 0f;
+            var engineRunning = false;
+            var collided = false;
+            var honking = false;
 
             if (inVehicle)
             {
                 var vehicle = player.CurrentVehicle;
-                inMovingVehicle = vehicle != null && vehicle.Exists() && vehicle.IsEngineRunning && vehicle.Speed > 1f;
+                if (vehicle != null && vehicle.Exists())
+                {
+                    engineRunning = vehicle.IsEngineRunning;
+                    vehicleSpeed = vehicle.Speed;
+                    try { collided = Function.Call<bool>(Hash.HAS_ENTITY_COLLIDED_WITH_ANYTHING, vehicle); } catch { collided = false; }
+                    // Honk detection via native removed: hash 0x1219EB83E6E88347 (IS_VEHICLE_HORN_ON)
+                    // does not exist in SHVDN3 and causes a crash on vehicle enter.
+                    honking = false;
+                }
             }
 
-            if (inMovingVehicle && !_wasInMovingVehicle && Core.GameClock.ElapsedMs(nowMs, _lastVehicleMs) >= _config.VehicleCooldownMs)
+            var isIdling = engineRunning && vehicleSpeed <= 1f;
+            var isAccelerating = engineRunning && vehicleSpeed > 1f && vehicleSpeed < 20f && _lastVehicleSpeed > 0f && vehicleSpeed > _lastVehicleSpeed;
+            var isSpeeding = engineRunning && vehicleSpeed >= 20f;
+            var isMoving = engineRunning && vehicleSpeed > 1f;
+
+            // Idle: motor ligado, parado.
+            if (isIdling && Core.GameClock.ElapsedMs(nowMs, _lastVehicleIdleMs) >= _config.VehicleIdleCooldownMs)
             {
-                Emit(NoiseType.Vehicle, position, _config.VehicleRadius * stealthScale);
-                _lastVehicleMs = nowMs;
+                Emit(NoiseType.Vehicle, position, _config.VehicleIdleRadius * stealthScale);
+                _lastVehicleIdleMs = nowMs;
             }
 
-            _wasInMovingVehicle = inMovingVehicle;
+            // Acceleration: ganhando velocidade.
+            if (isAccelerating && Core.GameClock.ElapsedMs(nowMs, _lastVehicleAccelMs) >= _config.VehicleAccelCooldownMs)
+            {
+                Emit(NoiseType.Vehicle, position, _config.VehicleAccelRadius * stealthScale);
+                _lastVehicleAccelMs = nowMs;
+            }
+
+            // High speed: veículo em movimento rápido.
+            if (isSpeeding && Core.GameClock.ElapsedMs(nowMs, _lastVehicleSpeedMs) >= _config.VehicleSpeedCooldownMs)
+            {
+                Emit(NoiseType.Vehicle, position, _config.VehicleSpeedRadius * stealthScale);
+                _lastVehicleSpeedMs = nowMs;
+            }
+
+            // Horn: buzina.
+            if (honking && Core.GameClock.ElapsedMs(nowMs, _lastVehicleHonkMs) >= _config.VehicleHonkCooldownMs)
+            {
+                Emit(NoiseType.Vehicle, position, _config.VehicleHonkRadius * stealthScale);
+                _lastVehicleHonkMs = nowMs;
+            }
+
+            // Crash: colisão detectada.
+            if (collided && Core.GameClock.ElapsedMs(nowMs, _lastVehicleCrashMs) >= _config.VehicleCrashCooldownMs)
+            {
+                Emit(NoiseType.Vehicle, position, _config.VehicleCrashRadius * stealthScale);
+                _lastVehicleCrashMs = nowMs;
+            }
+
+            _lastVehicleSpeed = vehicleSpeed;
+            _wasInMovingVehicle = isMoving;
 
             var sprinting = !inVehicle && player.IsSprinting;
             var running = !inVehicle && !sprinting && player.IsRunning;

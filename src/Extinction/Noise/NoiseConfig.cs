@@ -30,6 +30,36 @@ namespace Extinction.Noise
         /// <summary>Minimum milliseconds between two vehicle noises.</summary>
         public long VehicleCooldownMs = 1000;
 
+        /// <summary>How far engine idle carries (meters).</summary>
+        public float VehicleIdleRadius = 20f;
+
+        /// <summary>Minimum milliseconds between two idle engine noises.</summary>
+        public long VehicleIdleCooldownMs = 2000;
+
+        /// <summary>How far engine acceleration carries (meters).</summary>
+        public float VehicleAccelRadius = 60f;
+
+        /// <summary>Minimum milliseconds between two acceleration noises.</summary>
+        public long VehicleAccelCooldownMs = 1500;
+
+        /// <summary>How far high-speed engine noise carries (meters).</summary>
+        public float VehicleSpeedRadius = 80f;
+
+        /// <summary>Minimum milliseconds between two high-speed noises.</summary>
+        public long VehicleSpeedCooldownMs = 1000;
+
+        /// <summary>How far horn honk carries (meters).</summary>
+        public float VehicleHonkRadius = 50f;
+
+        /// <summary>Minimum milliseconds between two horn noises.</summary>
+        public long VehicleHonkCooldownMs = 3000;
+
+        /// <summary>How far a crash/collision carries (meters).</summary>
+        public float VehicleCrashRadius = 100f;
+
+        /// <summary>Minimum milliseconds between two crash noises.</summary>
+        public long VehicleCrashCooldownMs = 5000;
+
         /// <summary>Max distance at which a zombie can pick up a noise.</summary>
         public float HearingDistance = 80f;
 

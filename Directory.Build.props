@@ -1,7 +1,7 @@
 <Project>
 
   <PropertyGroup>
-    <GTAVScriptsDir>D:\!   PC Games\Grand Theft Auto V\scripts</GTAVScriptsDir>
+    <GTAVScriptsDir>D:\PC Games\Grand Theft Auto V\scripts</GTAVScriptsDir>
     <RootDir>$(MSBuildThisFileDirectory)</RootDir>
   </PropertyGroup>
 

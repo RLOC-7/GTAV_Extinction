@@ -48,10 +48,92 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void RoundTripPreservesWeaponTintsAndComponents()
+        {
+            var loadouts = new Dictionary<string, WeaponLoadoutSaveData>
+            {
+                {
+                    "WEAPON_CARBINERIFLE",
+                    new WeaponLoadoutSaveData
+                    {
+                        TintIndex = 5,
+                        Components = new List<uint> { 0xC6C7E581, 0x7BC4CDDC }
+                    }
+                }
+            };
+            string text = SurvivalSave.Serialize(
+                new SurvivalStats(),
+                new Dictionary<string, int>(),
+                weaponLoadouts: loadouts);
+
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(text, data));
+            Assert.Equal(5, data.WeaponLoadouts["WEAPON_CARBINERIFLE"].TintIndex);
+            Assert.Equal(new uint[] { 0xC6C7E581, 0x7BC4CDDC }, data.WeaponLoadouts["WEAPON_CARBINERIFLE"].Components);
+        }
+
+        [Fact]
+        public void RoundTripPreservesEquippedItems()
+        {
+            var stats = new SurvivalStats();
+            var items = new Dictionary<string, int>();
+            var equipment = new Dictionary<string, string>
+            {
+                { "Pistol", "WEAPON_PISTOL" },
+                { "Weapon1", "WEAPON_CARBINERIFLE" }
+            };
+            string text = SurvivalSave.Serialize(stats, items, equipment: equipment);
+
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(text, data));
+            Assert.Equal("WEAPON_PISTOL", data.Equipment["Pistol"]);
+            Assert.Equal("WEAPON_CARBINERIFLE", data.Equipment["Weapon1"]);
+        }
+
+        [Fact]
+        public void RoundTripPreservesArmorAndVestEquipment()
+        {
+            var equipment = new Dictionary<string, string>
+            {
+                { "Vest", "VEST" },
+                { "Backpack", "BACKPACK" }
+            };
+            string text = SurvivalSave.Serialize(
+                new SurvivalStats(),
+                new Dictionary<string, int>(),
+                equipment: equipment,
+                armor: 72);
+
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(text, data));
+            Assert.Equal(72, data.Armor);
+            Assert.Equal("VEST", data.Equipment["Vest"]);
+            Assert.Equal("BACKPACK", data.Equipment["Backpack"]);
+        }
+
+        [Fact]
+        public void RoundTripPreservesQuickSlotAssignments()
+        {
+            var stats = new SurvivalStats();
+            var quickSlots = new Dictionary<int, string>
+            {
+                { 0, "BANDAGE" },
+                { 4, "WEAPON_PISTOL" }
+            };
+            string text = SurvivalSave.Serialize(stats, new Dictionary<string, int>(), quickSlots: quickSlots);
+
+            var data = new SurvivalSaveData();
+            Assert.True(SurvivalSave.TryParse(text, data));
+            Assert.Equal("BANDAGE", data.QuickSlots[0]);
+            Assert.Equal("WEAPON_PISTOL", data.QuickSlots[4]);
+        }
+
+        [Fact]
         public void ArsenalSectionRejectsNonWeapons()
         {
             var data = new SurvivalSaveData();
-            Assert.True(SurvivalSave.TryParse("[Arsenal]\nWEAPON_PISTOL=60\nCannedFood=3\nWEAPON_X=-5\n", data));
+            Assert.True(SurvivalSave.TryParse(
+                "[Arsenal]\nWEAPON_PISTOL=60\nCannedFood=3\nWEAPON_X=-5\n", data));
             Assert.Equal(60, data.Arsenal["WEAPON_PISTOL"]);
             Assert.False(data.Arsenal.ContainsKey("CannedFood"));
             Assert.False(data.Arsenal.ContainsKey("WEAPON_X"));

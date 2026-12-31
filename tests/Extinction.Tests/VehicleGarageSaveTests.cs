@@ -15,7 +15,8 @@ namespace Extinction.Tests
                 {
                     ModelHash = 123, ModelName = "ASEA", X = 1.5f, Y = 2.5f, Z = 3.5f, Heading = 90f,
                     Engine = 800f, Body = 900f, PrimaryColor = 1, SecondaryColor = 2, Tint = 3,
-                    Plate = "ABC123", Stored = false, Kind = GarageVehicleKind.Land, Fuel = 42.5f
+                    Plate = "ABC123", Stored = false, Kind = GarageVehicleKind.Land, Fuel = 42.5f,
+                    StorageId = "sid-abc-123"
                 },
                 [9] = new GarageSlotData
                 {
@@ -35,6 +36,7 @@ namespace Extinction.Tests
             Assert.Equal(GarageVehicleKind.Land, parsed[0].Kind);
             Assert.Equal("ABC123", parsed[0].Plate);
             Assert.Equal(42.5f, parsed[0].Fuel);
+            Assert.Equal("sid-abc-123", parsed[0].StorageId);
             Assert.True(parsed[9].Stored);
             Assert.Equal(GarageVehicleKind.Water, parsed[9].Kind);
             Assert.NotNull(parsedSpot);
@@ -61,6 +63,35 @@ namespace Extinction.Tests
 
             Assert.False(VehicleGarageSave.TryParse(text, out var parsed, out _));
             Assert.Empty(parsed);
+        }
+
+        [Fact]
+        public void RoundTripPreservesTuningAndToggleMods()
+        {
+            var slots = new Dictionary<int, GarageSlotData>
+            {
+                [0] = new GarageSlotData
+                {
+                    ModelHash = 123, ModelName = "ASEA", X = 1.5f, Y = 2.5f, Z = 3.5f, Heading = 90f,
+                    Engine = 800f, Body = 900f, PrimaryColor = 1, SecondaryColor = 2, Tint = 3,
+                    Plate = "ABC123", Stored = false, Kind = GarageVehicleKind.Land, Fuel = 42.5f,
+                    StorageId = "sid-abc-123",
+                    Mods = "kit:2|c0:3|c11:4|c23:5",
+                    Turbo = true,
+                    XenonLights = true,
+                    CustomTires = false
+                }
+            };
+
+            string text = VehicleGarageSave.Format(slots, null);
+
+            Assert.True(VehicleGarageSave.TryParse(text, out var parsed, out var spot));
+            Assert.Single(parsed);
+            Assert.Equal("kit:2|c0:3|c11:4|c23:5", parsed[0].Mods);
+            Assert.True(parsed[0].Turbo);
+            Assert.True(parsed[0].XenonLights);
+            Assert.False(parsed[0].CustomTires);
+            Assert.Null(spot);
         }
     }
 }

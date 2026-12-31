@@ -5,12 +5,14 @@ using System.Reflection;
 using System.Windows.Forms;
 using Extinction.Core;
 using Extinction.Debug;
+using Extinction.RotaVHud;
 using Extinction.Horde;
 using Extinction.Noise;
 using Extinction.Survival;
 using Extinction.Zones;
 using Extinction.Zombies;
 using Extinction.Zombies.Infection;
+using Extinction.World.Events;
 using GTA;
 
 namespace Extinction
@@ -217,6 +219,29 @@ namespace Extinction
                     ctx => new Survivors.SurvivorManager(ctx),
                     new[] { typeof(Survivors.SurvivorManager) }),
                 new SystemDescriptor(
+                    "StreetRecruitment",
+                    ctx => new Survivors.StreetRecruitment(ctx),
+                    new[] { typeof(Survivors.StreetRecruitment) }),
+                new SystemDescriptor(
+                    "SurvivorEvents",
+                    ctx =>
+                    {
+                        var cfg = new SurvivorEventConfig
+                        {
+                            Enabled = ctx.Configuration.GetBool("SurvivorEvents", "Enabled", false),
+                            IntervalSeconds = Math.Max(10, ctx.Configuration.GetInt("SurvivorEvents", "IntervalSeconds", 30)),
+                            SpawnChance = Math.Max(0f, Math.Min(1f, (float)ctx.Configuration.GetDouble("SurvivorEvents", "SpawnChance", 0.7))),
+                            MerryweatherTimeoutSeconds = Math.Max(30, ctx.Configuration.GetInt("SurvivorEvents", "MerryweatherTimeoutSeconds", 120)),
+                            AllowFriendly = ctx.Configuration.GetBool("SurvivorEvents", "AllowFriendly", true),
+                            AllowHostile = ctx.Configuration.GetBool("SurvivorEvents", "AllowHostile", true),
+                            AllowMerryweather = ctx.Configuration.GetBool("SurvivorEvents", "AllowMerryweather", true)
+                        };
+                        var rng = new Random();
+                        var world = new SurvivorEventWorldAdapter(ctx, rng);
+                        return new SurvivorEventController(ctx, cfg, rng, world);
+                    },
+                    new[] { typeof(SurvivorEventController) }),
+                new SystemDescriptor(
                     "Trader",
                     ctx => new Survivors.TraderHud(ctx),
                     new[] { typeof(Survivors.TraderHud) }),
@@ -242,13 +267,29 @@ namespace Extinction
                         zombies.PlayerBitten += ((SurvivalManager)system).ApplyBite;
                     }),
                 new SystemDescriptor(
+                    "FreemodePlayer",
+                    ctx => new Survival.FreemodePlayer(ctx, ctx.Services.Resolve<SurvivalManager>()),
+                    new[] { typeof(Survival.FreemodePlayer) }),
+                new SystemDescriptor(
                     "Loot",
                     ctx => new Loot.LootManager(ctx),
                     new[] { typeof(Loot.LootManager) }),
                 new SystemDescriptor(
+                    "WeaponCrate",
+                    ctx => new Loot.WeaponCrate(ctx),
+                    new[] { typeof(Loot.WeaponCrate) }),
+                new SystemDescriptor(
+                    "InventoryMgr",
+                    ctx => new Loot.InventoryManager(ctx),
+                    new[] { typeof(Loot.InventoryManager) }),
+                new SystemDescriptor(
                     "Inventory",
                     ctx => new Loot.InventoryHud(ctx),
                     new[] { typeof(Loot.InventoryHud) }),
+                new SystemDescriptor(
+                    "VehicleStorageHud",
+                    ctx => new Loot.VehicleStorageHud(ctx),
+                    new[] { typeof(Loot.VehicleStorageHud) }),
                 new SystemDescriptor(
                     "SurvivalHud",
                     ctx => new SurvivalHud(ctx),
@@ -257,10 +298,6 @@ namespace Extinction
                     "Notify",
                     ctx => new UI.NotifyHud(ctx),
                     new[] { typeof(UI.NotifyHud) }),
-                new SystemDescriptor(
-                    "Gps",
-                    ctx => new Survival.GpsHud(ctx),
-                    new[] { typeof(Survival.GpsHud) }),
                 new SystemDescriptor(
                     "Zones",
                     ctx => new ZoneManager(ctx),
@@ -273,6 +310,10 @@ namespace Extinction
                     "Animals",
                     ctx => new World.AnimalSpawner(ctx),
                     new[] { typeof(World.AnimalSpawner) }),
+                new SystemDescriptor(
+                    "VehicleStorage",
+                    ctx => new Vehicles.VehicleStorageManager(ctx),
+                    new[] { typeof(Vehicles.VehicleStorageManager) }),
                 new SystemDescriptor(
                     "Garage",
                     ctx => new World.VehicleGarage(ctx),
@@ -289,6 +330,10 @@ namespace Extinction
                     "Fuel",
                     ctx => new World.VehicleFuelManager(ctx),
                     new[] { typeof(World.VehicleFuelManager) }),
+                new SystemDescriptor(
+                    "RotaVHud",
+                    ctx => new RotaVHud.RotaVHudManager(ctx),
+                    new[] { typeof(RotaVHud.RotaVHudManager) }),
                 new SystemDescriptor(
                     "DistantTraffic",
                     ctx => new World.DistantTraffic(ctx),
@@ -341,7 +386,10 @@ namespace Extinction
 
         private void OnKeyUp(object sender, KeyEventArgs e)
         {
-            try { _debugManager?.HandleKey(e); }
+            try
+            {
+                _debugManager?.HandleKey(e);
+            }
             catch (Exception ex)
             {
                 try

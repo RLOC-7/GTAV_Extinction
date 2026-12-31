@@ -13,6 +13,7 @@ namespace Extinction.World.Events
     public sealed class EventConfig
     {
         public bool Enabled;
+        public bool RaidersEnabled;
         public EventDirectorConfig Director;
         public OutbreakConfig Outbreak;
         public LootersConfig Looters;
@@ -26,6 +27,10 @@ namespace Extinction.World.Events
         public WeaponHash[] RaiderGuns;
         public WeaponHash[] ConvoyGuns;
         public IReadOnlyList<AirdropLocation> AirdropLocations;
+        // Logica hostil compartilhada (Hunters/Raiders/Convoy).
+        public bool HostileBlipEnabled = true;
+        public int HostilePedGroupMax = HostileMotorizedPolicy.DefaultPedGroupMax;
+        public string HostileRelationshipGroup = HostileMotorizedPolicy.DefaultRelationshipGroup;
     }
 
     /// <summary>
@@ -38,6 +43,11 @@ namespace Extinction.World.Events
         public static EventConfig Load(Configuration cfg, Logger logger)
         {
             bool enabled = cfg.GetBool("Events", "Enabled", true);
+            bool hostileBlipEnabled = cfg.GetBool("Events", "HostileBlipEnabled", true);
+            int hostilePedGroupMax = HostileMotorizedPolicy.ClampPedGroupMax(
+                cfg.GetInt("Events", "HostilePedGroupMax", HostileMotorizedPolicy.DefaultPedGroupMax));
+            string hostileRelationshipGroup = HostileMotorizedPolicy.RelationshipGroupName(
+                cfg.GetString("Events", "HostileRelationshipGroup", HostileMotorizedPolicy.DefaultRelationshipGroup));
             var airdropLocations = LoadAirdropLocations(cfg, logger);
             var director = new EventDirectorConfig
             {
@@ -112,7 +122,9 @@ namespace Extinction.World.Events
             if (rescue.RingMax < rescue.RingMin) rescue.RingMax = rescue.RingMin + 1f;
             if (rescue.AttackerRingMax < rescue.AttackerRingMin) rescue.AttackerRingMax = rescue.AttackerRingMin + 1f;
             var raidersDefaults = new RaidersConfig();
-            int raiderSquadMin = Math.Max(1, cfg.GetInt("Event.Raiders", "SquadMin", raidersDefaults.SquadMin));
+            int raiderSquadMin = Math.Max(1, Math.Min(
+                RaidersPolicy.MaxVehicleCrew,
+                cfg.GetInt("Event.Raiders", "SquadMin", raidersDefaults.SquadMin)));
             var raiders = new RaidersConfig
             {
                 Models = LootersPolicy.ParseModels(cfg.GetString("Event.Raiders", "Models", null), raidersDefaults.Models),
@@ -120,7 +132,9 @@ namespace Extinction.World.Events
                 Ammo = Math.Max(1, cfg.GetInt("Event.Raiders", "Ammo", raidersDefaults.Ammo)),
                 Garrison = Math.Max(0, cfg.GetInt("Event.Raiders", "Garrison", raidersDefaults.Garrison)),
                 SquadMin = raiderSquadMin,
-                SquadMax = Math.Max(raiderSquadMin, cfg.GetInt("Event.Raiders", "SquadMax", raidersDefaults.SquadMax)),
+                SquadMax = Math.Max(raiderSquadMin, Math.Min(
+                    RaidersPolicy.MaxVehicleCrew,
+                    cfg.GetInt("Event.Raiders", "SquadMax", raidersDefaults.SquadMax))),
                 Vehicle = cfg.GetString("Event.Raiders", "Vehicle", raidersDefaults.Vehicle),
                 GarrisonRingMin = Math.Max(0f, (float)cfg.GetDouble("Event.Raiders", "GarrisonRingMin", raidersDefaults.GarrisonRingMin)),
                 GarrisonRingMax = Math.Max(1f, (float)cfg.GetDouble("Event.Raiders", "GarrisonRingMax", raidersDefaults.GarrisonRingMax)),
@@ -142,7 +156,11 @@ namespace Extinction.World.Events
                 BaseBlipName = cfg.GetString("Event.Raiders", "BaseBlipName", raidersDefaults.BaseBlipName),
                 NotifyRaid = cfg.GetString("Event.Raiders", "NotifyRaid", raidersDefaults.NotifyRaid),
                 NotifyBaseRaid = cfg.GetString("Event.Raiders", "NotifyBaseRaid", raidersDefaults.NotifyBaseRaid),
-                NotifyArrived = cfg.GetString("Event.Raiders", "NotifyArrived", raidersDefaults.NotifyArrived)
+                NotifyArrived = cfg.GetString("Event.Raiders", "NotifyArrived", raidersDefaults.NotifyArrived),
+                HostileBlipEnabled = hostileBlipEnabled,
+                HostileDeleteRangeM = HostileMotorizedPolicy.ClampDeleteRangeM(
+                    (float)cfg.GetDouble("Event.Raiders", "HostileDeleteRangeM", raidersDefaults.HostileDeleteRangeM)),
+                HostilePedGroupMax = hostilePedGroupMax
             };
             if (string.IsNullOrWhiteSpace(raiders.Vehicle)) raiders.Vehicle = raidersDefaults.Vehicle;
             if (string.IsNullOrWhiteSpace(raiders.CrateModel)) raiders.CrateModel = raidersDefaults.CrateModel;
@@ -163,7 +181,11 @@ namespace Extinction.World.Events
                 BlipColor = cfg.GetString("Event.Hunters", "BlipColor", huntersDefaults.BlipColor),
                 BlipName = cfg.GetString("Event.Hunters", "BlipName", huntersDefaults.BlipName),
                 NotifyAlert = cfg.GetString("Event.Hunters", "NotifyAlert", huntersDefaults.NotifyAlert),
-                NotifyArrived = cfg.GetString("Event.Hunters", "NotifyArrived", huntersDefaults.NotifyArrived)
+                NotifyArrived = cfg.GetString("Event.Hunters", "NotifyArrived", huntersDefaults.NotifyArrived),
+                HostileBlipEnabled = hostileBlipEnabled,
+                HostileDeleteRangeM = HostileMotorizedPolicy.ClampDeleteRangeM(
+                    (float)cfg.GetDouble("Event.Hunters", "HostileDeleteRangeM", huntersDefaults.HostileDeleteRangeM)),
+                HostilePedGroupMax = hostilePedGroupMax
             };
             var convoyDefaults = new ConvoyConfig();
             var convoy = new ConvoyConfig
@@ -183,7 +205,11 @@ namespace Extinction.World.Events
                 NotifySighted = cfg.GetString("Event.Convoy", "NotifySighted", convoyDefaults.NotifySighted),
                 NotifyAlert = cfg.GetString("Event.Convoy", "NotifyAlert", convoyDefaults.NotifyAlert),
                 NotifyCargo = cfg.GetString("Event.Convoy", "NotifyCargo", convoyDefaults.NotifyCargo),
-                NotifyEscaped = cfg.GetString("Event.Convoy", "NotifyEscaped", convoyDefaults.NotifyEscaped)
+                NotifyEscaped = cfg.GetString("Event.Convoy", "NotifyEscaped", convoyDefaults.NotifyEscaped),
+                HostileBlipEnabled = hostileBlipEnabled,
+                HostileDeleteRangeM = HostileMotorizedPolicy.ClampDeleteRangeM(
+                    (float)cfg.GetDouble("Event.Convoy", "HostileDeleteRangeM", convoyDefaults.HostileDeleteRangeM)),
+                HostilePedGroupMax = hostilePedGroupMax
             };
             if (string.IsNullOrWhiteSpace(convoy.CrewModel)) convoy.CrewModel = convoyDefaults.CrewModel;
             var convoyGuns = ParseLoadout(convoy.Loadout, new WeaponHash[]
@@ -305,6 +331,7 @@ namespace Extinction.World.Events
             return new EventConfig
             {
                 Enabled = enabled,
+                RaidersEnabled = cfg.GetBool("Events", "RaidersEnabled", true),
                 Director = director,
                 Outbreak = outbreak,
                 Looters = looters,
@@ -317,7 +344,10 @@ namespace Extinction.World.Events
                 RaidersRestockMs = raiderRestockMs,
                 RaiderGuns = raiderGuns,
                 ConvoyGuns = convoyGuns,
-                AirdropLocations = airdropLocations
+                AirdropLocations = airdropLocations,
+                HostileBlipEnabled = hostileBlipEnabled,
+                HostilePedGroupMax = hostilePedGroupMax,
+                HostileRelationshipGroup = hostileRelationshipGroup
             };
         }
 

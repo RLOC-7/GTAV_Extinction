@@ -28,6 +28,17 @@ namespace Extinction.Tests
         }
 
         [Fact]
+        public void PanelCentersWithinResponsiveSafeArea()
+        {
+            var panel = MenuGeometry.Panel(420f, 300f, 1f, 1720f, 720f, 86f, 36f);
+
+            Assert.Equal(650f, panel.X, 3);
+            Assert.Equal(210f, panel.Y, 3);
+            Assert.Equal(420f, panel.Width, 3);
+            Assert.Equal(300f, panel.Height, 3);
+        }
+
+        [Fact]
         public void GridCellsFollowRowMajorMochilaMath()
         {
             var cells = MenuGeometry.GridCells(585f, 380f, 5, 3, 136f, 15f);

@@ -30,5 +30,34 @@ namespace Extinction.Zombies
         /// this should be off so ambience comes from converting civilians.
         /// </summary>
         public bool AmbientSpawnEnabled = true;
+
+        /// <summary>
+        /// Whether ambient spawn is allowed even when TotalInfection is active
+        /// (which normally suppresses ambient spawn so conversion drives the
+        /// world). When true, new zombies spawn around the player directly
+        /// instead of only converting civilians.
+        /// </summary>
+        public bool AmbientWithInfection = false;
+
+        /// <summary>
+        /// Whether the proximity boost is active: when fewer than
+        /// <see cref="ProximityMinZombies"/> zombies are within
+        /// <see cref="ProximityRadiusM"/> of the player, the spawner relaxes
+        /// distance rules to put zombies closer and faster.
+        /// </summary>
+        public bool ProximityBoostEnabled = false;
+
+        /// <summary>Minimum zombies desired near the player before boost relaxes.</summary>
+        public int ProximityMinZombies = 4;
+
+        /// <summary>Radius (meters) around the player counted as "nearby".</summary>
+        public float ProximityRadiusM = 60f;
+
+        /// <summary>
+        /// Minimum spawn distance (meters) used when proximity boost is active.
+        /// Can be smaller than <see cref="MinSpawnDistance"/> to put zombies
+        /// closer to the player.
+        /// </summary>
+        public float ProximityMinSpawnDistanceM = 12f;
     }
 }

@@ -13,11 +13,15 @@ namespace Extinction.Tests
         {
             public WorldPosition? Spot;
             public WorldPosition? RingResult = new WorldPosition(60f, 0f, 30f);
-        public WorldPosition LastSpawnPosition = new WorldPosition(0f, 0f, 30f);
+            public readonly Queue<WorldPosition?> RingSequence = new Queue<WorldPosition?>();
+            public WorldPosition LastSpawnPosition = new WorldPosition(0f, 0f, 30f);
             public bool SpawnFails;
             public System.Func<Ped, bool> Alive = (p) => true;
             public System.Func<Ped, WorldPosition> PosOf = (p) => new WorldPosition(0f, 0f, 0f);
+            public System.Func<WorldPosition, bool> HasLineOfSightResult = (p) => false;
+            public System.Func<WorldPosition, bool> IsSafePositionResult = (p) => false;
             public bool StripResult = true;
+            public WorldPosition LastStripTarget;
             public readonly List<WorldPosition> RingCenters = new List<WorldPosition>();
             public readonly List<string> Notified = new List<string>();
             public int Combats;
@@ -32,8 +36,9 @@ namespace Extinction.Tests
             public WorldPosition? RingPoint(WorldPosition center, float minD, float maxD)
             {
                 RingCenters.Add(center);
-                LastSpawnPosition = RingResult.Value;
-                return RingResult;
+                var result = RingSequence.Count > 0 ? RingSequence.Dequeue() : RingResult;
+                if (result.HasValue) LastSpawnPosition = result.Value;
+                return result;
             }
 
             public Ped SpawnPed(string model, WorldPosition pos)
@@ -62,13 +67,14 @@ namespace Extinction.Tests
             public bool StripSpot(WorldPosition target, long nowMs, float radius)
             {
                 Strips++;
+                LastStripTarget = target;
                 return StripResult;
             }
 
             public void Notify(string text) => Notified.Add(text);
 
-            public bool HasLineOfSight(WorldPosition from, WorldPosition to) => false;
-            public bool IsSafePosition(WorldPosition pos) => false;
+            public bool HasLineOfSight(WorldPosition from, WorldPosition to) => HasLineOfSightResult(to);
+            public bool IsSafePosition(WorldPosition pos) => IsSafePositionResult(pos);
         }
 
         private static GameContext CreateContext()
@@ -121,6 +127,39 @@ namespace Extinction.Tests
             Assert.Equal(2, world.Missions);
             Assert.Equal(world.Spot.Value, world.RingCenters[0]);
             Assert.Equal(config.NotifyAlert, world.Notified[0]);
+        }
+
+        [Fact]
+        public void ActualLooterSpawnsAreRevalidatedAgainstSafeZones()
+        {
+            var world = new FakeWorld
+            {
+                IsSafePositionResult = p => p.X >= 70f && p.X <= 90f
+            };
+            world.RingSequence.Enqueue(new WorldPosition(100f, 0f, 30f));
+            world.RingSequence.Enqueue(new WorldPosition(80f, 0f, 30f));
+            var safeSpawn = new WorldPosition(105f, 5f, 30f);
+            world.RingSequence.Enqueue(safeSpawn);
+
+            var ev = Create(world, new LootersConfig { Count = 1 });
+
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+            Assert.Equal(safeSpawn, world.LastSpawnPosition);
+        }
+
+        [Fact]
+        public void LootersTargetTheSelectedLootSpot()
+        {
+            var spot = new WorldPosition(100f, 200f, 30f);
+            var world = new FakeWorld { Spot = spot };
+            var config = new LootersConfig { Count = 1, AggroM = 0f, ArriveM = 300f };
+            var ev = Create(world, config);
+
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+            ev.Update(null, new WorldPosition(1000f, 1000f, 30f), 6000);
+
+            Assert.Equal(1, world.Strips);
+            Assert.Equal(spot, world.LastStripTarget);
         }
 
         [Fact]

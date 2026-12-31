@@ -138,9 +138,64 @@ namespace Extinction.Tests
             var config = Config();
             var zombie = AliveStatus(ZombieState.Idle, P(500, 0));
             zombie.ExemptUntilMs = 60000;
+            zombie.HasDespawnExemption = true;
 
             Assert.False(ZombieDespawnPolicy.ShouldDespawn(config, 10000, zombie, P(0, 0), false, false, false, 0, 0));
             Assert.True(ZombieDespawnPolicy.ShouldDespawn(config, 70000, zombie, P(0, 0), false, false, false, 0, 0));
+        }
+
+        [Fact]
+        public void NegativeExemptionAndSeenTimesAreRespected()
+        {
+            var config = Config();
+            config.SeenGraceMs = 10000;
+            var zombie = AliveStatus(ZombieState.Idle, P(200, 0));
+            zombie.ExemptUntilMs = -1000;
+            zombie.HasDespawnExemption = true;
+
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(
+                config, -1500, zombie, P(0, 0), false, false, false, null, null));
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(
+                config, -1000, zombie, P(0, 0), false, false, false, null, null));
+
+            var recentlySeen = AliveStatus(ZombieState.Idle, P(200, 0));
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(
+                config, -1500, recentlySeen, P(0, 0), false, false, false, (long?)-6000, null));
+        }
+
+        [Fact]
+        public void NegativeReviveAndLootTimesKeepCorpseGrace()
+        {
+            var config = Config();
+            config.DeadDespawnDelayMs = 0;
+            config.CorpseLootGraceMs = 30000;
+            config.CorpseLootCapMs = 300000;
+            var zombie = DeadStatus(P(50, 0), deathTimeMs: -70000);
+            zombie.HasScheduledRevive = true;
+            zombie.ReviveAtMs = -5000;
+
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(
+                config, -10000, zombie, P(0, 0), false, false, false, null, null));
+
+            zombie.HasScheduledRevive = false;
+            Assert.False(ZombieDespawnPolicy.ShouldDespawn(
+                config, -10000, zombie, P(0, 0), false, false, false, null, (long?)-15000));
+        }
+
+        [Fact]
+        public void LootedCorpseBeyondCullDistanceIsStillCulled()
+        {
+            var config = Config();
+            config.DeadDespawnDelayMs = 0;
+            config.CorpseLootGraceMs = 30000;
+            config.CorpseLootCapMs = 300000;
+            // Corpo a 150m: além de CorpseCullDistance (100m), o loot grace
+            // não deve protegê-lo mais.
+            var zombie = DeadStatus(P(150, 0), deathTimeMs: -70000);
+            zombie.HasScheduledRevive = false;
+
+            Assert.True(ZombieDespawnPolicy.ShouldDespawn(
+                config, -10000, zombie, P(0, 0), false, false, false, null, (long?)-15000));
         }
 
         [Fact]

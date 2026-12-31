@@ -22,9 +22,19 @@ namespace Extinction.Loot
         private readonly HashSet<int> _lootedVehicles = new HashSet<int>();
         private readonly Dictionary<string, long> _spotNextMs = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private readonly Random _rng = new Random();
+        private readonly HashSet<string> _lootedShelfKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private SurvivalManager _survivalManager;
         private ZoneManager _zoneManager;
+        private MenuTheme _theme = MenuTheme.Default();
+        private Model[] _shelfModels = Array.Empty<Model>();
+        private float _shelfScanRadius = ShelfLootPolicy.DefaultScanRadius;
+        private float _shelfInteractRadius = ShelfLootPolicy.DefaultInteractRadius;
+        private long _shelfScanIntervalMs = ShelfLootPolicy.DefaultScanMs;
+        private long _lastShelfScanMs;
+        private Prop _nearestShelf;
+        private string _nearestShelfKey;
+        private float _nearestShelfDist = float.MaxValue;
 
         private float _promptRadius = 3f;
         private long _corpseLootCapMs = 300000;
@@ -45,12 +55,32 @@ namespace Extinction.Loot
         public void Initialize()
         {
             var cfg = _context.Configuration;
+            _theme = MenuTheme.FromConfig(cfg);
             _promptRadius = Math.Max(1f, (float)cfg.GetDouble("Loot", "PromptRadius", 3.0));
             _corpseLootCapMs = Math.Max(60000, cfg.GetInt("Despawn", "CorpseLootCapMs", 300000));
             _scanIntervalMs = Math.Max(100, cfg.GetInt("Loot", "ScanMs", 250));
             _spotCooldownMs = Math.Max(0, cfg.GetInt("Loot", "SpotCooldownMs", 600000));
             _defaultAmmo = Math.Max(1, cfg.GetInt("Loot", "DefaultAmmo", 20));
             _repairMs = Math.Max(2000, cfg.GetInt("Loot", "RepairMs", 7000));
+            _shelfScanRadius = Math.Max(1f, (float)cfg.GetDouble("Loot", "ShelfScanRadius", ShelfLootPolicy.DefaultScanRadius));
+            _shelfInteractRadius = Math.Max(0.5f, (float)cfg.GetDouble("Loot", "ShelfInteractRadius", ShelfLootPolicy.DefaultInteractRadius));
+            _shelfScanIntervalMs = Math.Max(100, cfg.GetInt("Loot", "ShelfScanMs", ShelfLootPolicy.DefaultScanMs));
+            var shelfNames = ShelfLootPolicy.ParseModels(cfg.GetString("Loot", "ShelfModels", ShelfLootPolicy.DefaultModelsCsv));
+            var shelfList = new List<Model>();
+            for (int i = 0; i < shelfNames.Length; i++)
+            {
+                try
+                {
+                    var model = new Model(shelfNames[i]);
+                    if (model.IsValid) shelfList.Add(model);
+                }
+                catch { }
+            }
+            _shelfModels = shelfList.ToArray();
+            _lootedShelfKeys.Clear();
+            _nearestShelf = null;
+            _nearestShelfKey = null;
+            _nearestShelfDist = float.MaxValue;
 
             _tables.Clear();
             foreach (var section in cfg.GetSectionNames())
@@ -105,13 +135,15 @@ namespace Extinction.Loot
                 _spots.Add(new LootSpot(name, pos, radius, table, cooldown, 0, false, animOverride));
             }
 
-            Logger.Info("Loot system initialized ({0} tables, {1} spots).", _tables.Count, _spots.Count);
+            Logger.Info("Loot system initialized ({0} tables, {1} spots, {2} shelf models).", _tables.Count, _spots.Count, _shelfModels.Length);
         }
 
         private Vehicle _repairVeh;
         private long _repairStartMs;
         private long _repairMs = 7000;
         private float _repairHealthAtStart;
+
+        private readonly List<Vector3> _sensedLootPositions = new List<Vector3>();
 
         public void Tick()
         {
@@ -122,10 +154,32 @@ namespace Extinction.Loot
                 Scan(nowMs);
             }
             UpdateRepair(nowMs);
+            DrawSensedLootMarkers();
             if (!string.IsNullOrEmpty(_promptLabel))
             {
                 DrawPrompt(_promptLabel);
             }
+        }
+
+        private void DrawSensedLootMarkers()
+        {
+            if (_sensedLootPositions.Count == 0) return;
+            try
+            {
+                var color = Color.FromArgb(180, 235, 195, 95);
+                for (int i = 0; i < _sensedLootPositions.Count; i++)
+                {
+                    var pos = _sensedLootPositions[i];
+                    GTA.World.DrawMarker(
+                        MarkerType.ChevronUpx1,
+                        new Vector3(pos.X, pos.Y, pos.Z + 1.15f),
+                        Vector3.Zero,
+                        new Vector3(180f, 0f, 0f),
+                        new Vector3(0.28f, 0.28f, 0.28f),
+                        color);
+                }
+            }
+            catch { }
         }
 
         public bool TryRepair()
@@ -281,6 +335,10 @@ namespace Extinction.Loot
                 Extinction.Survival.PlayerAnims.TryPlay(player, _context.Configuration, anim);
             }
             catch { }
+            if (source.Kind == LootSourceKind.Shelf && source.Shelf != null)
+            {
+                try { player.Heading = (source.Shelf.Position - player.Position).ToHeading(); } catch { }
+            }
             if (source.Kind == LootSourceKind.Corpse && source.Ped != null && World.AnimalPed.IsAnimal(source.Ped))
             {
                 SkinAnimal(source, player, nowMs);
@@ -331,11 +389,52 @@ namespace Extinction.Loot
         private void Scan(long nowMs)
         {
             _promptLabel = null;
+            _sensedLootPositions.Clear();
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) return;
             try { if (player.IsInVehicle()) return; } catch { return; }
             var source = FindSource(player, nowMs);
             if (source != null) _promptLabel = source.Label;
+            ScanSensedLoot(player, nowMs);
+        }
+
+        private void ScanSensedLoot(Ped player, long nowMs)
+        {
+            float senseRadius = 0f;
+            try
+            {
+                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (progression != null) senseRadius = progression.LootSenseRadius;
+            }
+            catch { }
+            if (senseRadius <= 0f) return;
+
+            const int maxMarkers = 12;
+            var playerPos = ToWorld(player.Position);
+            foreach (var s in _spots)
+            {
+                if (_sensedLootPositions.Count >= maxMarkers) break;
+                if (_spotNextMs.TryGetValue(s.Name, out var next) && Core.GameClock.ElapsedMs(nowMs, next) < 0) continue;
+                if (playerPos.DistanceTo(s.Position) <= senseRadius)
+                    _sensedLootPositions.Add(new Vector3(s.Position.X, s.Position.Y, s.Position.Z));
+            }
+
+            if (_sensedLootPositions.Count >= maxMarkers) return;
+            try
+            {
+                foreach (var ped in GTA.World.GetNearbyPeds(player.Position, senseRadius))
+                {
+                    if (_sensedLootPositions.Count >= maxMarkers) break;
+                    try
+                    {
+                        if (ped == null || !ped.Exists() || !ped.IsDead) continue;
+                        if (ped.Handle == player.Handle || _lootedPeds.Contains(ped.Handle)) continue;
+                        _sensedLootPositions.Add(ped.Position);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
         }
 
         private LootSource FindSource(Ped player, long nowMs)
@@ -390,7 +489,21 @@ namespace Extinction.Loot
                 if (d <= s.Radius && d < spotDist) { spotDist = d; spot = s; }
             }
 
-            if (corpse != null && corpseDist <= vehicleDist && corpseDist <= spotDist)
+            // 24/7 store shelves are physical props, not fixed coordinates:
+            // refresh the nearest lootable shelf on its own throttled scan.
+            Prop shelf = null;
+            string shelfKey = null;
+            float shelfDist = float.MaxValue;
+            RefreshNearestShelf(player.Position, playerPos, nowMs);
+            if (_nearestShelf != null && !string.IsNullOrEmpty(_nearestShelfKey)
+                && !_lootedShelfKeys.Contains(_nearestShelfKey))
+            {
+                shelf = _nearestShelf;
+                shelfKey = _nearestShelfKey;
+                shelfDist = _nearestShelfDist;
+            }
+
+            if (corpse != null && corpseDist <= vehicleDist && corpseDist <= spotDist && corpseDist <= shelfDist)
             {
                 bool animal = false;
                 try { animal = World.AnimalPed.IsAnimal(corpse); } catch { }
@@ -402,9 +515,9 @@ namespace Extinction.Loot
                     Label = animal ? "E: esfolar (faca)" : "E: saquear corpo"
                 };
             }
-            if (vehicle != null && vehicleDist <= spotDist)
+            if (vehicle != null && vehicleDist <= spotDist && vehicleDist <= shelfDist)
                 return new LootSource { Kind = LootSourceKind.Vehicle, Vehicle = vehicle, Table = "Vehicle", Label = "E: saquear veículo" };
-            if (spot != null)
+            if (spot != null && spotDist <= shelfDist)
                 return new LootSource
                 {
                     Kind = LootSourceKind.Spot,
@@ -413,11 +526,57 @@ namespace Extinction.Loot
                     Label = "E: saquear",
                     Anim = string.IsNullOrEmpty(spot.AnimAction) ? "LootCrate" : spot.AnimAction
                 };
+            if (shelf != null)
+                return new LootSource
+                {
+                    Kind = LootSourceKind.Shelf,
+                    Shelf = shelf,
+                    ShelfKey = shelfKey,
+                    Table = "Store",
+                    Label = ShelfLootPolicy.PromptLabel,
+                    Anim = ShelfLootPolicy.ShelfAnimAction
+                };
             return null;
+        }
+
+        private void RefreshNearestShelf(Vector3 playerVec, WorldPosition playerPos, long nowMs)
+        {
+            if (_shelfModels == null || _shelfModels.Length == 0) return;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastShelfScanMs) < _shelfScanIntervalMs) return;
+            _lastShelfScanMs = nowMs;
+            _nearestShelf = null;
+            _nearestShelfKey = null;
+            _nearestShelfDist = float.MaxValue;
+            Prop[] props = null;
+            try { props = GTA.World.GetNearbyProps(playerVec, _shelfScanRadius, _shelfModels); } catch { }
+            if (props == null) return;
+            for (int i = 0; i < props.Length; i++)
+            {
+                var prop = props[i];
+                try
+                {
+                    if (prop == null || !prop.Exists()) continue;
+                    var p = prop.Position;
+                    float d = playerPos.DistanceTo(ToWorld(p));
+                    if (!ShelfLootPolicy.IsInInteractRange(d, _shelfInteractRadius)) continue;
+                    if (d >= _nearestShelfDist) continue;
+                    string key = ShelfLootPolicy.ShelfKey((uint)prop.Model.Hash, p.X, p.Y, p.Z);
+                    if (_lootedShelfKeys.Contains(key)) continue;
+                    _nearestShelf = prop;
+                    _nearestShelfKey = key;
+                    _nearestShelfDist = d;
+                }
+                catch { }
+            }
         }
 
         private void GrantLoot(LootSource source, Ped player, long nowMs)
         {
+            if (source.Kind == LootSourceKind.Shelf)
+            {
+                GrantShelfLoot(source, nowMs);
+                return;
+            }
             if (!_tables.TryGetValue(source.Table, out var table))
             {
                 Logger.Debug("Loot table '{0}' not found.", source.Table);
@@ -441,7 +600,7 @@ namespace Extinction.Loot
                     Logger.Debug("Loot item '{0}' unsupported; skipped.", item.Id);
                     continue;
                 }
-                string label = GrantItem(item, player, out bool full);
+                string label = GrantItem(item, out bool full);
                 if (full) lost++;
                 if (!string.IsNullOrEmpty(label)) found.Add(label);
             }
@@ -451,17 +610,20 @@ namespace Extinction.Loot
                 var bonus = military.Roll(_rng);
                 if (bonus != null)
                 {
-                    string label = GrantItem(bonus, player, out bool full);
+                    string label = GrantItem(bonus, out bool full);
                     if (full) lost++;
                     if (!string.IsNullOrEmpty(label)) found.Add(label);
                 }
             }
             if (grantSpot != null && grantSpot.BonusWeapons > 0)
             {
-                foreach (var label in GrantRandomWeapons(player, grantSpot.BonusWeapons, grantSpot.ModdedWeaponChance))
+                int bonusLost;
+                var bonusWeapons = GrantRandomWeapons(player, grantSpot.BonusWeapons, grantSpot.ModdedWeaponChance, out bonusLost);
+                foreach (var label in bonusWeapons)
                 {
                     found.Add(label);
                 }
+                lost += bonusLost;
             }
             // Backpack full and nothing fit: keep the source (no cooldown,
             // no one-shot consume) so nothing is destroyed.
@@ -494,9 +656,72 @@ namespace Extinction.Loot
             }
         }
 
-        private List<string> GrantRandomWeapons(Ped player, int count, double moddedChance = 0.0)
+        private void GrantShelfLoot(LootSource source, long nowMs)
+        {
+            if (source == null || source.Shelf == null) return;
+            try { if (!source.Shelf.Exists()) return; } catch { return; }
+            var survival = Survival();
+            if (survival == null) return;
+            var cfg = _context.Configuration;
+            double chance = cfg != null
+                ? cfg.GetDouble("Loot", "ShelfFoodChance", ShelfLootPolicy.DefaultFoodChance)
+                : ShelfLootPolicy.DefaultFoodChance;
+            string food = cfg != null
+                ? cfg.GetString("Loot", "ShelfFoodItem", ShelfLootPolicy.DefaultFoodItem)
+                : ShelfLootPolicy.DefaultFoodItem;
+            string water = cfg != null
+                ? cfg.GetString("Loot", "ShelfWaterItem", ShelfLootPolicy.DefaultWaterItem)
+                : ShelfLootPolicy.DefaultWaterItem;
+            string itemId = ShelfLootPolicy.PickItem(_rng.NextDouble(), chance, food, water);
+            var item = new LootItem(itemId, LootKind.Item, 1.0);
+            string label = GrantItem(item, out bool full);
+            if (full || string.IsNullOrEmpty(label))
+            {
+                _promptLabel = null;
+                Logger.Info("Looted 24/7 shelf: nothing fit; shelf kept.");
+                return;
+            }
+            string key = source.ShelfKey ?? string.Empty;
+            if (key.Length == 0)
+            {
+                try
+                {
+                    var p = source.Shelf.Position;
+                    key = ShelfLootPolicy.ShelfKey((uint)source.Shelf.Model.Hash, p.X, p.Y, p.Z);
+                }
+                catch { }
+            }
+            source.ShelfKey = key;
+            MarkLooted(source, nowMs);
+            _nearestShelf = null;
+            _nearestShelfKey = null;
+            _nearestShelfDist = float.MaxValue;
+            _promptLabel = null;
+            Core.GameAudio.Select(_context.Configuration);
+            Logger.Info("Looted 24/7 shelf: {0}.", label);
+            Notify.Show(label);
+            try
+            {
+                var progression = _context.Services.Resolve<Progression.ProgressionManager>();
+                if (progression != null)
+                {
+                    progression.AddLootXp(1);
+                    progression.NotifyLoot();
+                }
+            }
+            catch { }
+        }
+
+        private List<string> GrantRandomWeapons(Ped player, int count, double moddedChance, out int lost)
         {
             var labels = new List<string>();
+            lost = 0;
+            var survival = Survival();
+            if (survival == null)
+            {
+                lost = count;
+                return labels;
+            }
             try
             {
                 // Curated pool only (no heavies/explosives/throwables/melee).
@@ -507,6 +732,8 @@ namespace Extinction.Loot
                     {
                         if (!TryParseWeapon(name, out var hash)) continue;
                         if (Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false)) continue;
+                        string id = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), hash));
+                        if (survival.Inventory.Get(id) > 0) continue;
                         pool.Add(hash);
                     }
                     catch { }
@@ -524,10 +751,46 @@ namespace Extinction.Loot
                     try
                     {
                         int ammo = _rng.Next(10, 21);
-                        Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)pool[i], ammo, false, false);
-                        string label = InventoryLabels.DisplayName("WEAPON_" + pool[i].ToString().ToUpperInvariant());
-                        if (TryAttachWeaponMod(player, pool[i], moddedChance))
-                            label += " (+mod)";
+                        string weaponId = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), pool[i]));
+                        if (!survival.TryStoreWeaponLoot(weaponId, ammo, out bool duplicate))
+                        {
+                            lost++;
+                            continue;
+                        }
+
+                        if (duplicate)
+                        {
+                            labels.Add("+" + ammo + " " + InventoryLabels.DisplayName(Core.AmmoCaliberPolicy.ResolveAmmoId(weaponId)));
+                            continue;
+                        }
+
+                        string label = InventoryLabels.DisplayName(weaponId) + " (+" + ammo + " balas)";
+                        if (moddedChance > 0)
+                        {
+                            bool previewGiven = false;
+                            try
+                            {
+                                Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)pool[i], 0, false, false);
+                                previewGiven = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)pool[i], false);
+                            }
+                            catch (Exception ex) { Logger.Debug("Bonus weapon preview failed: {0}", ex.Message); }
+
+                            if (previewGiven && TryAttachWeaponMod(player, pool[i], moddedChance))
+                            {
+                                label += " (+mod)";
+                                if (!survival.TryStoreWeaponLoot(weaponId, 0, out _))
+                                {
+                                    Logger.Warning("Could not stow modded bonus weapon {0}.", weaponId);
+                                    try { SurvivalManager.RemovePedWeaponAndAmmo(player, pool[i]); }
+                                    catch (Exception ex) { Logger.Warning("Could not remove modded bonus weapon: {0}", ex.Message); }
+                                }
+                            }
+                            else if (previewGiven)
+                            {
+                                try { SurvivalManager.RemovePedWeaponAndAmmo(player, pool[i]); }
+                                catch (Exception ex) { Logger.Warning("Could not remove unmodded bonus weapon: {0}", ex.Message); }
+                            }
+                        }
                         labels.Add(label);
                     }
                     catch (Exception ex) { Logger.Debug("Random weapon failed: {0}", ex.Message); }
@@ -570,7 +833,7 @@ namespace Extinction.Loot
             catch { return false; }
         }
 
-        private string GrantItem(LootItem item, Ped player, out bool full)
+        private string GrantItem(LootItem item, out bool full)
         {
             full = false;
             var survival = Survival();
@@ -579,63 +842,80 @@ namespace Extinction.Loot
                 case LootKind.Weapon:
                     {
                         if (!TryParseWeapon(item.Id, out var hash)) return null;
-                        int ammo = AmmoFor(item.Id);
-                        try
-                        {
-                        bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                        if (owned)
-                        {
-                            if (Core.WeaponPolicy.IsMeleeWeapon(hash))
-                            {
-                                return InventoryLabels.DisplayName(item.Id) + " (já tem)";
-                            }
-                            Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, ammo);
-                            return "+" + ammo + " " + InventoryLabels.DisplayName("AMMO:" + item.Id);
-                        }
-                            Function.Call(Hash.GIVE_WEAPON_TO_PED, player, (uint)hash, ammo, false, true);
-                            return InventoryLabels.DisplayName(item.Id);
-                        }
-                        catch (Exception ex) { Logger.Debug("Give weapon failed: {0}", ex.Message); return null; }
-                    }
-                case LootKind.Ammo:
-                    {
-                        string weaponName = LootItem.AmmoWeaponName(item.Id);
-                        if (!TryParseWeapon(weaponName, out var hash)) return null;
-                        int ammo = AmmoFor(weaponName);
-                        try
-                        {
-                            bool owned = Function.Call<bool>(Hash.HAS_PED_GOT_WEAPON, player, (uint)hash, false);
-                            if (!owned)
-                            {
-                                // No free guns: stash as AMMO:* for UseAmmo once owned.
-                                if (survival == null) return null;
-                                string ammoId = "AMMO:" + weaponName;
-                                if (survival.Inventory.Get(ammoId) >= survival.Inventory.MaxPerItem)
-                                {
-                                    full = true;
-                                    Notify.Show("Mochila cheia!");
-                                    Core.GameAudio.Error(_context.Configuration);
-                                    return null;
-                                }
-                                survival.Inventory.Add(ammoId, ammo);
-                                return "+" + ammo + " " + InventoryLabels.DisplayName(item.Id) + " (sem arma)";
-                            }
-                            Function.Call(Hash.ADD_AMMO_TO_PED, player, (uint)hash, ammo);
-                            return "+" + ammo + " " + InventoryLabels.DisplayName(item.Id);
-                        }
-                        catch (Exception ex) { Logger.Debug("Give ammo failed: {0}", ex.Message); return null; }
-                    }
-                default:
-                    {
                         if (survival == null) return null;
-                        if (survival.Inventory.Get(item.Id) >= survival.Inventory.MaxPerItem)
+                        int ammo = Core.WeaponPolicy.IsAmmoBearingWeapon(hash) ? AmmoFor(item.Id) : 0;
+                        if (!survival.TryStoreWeaponLoot(item.Id, ammo, out bool duplicate))
                         {
                             full = true;
                             Notify.Show("Mochila cheia!");
                             Core.GameAudio.Error(_context.Configuration);
                             return null;
                         }
-                        survival.Inventory.Add(item.Id, 1);
+
+                        if (duplicate && !Core.WeaponPolicy.IsAmmoBearingWeapon(hash))
+                            return InventoryLabels.DisplayName(item.Id) + " (já tem)";
+                        if (duplicate && ammo > 0)
+                            return "+" + ammo + " " + InventoryLabels.DisplayName(Core.AmmoCaliberPolicy.ResolveAmmoId(item.Id));
+                        if (duplicate)
+                            return InventoryLabels.DisplayName(item.Id) + " (já tem)";
+                        return InventoryLabels.DisplayName(item.Id)
+                            + (ammo > 0 ? " (+" + ammo + " balas)" : string.Empty);
+                    }
+                case LootKind.Ammo:
+                    {
+                        string canonicalAmmo = Core.AmmoCaliberPolicy.NormalizeAmmoId(item.Id);
+                        string targetKey;
+                        if (Core.AmmoCaliberPolicy.IsCanonicalCaliber(canonicalAmmo))
+                        {
+                            targetKey = canonicalAmmo;
+                        }
+                        else
+                        {
+                            string weaponName = LootItem.AmmoWeaponName(item.Id);
+                            if (!TryParseWeapon(weaponName, out var hash) || !Core.WeaponPolicy.IsAmmoBearingWeapon(hash)) return null;
+                            targetKey = Core.AmmoCaliberPolicy.ResolveAmmoId(weaponName);
+                        }
+                        int ammo = AmmoFor(targetKey);
+                        if (survival == null) return null;
+                        if (!survival.TryStoreWeaponAmmo(targetKey, ammo))
+                        {
+                            full = true;
+                            Notify.Show("Mochila cheia!");
+                            Core.GameAudio.Error(_context.Configuration);
+                            return null;
+                        }
+                        return "+" + ammo + " " + InventoryLabels.DisplayName(targetKey);
+                    }
+                default:
+                    {
+                        if (survival == null) return null;
+                        // Ouro e carteira: sem peso, sem limite de stack (acumulável livremente).
+                        bool isWallet = string.Equals(item.Id, "GOLD", StringComparison.OrdinalIgnoreCase);
+                        if (!isWallet && survival.Inventory.Get(item.Id) >= survival.Inventory.MaxPerItem)
+                        {
+                            full = true;
+                            Notify.Show("Mochila cheia!");
+                            Core.GameAudio.Error(_context.Configuration);
+                            return null;
+                        }
+                        // Bloqueio por peso total: não deixa carregar além da capacidade.
+                        var newTotalKg = InventoryWeight.TotalKg(survival.Inventory.Counts, survival.EquipmentSlots)
+                            + InventoryWeight.UnitKg(item.Id);
+                        if (newTotalKg > survival.EffectiveCapacityKg)
+                        {
+                            full = true;
+                            Notify.Show("Mochila cheia (peso)!");
+                            Core.GameAudio.Error(_context.Configuration);
+                            return null;
+                        }
+                        if (isWallet)
+                        {
+                            survival.Inventory.AddWithMaximum(item.Id, 1, int.MaxValue);
+                        }
+                        else
+                        {
+                            survival.Inventory.Add(item.Id, 1);
+                        }
                         return "+1 " + InventoryLabels.DisplayName(item.Id);
                     }
             }
@@ -646,6 +926,11 @@ namespace Extinction.Loot
         public long LastLootedMs(int pedHandle)
         {
             return _lootedPedMs.TryGetValue(pedHandle, out var ms) ? ms : 0;
+        }
+
+        public bool TryGetLastLootedMs(int pedHandle, out long lootedMs)
+        {
+            return _lootedPedMs.TryGetValue(pedHandle, out lootedMs);
         }
 
         /// <summary>
@@ -678,6 +963,9 @@ namespace Extinction.Loot
                     break;
                 case LootSourceKind.Spot:
                     if (source.Spot != null) _spotNextMs[source.Spot.Name] = nowMs + source.Spot.CooldownMs;
+                    break;
+                case LootSourceKind.Shelf:
+                    if (!string.IsNullOrEmpty(source.ShelfKey)) _lootedShelfKeys.Add(source.ShelfKey);
                     break;
             }
         }
@@ -737,16 +1025,20 @@ namespace Extinction.Loot
         {
             if (item == null) return false;
             if (item.Kind == LootKind.Weapon) return TryParseWeapon(item.Id, out _);
-            if (item.Kind == LootKind.Ammo) return TryParseWeapon(LootItem.AmmoWeaponName(item.Id), out _);
+            if (item.Kind == LootKind.Ammo)
+                return Core.AmmoCaliberPolicy.IsCanonicalCaliber(Core.AmmoCaliberPolicy.NormalizeAmmoId(item.Id))
+                    || TryParseWeapon(LootItem.AmmoWeaponName(item.Id), out _);
             return true;
         }
 
         private readonly HashSet<string> _warnedAmmo = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        private int AmmoFor(string weaponName)
+        private int AmmoFor(string weaponOrCaliber)
         {
-            if (_ammoPerFind.TryGetValue(weaponName, out var ammo) && ammo > 0) return ammo;
-            if (_warnedAmmo.Add(weaponName)) Logger.Debug("Ammo table missing '{0}'; using default {1}.", weaponName, _defaultAmmo);
+            if (_ammoPerFind.TryGetValue(weaponOrCaliber, out var ammo) && ammo > 0) return ammo;
+            string caliberKey = Core.AmmoCaliberPolicy.GetCaliberKey(weaponOrCaliber);
+            if (!string.IsNullOrEmpty(caliberKey) && _ammoPerFind.TryGetValue(caliberKey, out ammo) && ammo > 0) return ammo;
+            if (_warnedAmmo.Add(weaponOrCaliber)) Logger.Debug("Ammo table missing '{0}'; using default {1}.", weaponOrCaliber, _defaultAmmo);
             return _defaultAmmo;
         }
 
@@ -793,7 +1085,9 @@ namespace Extinction.Loot
             {
                 var progression = _context.Services.Resolve<Progression.ProgressionManager>();
                 if (progression == null) return 0;
-                return (int)Math.Floor(progression.SkillBonus(Progression.SkillId.Scavenging) * 2.0);
+                double chance = Progression.ProgressionPolicy.ScavengingBonusRollChance(
+                    progression.SkillBonus(Progression.SkillId.Scavenging));
+                return chance > 0.0 && _rng.NextDouble() < chance ? 1 : 0;
             }
             catch { return 0; }
         }
@@ -808,14 +1102,9 @@ namespace Extinction.Loot
             catch { return null; }
         }
 
-        private static void DrawPrompt(string label)
+        private void DrawPrompt(string label)
         {
-            try
-            {
-                var txt = new TextElement(label, new PointF(640f, 600f), 0.35f, Color.FromArgb(255, 240, 240, 240), GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                txt.Draw();
-            }
-            catch { }
+            MenuChrome.DrawPrompt(_theme, label, new PointF(640f, 600f), 0.35f);
         }
 
         private static WorldPosition ToWorld(Vector3 v)
@@ -829,6 +1118,8 @@ namespace Extinction.Loot
             public Ped Ped;
             public Vehicle Vehicle;
             public LootSpot Spot;
+            public Prop Shelf;
+            public string ShelfKey;
             public string Table;
             public string Label;
             public string Anim;
@@ -838,7 +1129,8 @@ namespace Extinction.Loot
         {
             Corpse = 0,
             Vehicle = 1,
-            Spot = 2
+            Spot = 2,
+            Shelf = 3
         }
 
         public LootSpot FindSpot(string name)
@@ -922,6 +1214,12 @@ namespace Extinction.Loot
             return best != null ? (WorldPosition?)best.Position : null;
         }
 
-        public void Shutdown() { }
+        public void Shutdown()
+        {
+            _lootedShelfKeys.Clear();
+            _nearestShelf = null;
+            _nearestShelfKey = null;
+            _nearestShelfDist = float.MaxValue;
+        }
     }
 }

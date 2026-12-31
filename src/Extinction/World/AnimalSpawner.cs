@@ -41,6 +41,19 @@ namespace Extinction.World
         {
             var cfg = _context.Configuration;
             _enabled = cfg.GetBool("Hunt", "Enabled", true);
+
+            // Dead world takes precedence: no animal spawning while the world
+            // is being emptied.
+            try
+            {
+                var deadWorld = _context.Services.Resolve<World.ApocalypseProfile>();
+                if (deadWorld != null && deadWorld.IsDeadWorldActive)
+                {
+                    _enabled = false;
+                    Logger.Info("Animal spawner disabled: dead world is active.");
+                }
+            }
+            catch { }
             _despawnDistance = Math.Max(50f, (float)cfg.GetDouble("Hunt", "DespawnDistance", 200.0));
             _respawnMs = Math.Max(10000, cfg.GetInt("Hunt", "RespawnMs", 60000));
 

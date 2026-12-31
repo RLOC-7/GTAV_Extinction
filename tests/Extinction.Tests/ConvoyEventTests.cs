@@ -49,6 +49,13 @@ namespace Extinction.Tests
             public int PedsReleased;
             public readonly List<string> Notified = new List<string>();
             public readonly List<string> Cues = new List<string>();
+            public HostileMotorizedTuning HostileTuning = new HostileMotorizedTuning();
+            public WorldPosition PedPosResult = new WorldPosition(5000f, 5000f, 30f);
+            public bool PedInCombat;
+            public int PedBlipsCreated;
+            public int EscortBlipsCreated;
+            public int GroupsBound;
+            public readonly List<int> BlipAlphas = new List<int>();
 
             long IConvoyWorld.GetLifeMs() => LifeMs;
             ConvoyUpdateTuning IConvoyWorld.GetUpdateTuning() => Tuning;
@@ -101,13 +108,19 @@ namespace Extinction.Tests
                 return Token<Blip>();
             }
 
+            Blip IConvoyWorld.CreateHostileVehicleBlip(Vehicle veh)
+            {
+                EscortBlipsCreated++;
+                BlipsCreated++;
+                return Token<Blip>();
+            }
+
             void IConvoyWorld.DeleteBlip(Blip blip) => BlipsDeleted++;
             bool IConvoyWorld.ExistsVehicle(Vehicle veh) => VehicleExists;
             bool IConvoyWorld.IsAliveVehicle(Vehicle veh) => VehicleAlive;
             bool IConvoyWorld.IsVehicleGone(Vehicle veh) => VehicleGone;
             WorldPosition IConvoyWorld.VehiclePos(Vehicle veh) => VehiclePosResult;
             bool IConvoyWorld.IsAlivePed(Ped ped) => PedAlive(ped);
-            bool IConvoyWorld.IsInVehicle(Ped ped) => InVehicle;
             void IConvoyWorld.DismountPed(Ped ped) => Dismounts++;
             void IConvoyWorld.CombatPed(Ped ped, Ped target) => Combats++;
 
@@ -126,6 +139,22 @@ namespace Extinction.Tests
             void IConvoyWorld.ReleasePed(Ped ped) => PedsReleased++;
             void IConvoyWorld.Notify(string text) => Notified.Add(text);
             void IConvoyWorld.Cue(string sound, string soundSet) => Cues.Add(sound + "@" + soundSet);
+
+            HostileMotorizedTuning IHostileMotorizedWorld.GetHostileTuning() => HostileTuning;
+            Blip IHostileMotorizedWorld.CreatePedBlip(Ped ped)
+            {
+                PedBlipsCreated++;
+                return Token<Blip>();
+            }
+            void IHostileMotorizedWorld.SetBlipAlpha(Blip blip, int alpha) => BlipAlphas.Add(alpha);
+            void IHostileMotorizedWorld.BindHostileGroup(Ped leader, IReadOnlyList<Ped> members, int maxMembers)
+            {
+                GroupsBound++;
+            }
+            void IHostileMotorizedWorld.ReleaseHostileGroup(Ped leader) { }
+            bool IHostileMotorizedWorld.IsInVehicle(Ped ped) => InVehicle;
+            bool IHostileMotorizedWorld.IsInCombat(Ped ped) => PedInCombat;
+            WorldPosition IHostileMotorizedWorld.PedPos(Ped ped) => PedPosResult;
         }
 
         private static GameContext CreateContext()
@@ -367,6 +396,94 @@ namespace Extinction.Tests
             Assert.Equal(0, ev.ActiveCount);
             Assert.Equal(2, world.VehiclesDeleted);
             Assert.Equal(4, world.PedsReleased);
+        }
+
+        [Fact]
+        public void HostileConvoyBlipsWaitForRevealAndTrackAlpha()
+        {
+            var world = new FakeWorld
+            {
+                InVehicle = true,
+                HostileTuning = new HostileMotorizedTuning { BlipEnabled = true, PedGroupMax = 4 }
+            };
+            var ev = Create(world);
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+            Assert.Equal(4, world.PedBlipsCreated);
+            Assert.Equal(2, world.GroupsBound);
+            Assert.Equal(0, world.EscortBlipsCreated);
+            Assert.Equal(0, world.BlipsCreated);
+            Assert.NotEmpty(world.BlipAlphas);
+            Assert.All(world.BlipAlphas, a => Assert.Equal(0, a));
+
+            ev.Update(null, PlayerPos, 1000);
+            Assert.Equal(0, world.EscortBlipsCreated);
+            Assert.Equal(0, world.BlipsCreated);
+
+            world.VehiclePosResult = new WorldPosition(120f, 0f, 30f);
+            ev.Update(null, PlayerPos, 2000);
+            Assert.Equal(1, world.EscortBlipsCreated);
+            Assert.Equal(2, world.BlipsCreated);
+            Assert.Contains(255, world.BlipAlphas);
+            Assert.Contains(0, world.BlipAlphas);
+
+            world.BlipAlphas.Clear();
+            world.InVehicle = false;
+            ev.Update(null, PlayerPos, 3000);
+            Assert.NotEmpty(world.BlipAlphas);
+            Assert.All(world.BlipAlphas, a => Assert.Equal(255, a));
+        }
+
+        [Fact]
+        public void HostileConvoyDeleteRangeSkipsPedsInVehicle()
+        {
+            var world = new FakeWorld
+            {
+                InVehicle = true,
+                HostileTuning = new HostileMotorizedTuning { DeleteRangeM = 100f },
+                PedPosResult = new WorldPosition(500f, 0f, 30f)
+            };
+            var ev = Create(world);
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+
+            ev.Update(null, PlayerPos, 1000);
+            Assert.Equal(1, ev.ActiveCount);
+            Assert.Equal(0, world.PedsReleased);
+        }
+
+        [Fact]
+        public void HostileConvoyDeleteRangeRemovesOnFootPeds()
+        {
+            var world = new FakeWorld
+            {
+                HostileTuning = new HostileMotorizedTuning { DeleteRangeM = 100f },
+                PedPosResult = new WorldPosition(500f, 0f, 30f)
+            };
+            var ev = Create(world);
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+
+            ev.Update(null, PlayerPos, 1000);
+            Assert.Equal(0, ev.ActiveCount);
+            Assert.Equal(4, world.PedsReleased);
+        }
+
+        [Fact]
+        public void HostileConvoyRetaskSkipsCombatDriver()
+        {
+            var world = new FakeWorld
+            {
+                PedInCombat = true,
+                VehiclePosResult = new WorldPosition(5000f, 5000f, 30f)
+            };
+            var ev = Create(world);
+            Assert.True(ev.Fire(null, PlayerPos, 0));
+            Assert.Equal(2, world.DriveTos);
+
+            ev.Update(null, PlayerPos, 6000);
+            Assert.Equal(2, world.DriveTos);
+
+            world.PedInCombat = false;
+            ev.Update(null, PlayerPos, 12000);
+            Assert.Equal(4, world.DriveTos);
         }
 
         [Fact]

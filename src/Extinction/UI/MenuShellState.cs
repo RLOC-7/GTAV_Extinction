@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace Extinction.UI
 {
     /// <summary>
-    /// Pure visibility protocol shared by the LemonUI menus (F9 admin,
-    /// F10 system): exactly one menu visible, the parent hides while a
+    /// Pure visibility protocol shared by the LemonUI F10 menu tree:
+    /// exactly one menu visible, the parent hides while a
     /// submenu is open and restores when the last submenu closes. The
     /// adapters (which own the real LemonUI objects) apply visibility and
     /// gate external hide-alls through their own suppress flag; they also

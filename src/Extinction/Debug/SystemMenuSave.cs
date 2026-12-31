@@ -15,8 +15,72 @@ namespace Extinction.Debug
         /// </summary>
         public static bool TryParse(string text, bool defaultInfection, bool defaultBlackout, out bool infection, out bool blackout)
         {
+            return TryParse(text, defaultInfection, defaultBlackout, false, false, false, out infection, out blackout, out _, out _, out _);
+        }
+
+        public static bool TryParse(
+            string text,
+            bool defaultInfection,
+            bool defaultBlackout,
+            out bool infection,
+            out bool blackout,
+            out bool buildEditMode,
+            out bool freemodeEnabled,
+            out bool freemodeAutoRestore)
+        {
+            return TryParse(
+                text, defaultInfection, defaultBlackout, false,
+                false, false, out infection, out blackout, out buildEditMode, out freemodeEnabled, out freemodeAutoRestore);
+        }
+
+        public static bool TryParse(
+            string text,
+            bool defaultInfection,
+            bool defaultBlackout,
+            bool defaultBuildEditMode,
+            out bool infection,
+            out bool blackout,
+            out bool buildEditMode,
+            out bool freemodeEnabled,
+            out bool freemodeAutoRestore)
+        {
+            return TryParse(
+                text, defaultInfection, defaultBlackout, defaultBuildEditMode,
+                false, false, out infection, out blackout, out buildEditMode, out freemodeEnabled, out freemodeAutoRestore);
+        }
+
+        public static bool TryParse(
+            string text,
+            bool defaultInfection,
+            bool defaultBlackout,
+            bool defaultBuildEditMode,
+            out bool infection,
+            out bool blackout,
+            out bool buildEditMode)
+        {
+            return TryParse(
+                text, defaultInfection, defaultBlackout, defaultBuildEditMode,
+                false, false, out infection, out blackout, out buildEditMode, out _, out _);
+        }
+
+        public static bool TryParse(
+            string text,
+            bool defaultInfection,
+            bool defaultBlackout,
+            bool defaultBuildEditMode,
+            bool defaultFreemodeEnabled,
+            bool defaultFreemodeAutoRestore,
+            out bool infection,
+            out bool blackout,
+            out bool buildEditMode,
+            out bool freemodeEnabled,
+            out bool freemodeAutoRestore)
+        {
             infection = defaultInfection;
             blackout = defaultBlackout;
+            buildEditMode = defaultBuildEditMode;
+            freemodeEnabled = defaultFreemodeEnabled;
+            freemodeAutoRestore = defaultFreemodeAutoRestore;
             if (string.IsNullOrWhiteSpace(text)) return false;
 
             bool found = false;
@@ -46,6 +110,21 @@ namespace Extinction.Debug
                     blackout = ParseBool(value, blackout);
                     found = true;
                 }
+                else if (key.Equals("BuildEditMode", StringComparison.OrdinalIgnoreCase))
+                {
+                    buildEditMode = ParseBool(value, buildEditMode);
+                    found = true;
+                }
+                else if (key.Equals("FreemodeEnabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    freemodeEnabled = ParseBool(value, freemodeEnabled);
+                    found = true;
+                }
+                else if (key.Equals("FreemodeAutoRestore", StringComparison.OrdinalIgnoreCase))
+                {
+                    freemodeAutoRestore = ParseBool(value, freemodeAutoRestore);
+                    found = true;
+                }
             }
 
             return found;
@@ -54,9 +133,22 @@ namespace Extinction.Debug
         /// <summary>Formats the sidecar text (caller prepends the save version).</summary>
         public static string Format(bool infection, bool blackout)
         {
+            return Format(infection, blackout, false, false, false);
+        }
+
+        public static string Format(bool infection, bool blackout, bool buildEditMode)
+        {
+            return Format(infection, blackout, buildEditMode, false, false);
+        }
+
+        public static string Format(bool infection, bool blackout, bool buildEditMode, bool freemodeEnabled, bool freemodeAutoRestore)
+        {
             return "[System]\r\n"
                 + "Infection=" + (infection ? "true" : "false") + "\r\n"
-                + "Blackout=" + (blackout ? "true" : "false") + "\r\n";
+                + "Blackout=" + (blackout ? "true" : "false") + "\r\n"
+                + "BuildEditMode=" + (buildEditMode ? "true" : "false") + "\r\n"
+                + "FreemodeEnabled=" + (freemodeEnabled ? "true" : "false") + "\r\n"
+                + "FreemodeAutoRestore=" + (freemodeAutoRestore ? "true" : "false") + "\r\n";
         }
 
         public static bool ParseBool(string raw, bool fallback)
