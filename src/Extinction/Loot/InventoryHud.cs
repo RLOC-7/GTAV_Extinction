@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using Extinction.Core;
 using Extinction.Survival;
+using Extinction.Progression;
 using Extinction.UI;
 using GTA;
 using GTA.Native;
@@ -75,8 +76,8 @@ namespace Extinction.Loot
         private int _gridCols = 5;
         private int _gridRows = 3;
         private string _rankDir;
-        private readonly ItemIconCache _icons = new ItemIconCache();
-
+        private string _rankIconPath;
+        private int _cachedRankLevel = -1;
         private const int CraftGridRows = CraftRows;
 
         private readonly RectangleF[] _frontendTabs = new RectangleF[4];
@@ -224,7 +225,6 @@ namespace Extinction.Loot
             _achView.PageSize = AchRows;
             _theme = MenuTheme.FromConfig(cfg);
             _rankDir = ResolveRankDir();
-            _icons.SetDirectory(ResolveItemsDir());
             _frontendIcons.SetDirectory(ResolveItemsDir());
             Logger.Info("Inventory HUD initialized (grid={0}x{1}).", _gridCols, _gridRows);
         }
@@ -248,6 +248,35 @@ namespace Extinction.Loot
             }
             catch { }
             return null;
+        }
+
+        private string RankIconPath(int level)
+        {
+            try
+            {
+                if (level == _cachedRankLevel && !string.IsNullOrEmpty(_rankIconPath))
+                    return _rankIconPath;
+
+                _cachedRankLevel = level;
+                _rankIconPath = null;
+
+                if (string.IsNullOrEmpty(_rankDir)) return null;
+
+                int maxRank = 0;
+                foreach (var file in System.IO.Directory.GetFiles(_rankDir, "rank_*.png"))
+                {
+                    var name = System.IO.Path.GetFileNameWithoutExtension(file);
+                    if (name.StartsWith("rank_", System.StringComparison.OrdinalIgnoreCase)
+                        && int.TryParse(name.Substring(5), out var r))
+                        maxRank = Math.Max(maxRank, r);
+                }
+
+                int rank = Math.Max(1, Math.Min(maxRank > 0 ? maxRank : level, level));
+                var candidate = System.IO.Path.Combine(_rankDir, "rank_" + rank + ".png");
+                _rankIconPath = System.IO.File.Exists(candidate) ? candidate : null;
+                return _rankIconPath;
+            }
+            catch { return null; }
         }
 
         public void Toggle()
@@ -465,7 +494,7 @@ namespace Extinction.Loot
             DisableGameplayControls();
             RefreshIfDirty();
             PollRepeat(Environment.TickCount);
-            UpdateFrontendLayout();
+            UpdateFrontendLayout(Environment.TickCount);
             HandleFrontendPointer();
             DrawFrontend();
             Hud.CursorSprite = CursorSprite.Normal;
@@ -490,9 +519,9 @@ namespace Extinction.Loot
             Game.DisableControlThisFrame(GTA.Control.CursorAccept);
         }
 
-        private void UpdateFrontendLayout()
+        private void UpdateFrontendLayout(long nowMs)
         {
-            UpdateFrontendLayoutCore();
+            UpdateFrontendLayoutCore(nowMs);
 
             float tabX = 20f;
             float[] tabWidths = { 92f, 72f, 72f, 110f };
@@ -948,8 +977,8 @@ namespace Extinction.Loot
             {
                 bool selected = _tab == NavigationTabs[i];
                 bool hovered = _frontendTabs[i].Contains(cursor);
-                if (selected) FrontendRectDraw(_frontendTabs[i], Color.FromArgb(255, 34, 38, 45));
-                else if (hovered) FrontendRectDraw(_frontendTabs[i], Color.FromArgb(40, 255, 255, 255));
+                if (selected) FrontendRectDraw(_frontendTabs[i], FrontTabSelectedBg);
+                else if (hovered) FrontendRectDraw(_frontendTabs[i], FrontBarBg);
                 FrontendText(NavigationLabels[i], _frontendTabs[i].X + _frontendTabs[i].Width / 2f, _frontendTabs[i].Y + 5f * _frontendScale,
                     0.27f, selected ? _theme.Text : _theme.Muted, Font.ChaletLondon, Alignment.Center);
             }
@@ -969,7 +998,7 @@ namespace Extinction.Loot
                 _frontendOriginX + 20f * _frontendScale, _frontendOriginY + 60f * _frontendScale, 0.24f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
             FrontendText($"{weight:0.00} / {capacity:0} kg", _frontendOriginX + 840f * _frontendScale, _frontendOriginY + 20f * _frontendScale, 0.27f,
                 ratio > 1f ? FrontHealth : _theme.Text, Font.ChaletLondon, Alignment.Right);
-            FrontendRectDraw(FrontendRect(600f, 46f, 240f, 8f), Color.FromArgb(40, 255, 255, 255));
+            FrontendRectDraw(FrontendRect(600f, 46f, 240f, 8f), FrontBarBg);
             FrontendRectDraw(FrontendRect(600f, 46f, 240f * Clamp01(ratio), 8f), ratio > 1f ? FrontHealth : _theme.Accent);
 
             FrontendRectDraw(FrontendRect(16f, 88f, 578f, 40f), FrontInner);
@@ -1101,6 +1130,7 @@ namespace Extinction.Loot
             var config = progression.Config;
             FrontendText($"PONTOS LIVRES: {state.FreePoints}  ·  XP: {state.TotalXp}", _frontendOriginX + 840f * _frontendScale,
                 _frontendOriginY + 22f * _frontendScale, 0.26f, state.FreePoints > 0 ? FrontStamina : _theme.Muted, Font.ChaletLondon, Alignment.Right);
+
             FrontendText("Skills vanilla GTA + sentidos de sobrevivência.",
                 _frontendOriginX + 20f * _frontendScale, _frontendOriginY + 58f * _frontendScale, 0.22f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
 
@@ -1132,16 +1162,54 @@ namespace Extinction.Loot
             float x = FrontendLeftWidth + FrontendGap + 16f;
             FrontendText("DETALHES DA SKILL", _frontendOriginX + x * _frontendScale, _frontendOriginY + 18f * _frontendScale,
                 0.39f, _theme.Text, Font.ChaletComprimeCologne, Alignment.Left);
+
+            // Patente do jogador (nível + ícone de rank) dentro do quadro de detalhes.
+            int playerLevel = state.Level;
+            string rankIcon = RankIconPath(playerLevel);
+            float rankIconX = _frontendOriginX + x * _frontendScale;
+            float rankIconY = _frontendOriginY + 80f * _frontendScale;
+            float rankTextX = rankIconX;
+            if (!string.IsNullOrEmpty(rankIcon))
+            {
+                // Ícone do rank alinhado imediatamente à esquerda de "Nv {level}".
+                // Tamanho reduzido para caber dentro da largura do painel direito
+                // (FrontendRightWidth = 360) sem passar para fora do escopo.
+                float iconSize = 36f * _frontendScale;
+                _frontendIcons.DrawScaled(rankIcon,
+                    rankIconX * FrontendToSpriteScale,
+                    rankIconY * FrontendToSpriteScale,
+                    iconSize * FrontendToSpriteScale,
+                    _theme.Text);
+                FrontendText($"Nv {playerLevel}", rankIconX + iconSize + 12f * _frontendScale,
+                    rankIconY + iconSize / 2f - 8f * _frontendScale, 0.55f, _theme.Text, Font.ChaletComprimeCologne, Alignment.Left);
+                rankTextX = rankIconX + iconSize + 12f * _frontendScale;
+            }
+            else
+            {
+                FrontendText($"Nv {playerLevel}", rankIconX, rankIconY + 8f * _frontendScale, 0.55f, _theme.Text, Font.ChaletComprimeCologne, Alignment.Left);
+            }
+
+            // Barra de progresso para o próximo nível.
+            var lp = ProgressionPolicy.GetLevelProgress(state, config);
+            float barX = rankTextX;
+            float barY = rankIconY + 56f * _frontendScale;
+            float barW = 200f * _frontendScale;
+            float barH = 10f * _frontendScale;
+            FrontendRectDraw(new RectangleF(barX, barY, barW, barH), FrontBarBg);
+            FrontendRectDraw(new RectangleF(barX, barY, barW * (float)lp.Fraction, barH), _theme.Accent);
+            FrontendText($"XP p/ próximo nível: {lp.Into}/{lp.Needed}", barX, barY + barH + 4f * _frontendScale,
+                0.19f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
+
             FrontendText(Progression.SkillLabels.DisplayName(selectedSkill), _frontendOriginX + x * _frontendScale,
-                _frontendOriginY + 82f * _frontendScale, 0.46f, _theme.Text, Font.ChaletComprimeCologne, Alignment.Left);
+                _frontendOriginY + 180f * _frontendScale, 0.46f, _theme.Text, Font.ChaletComprimeCologne, Alignment.Left);
             FrontendText($"Nível {selectedLevel}/{config.SkillMax}", _frontendOriginX + x * _frontendScale,
-                _frontendOriginY + 120f * _frontendScale, 0.25f, _theme.Accent, Font.ChaletLondon, Alignment.Left);
+                _frontendOriginY + 220f * _frontendScale, 0.25f, _theme.Accent, Font.ChaletLondon, Alignment.Left);
             FrontendText(Progression.SkillLabels.Effect(selectedSkill), _frontendOriginX + x * _frontendScale,
-                _frontendOriginY + 164f * _frontendScale, 0.25f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
+                _frontendOriginY + 264f * _frontendScale, 0.25f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
             FrontendText($"Bonus atual  +{progression.SkillBonus(selectedSkill):P0}", _frontendOriginX + x * _frontendScale,
-                _frontendOriginY + 272f * _frontendScale, 0.23f, _theme.Text, Font.ChaletLondon, Alignment.Left);
+                _frontendOriginY + 312f * _frontendScale, 0.23f, _theme.Text, Font.ChaletLondon, Alignment.Left);
             FrontendText($"Pontos livres  {state.FreePoints}", _frontendOriginX + x * _frontendScale,
-                _frontendOriginY + 300f * _frontendScale, 0.23f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
+                _frontendOriginY + 340f * _frontendScale, 0.23f, _theme.Muted, Font.ChaletLondon, Alignment.Left);
             FrontendAction(_frontendSkillAction, canUpgrade ? "Melhorar (1 ponto)" : selectedLevel >= config.SkillMax ? "Nível máximo" : "Sem pontos",
                 canUpgrade, _frontendSkillAction.Contains(FrontendCursor()));
             FrontendText("Clique para selecionar · Enter para melhorar · C troca aba",
@@ -1279,7 +1347,7 @@ namespace Extinction.Loot
                 selectedDone ? FrontStamina : _theme.Muted, Font.ChaletLondon, Alignment.Left);
             FrontendText($"{selectedProgress.Current}/{selectedProgress.Target}",
                 _frontendOriginX + x * _frontendScale, _frontendOriginY + 356f * _frontendScale, 0.26f, _theme.Text, Font.ChaletLondon, Alignment.Left);
-            FrontendRectDraw(FrontendRect(x, 392f, 328f, 8f), Color.FromArgb(40, 255, 255, 255));
+            FrontendRectDraw(FrontendRect(x, 392f, 328f, 8f), FrontBarBg);
             FrontendRectDraw(FrontendRect(x, 392f, 328f * (float)selectedProgress.Fraction, 8f), FrontStamina);
         }
 
@@ -1308,48 +1376,6 @@ namespace Extinction.Loot
                 case InventoryItemType.Material: return "Material";
                 case InventoryItemType.Quest: return "Missão";
                 default: return "Outro";
-            }
-        }
-
-        private void DrawInlineTabs()
-        {
-            var theme = _theme;
-            float scale = theme.Scale;
-            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, scale);
-            float gap = 6f * scale;
-            float x = panel.X + 25f * scale;
-            float y = panel.Y + 46f * scale;
-            float height = 12f * scale;
-            float width = (panel.Width - 50f * scale - gap * (NavigationTabs.Length - 1)) / NavigationTabs.Length;
-
-            for (int i = 0; i < NavigationTabs.Length; i++)
-            {
-                bool selected = _tab == NavigationTabs[i];
-                float tabX = x + i * (width + gap);
-                var background = selected
-                    ? Color.FromArgb(245, 34, 38, 45)
-                    : Color.FromArgb(220, 12, 14, 17);
-                try
-                {
-                    new ContainerElement(new PointF(tabX, y), new SizeF(width, height), background).Draw();
-                    if (selected)
-                    {
-                        new ContainerElement(
-                            new PointF(tabX, y + height - 2f * scale),
-                            new SizeF(width, 2f * scale),
-                            theme.Accent).Draw();
-                    }
-                    new TextElement(
-                        NavigationLabels[i],
-                        new PointF(tabX + width / 2f, y + 2f * scale),
-                        0.16f * scale,
-                        selected ? theme.Text : theme.Muted,
-                        GTA.UI.Font.ChaletLondon,
-                        Alignment.Center,
-                        false,
-                        true).Draw();
-                }
-                catch { }
             }
         }
 
@@ -1478,573 +1504,6 @@ namespace Extinction.Loot
             else { _gridView.Clamp(_items.Count); _craftView.Clamp(_basicRecipes.Count); }
         }
 
-        private void DrawGrid()
-        {
-            var theme = _theme;
-            float s = theme.Scale;
-            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
-
-            var invMgr = InventoryManager();
-            var survival = Survival();
-            double totalKg = invMgr != null ? invMgr.CurrentWeightKg : (survival != null ? InventoryWeight.TotalKg(survival.Inventory.Counts, survival.EquipmentSlots) : 0.0);
-            int bonus = invMgr != null ? invMgr.BackpackBonus : (survival != null ? survival.BackpackBonus : 0);
-            double capKg = invMgr != null ? invMgr.CapacityKg : (survival != null ? survival.EffectiveCapacityKg : InventoryWeight.CapacityKg(bonus, false));
-            double frac = InventoryWeight.Fraction(totalKg, capKg);
-
-            int pages = Math.Max(1, _gridView.PageCount(_items.Count));
-            string subtitle = $"PESO: {totalKg:F1} / {capKg:F1} kg";
-            string footer = $"Setas navegam | PgUp/PgDn paginas | Enter usa/equipa | Shift+1-5 atribui/remove | 1-5 usa | C abas";
-            MenuChrome.DrawPanel(theme, panel, "MOCHILA", subtitle, footer);
-
-            float barW = 150f * s;
-            float barH = 8f * s;
-            float barX = panel.X + panel.Width - 25f * s - barW;
-            float barY = panel.Y + 36f * s;
-            try
-            {
-                new ContainerElement(new PointF(barX, barY), new SizeF(barW, barH), theme.Slot).Draw();
-                float fillW = barW * (float)Math.Min(1.0, frac);
-                if (fillW > 0.5f)
-                {
-                    var fillColor = frac > 1.0 ? theme.Danger : theme.Accent;
-                    new ContainerElement(new PointF(barX, barY), new SizeF(fillW, barH), fillColor).Draw();
-                }
-            }
-            catch { }
-
-            float margin = 25f * s;
-            float columnGap = 12f * s;
-            float equipmentWidth = 190f * s;
-            float labelY = panel.Y + 58f * s;
-            float gridY = panel.Y + 82f * s;
-            float bottom = panel.Y + panel.Height - 86f * s;
-            float gridHeight = bottom - gridY;
-            float equipmentX = panel.X + margin;
-            float inventoryX = equipmentX + equipmentWidth + columnGap;
-            float inventoryWidth = panel.X + panel.Width - margin - inventoryX;
-
-            var eqSlots = invMgr != null ? invMgr.EquipmentSlots : (survival != null ? survival.EquipmentSlots : null);
-            int equipped = 0;
-            if (eqSlots != null)
-                for (int i = 0; i < eqSlots.Count; i++)
-                    if (!eqSlots[i].IsEmpty) equipped++;
-            DrawLine($"EQUIPAMENTO {equipped}/{EquipmentSlotCount}", equipmentX + equipmentWidth / 2f, labelY, 0.19f * s, theme.Muted);
-            DrawLine("INVENTARIO", inventoryX + inventoryWidth / 2f, labelY, 0.19f * s, theme.Muted);
-            if (eqSlots != null)
-                DrawEquipmentSlots(theme, eqSlots, equipmentX, gridY, equipmentWidth, gridHeight, s);
-
-            float gap = 9f * s;
-            float slotSize = MenuGeometry.FitSlot(inventoryWidth, gridHeight, _gridCols, _gridRows, gap);
-            if (slotSize <= 0) return;
-
-            var cells = MenuGeometry.GridCells(inventoryX, gridY, _gridCols, _gridRows, slotSize, gap);
-            int start = _gridView.Page * _gridView.PageSize;
-            int visible = Math.Min(_gridView.PageSize, _items.Count - start);
-            if (visible < 0) visible = 0;
-
-            SlotGrid.Draw(theme, cells, visible > 0 && !_equipmentFocus ? _gridView.Cursor : -1);
-
-            if (_items.Count == 0)
-            {
-                DrawLine("Mochila vazia - saqueie com E", inventoryX + inventoryWidth / 2f, gridY + 25f * s, 0.22f * s, theme.Muted);
-                DrawQuickBar(theme, panel, s);
-                return;
-            }
-
-            float nameScale = 0.24f * s * (_gridCols > 5 ? 5f / _gridCols : 1f);
-            float iconSize = slotSize - 48f * s;
-            for (int i = 0; i < visible; i++)
-            {
-                var kv = _items[start + i];
-                var cell = cells[i];
-                if (iconSize > 0)
-                {
-                    var icon = ItemIcons.Resolve(kv.Key);
-                    if (icon != null)
-                    {
-                        _icons.Draw(icon,
-                            cell.X + (slotSize - iconSize) / 2f, cell.Y + 6f * s,
-                            iconSize, Color.FromArgb(255, 255, 255, 255));
-                    }
-                }
-
-                try
-                {
-                    var name = new TextElement(
-                        ShortCell(InventoryLabels.DisplayName(kv.Key)),
-                        new PointF(cell.X + 6f * s, cell.Y + slotSize - 38f * s),
-                        nameScale, theme.Text, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                    name.Draw();
-                    var count = new TextElement(
-                        "x" + kv.Value,
-                        new PointF(cell.X + 6f * s, cell.Y + slotSize - 20f * s),
-                        0.19f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                    count.Draw();
-                }
-                catch { }
-            }
-            DrawQuickBar(theme, panel, s);
-        }
-
-        private void DrawQuickBar(MenuTheme theme, RectangleF panel, float scale)
-        {
-            var survival = Survival();
-            if (survival == null) return;
-
-            float cellSize = 34f * scale;
-            float gap = 8f * scale;
-            float totalWidth = QuickSlotBar.SlotCount * cellSize + (QuickSlotBar.SlotCount - 1) * gap;
-            float x = panel.X + (panel.Width - totalWidth) / 2f;
-            float y = panel.Y + panel.Height - 72f * scale;
-
-            DrawLine("ACESSO RAPIDO", panel.X + panel.Width / 2f, y - 15f * scale, 0.16f * scale, theme.Muted);
-            for (int i = 0; i < QuickSlotBar.SlotCount; i++)
-            {
-                var cell = new RectangleF(x + i * (cellSize + gap), y, cellSize, cellSize);
-                string itemId = survival.GetQuickSlotItemId(i);
-                int count = string.IsNullOrEmpty(itemId) ? 0 : survival.Inventory.Get(itemId);
-                bool isEmpty = count <= 0;
-                try
-                {
-                    new ContainerElement(new PointF(cell.X, cell.Y), new SizeF(cell.Width, cell.Height), theme.Slot).Draw();
-                    new TextElement(
-                        (i + 1).ToString(),
-                        new PointF(cell.X + 4f * scale, cell.Y + 2f * scale),
-                        0.14f * scale,
-                        theme.Muted,
-                        GTA.UI.Font.ChaletLondon,
-                        Alignment.Left,
-                        false,
-                        true).Draw();
-                    string label = isEmpty ? "VAZIO" : InventoryLabels.Short(InventoryLabels.DisplayName(itemId), 8);
-                    new TextElement(
-                        label,
-                        new PointF(cell.X + cell.Width / 2f, cell.Y + cell.Height / 2f),
-                        0.13f * scale,
-                        isEmpty ? theme.Muted : theme.Text,
-                        GTA.UI.Font.ChaletLondon,
-                        Alignment.Center,
-                        false,
-                        true).Draw();
-                    if (!isEmpty)
-                    {
-                        new TextElement(
-                            "x" + count,
-                            new PointF(cell.X + cell.Width - 3f * scale, cell.Y + cell.Height - 12f * scale),
-                            0.12f * scale,
-                            theme.Muted,
-                            GTA.UI.Font.ChaletLondon,
-                            Alignment.Right,
-                            false,
-                            true).Draw();
-                    }
-                }
-                catch { }
-            }
-        }
-
-        private void DrawEquipmentSlots(MenuTheme theme, IReadOnlyList<EquipmentSlot> slots,
-            float x, float y, float width, float height, float scale)
-        {
-            float gap = 8f * scale;
-            int rows = (EquipmentSlotCount + EquipmentCols - 1) / EquipmentCols;
-            float cellSize = MenuGeometry.FitSlot(width, height, EquipmentCols, rows, gap);
-            if (cellSize <= 0f) return;
-
-            var cells = MenuGeometry.GridCells(x, y, EquipmentCols, rows, cellSize, gap);
-            SlotGrid.Draw(theme, cells, _equipmentCursor);
-            string[] slotLabels = { "Capacete", "Colete", "Arma 1", "Arma 2", "Pistola", "Faca", "Radio", "Mochila" };
-
-            for (int i = 0; i < Math.Min(EquipmentSlotCount, cells.Length); i++)
-            {
-                var cell = cells[i];
-                var equipSlot = slots[i];
-                try
-                {
-                    new ContainerElement(new PointF(cell.X, cell.Y), new SizeF(cellSize, cellSize), theme.Slot).Draw();
-                    if (_equipmentCursor == i)
-                        new ContainerElement(new PointF(cell.X, cell.Y), new SizeF(cellSize, cellSize), theme.Selection).Draw();
-
-                    new TextElement(slotLabels[i],
-                        new PointF(cell.X + 5f * scale, cell.Y + 4f * scale),
-                        0.16f * scale, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true).Draw();
-
-                    if (equipSlot.IsEmpty)
-                    {
-                        new TextElement("VAZIO",
-                            new PointF(cell.X + cell.Width / 2f, cell.Y + cell.Height / 2f),
-                            0.16f * scale, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Center, false, true).Draw();
-                        continue;
-                    }
-
-                    float iconSize = Math.Min(cell.Width - 12f * scale, cell.Height * 0.42f);
-                    var icon = ItemIcons.Resolve(equipSlot.ItemId);
-                    if (icon != null && iconSize > 0f)
-                    {
-                        _icons.Draw(icon,
-                            cell.X + (cell.Width - iconSize) / 2f,
-                            cell.Y + (cell.Height - iconSize) / 2f - 3f * scale,
-                            iconSize, Color.FromArgb(255, 255, 255, 255));
-                    }
-
-                    new TextElement(InventoryLabels.Short(InventoryLabels.DisplayName(equipSlot.ItemId), 10),
-                        new PointF(cell.X + cell.Width / 2f, cell.Y + cell.Height - 17f * scale),
-                        0.15f * scale, theme.Text, GTA.UI.Font.ChaletLondon, Alignment.Center, false, true).Draw();
-                }
-                catch { }
-            }
-        }
-
-        private void DrawCraft()
-        {
-            var survival = Survival();
-            var theme = _theme;
-            float s = theme.Scale;
-            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
-
-            int craftPages = Math.Max(1, _craftView.PageCount(_basicRecipes.Count));
-            MenuChrome.DrawPanel(theme, panel, "FABRICAR", $"Pag {_craftView.Page + 1}/{craftPages}", "Setas navega | PgUp/PgDn pagina | Enter fabrica | C mochila");
-
-            if (_basicRecipes.Count == 0)
-            {
-                DrawLine("Sem receitas basicas", panel.X + panel.Width / 2f, panel.Y + 64f * s, 0.25f * s, theme.Muted);
-                return;
-            }
-
-            float gap = 15f * s;
-            float ox = panel.X + 25f * s;
-            float oy = panel.Y + 64f * s;
-            float availW = panel.Width - 50f * s;
-            float availH = panel.Height - 64f * s - 44f * s;
-            float detailReserve = 6f * 22f * s;
-            float slotSize = MenuGeometry.FitSlot(availW, availH - detailReserve, _gridCols, CraftGridRows, gap);
-            if (slotSize <= 0) return;
-
-            var cells = MenuGeometry.GridCells(ox, oy, _gridCols, CraftGridRows, slotSize, gap);
-            int start = _craftView.Page * _craftView.PageSize;
-            int visible = Math.Min(_craftView.PageSize, _basicRecipes.Count - start);
-            if (visible < 0) visible = 0;
-
-            SlotGrid.Draw(theme, cells, _craftView.Cursor);
-
-            var counts = survival != null ? survival.Inventory.Counts : null;
-            float craftIcon = slotSize - 54f * s;
-            for (int i = 0; i < visible; i++)
-            {
-                var recipe = _basicRecipes[start + i];
-                var cell = cells[i];
-                bool selected = i == _craftView.Cursor;
-                bool can = CraftingPolicy.CanCraft(counts, recipe, CraftDiscount());
-                var nameColor = selected || can ? theme.Text : theme.Muted;
-                if (craftIcon > 0)
-                {
-                    var icon = ItemIcons.Resolve(recipe.Result);
-                    if (icon != null)
-                    {
-                        _icons.Draw(icon,
-                            cell.X + (slotSize - craftIcon) / 2f, cell.Y + 6f * s,
-                            craftIcon, Color.FromArgb(255, 255, 255, 255));
-                    }
-                }
-
-                try
-                {
-                    var name = new TextElement(
-                        ShortCell(InventoryLabels.DisplayName(recipe.Result)),
-                        new PointF(cell.X + 8f * s, cell.Y + slotSize - 46f * s),
-                        0.24f * s, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                    name.Draw();
-                    if (recipe.Count > 1)
-                    {
-                        var resultCount = new TextElement(
-                            "x" + recipe.Count,
-                            new PointF(cell.X + 8f * s, cell.Y + slotSize - 24f * s),
-                            0.22f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                        resultCount.Draw();
-                    }
-                }
-                catch { }
-            }
-
-            DrawCraftDetail(theme, panel, oy + CraftGridRows * slotSize + (CraftGridRows - 1) * gap + 10f * s, s, counts);
-        }
-
-        private void DrawCraftDetail(MenuTheme theme, RectangleF panel, float topY, float s, IReadOnlyDictionary<string, int> counts)
-        {
-            int selected = _craftView.SelectedIndex(_basicRecipes.Count);
-            if (selected < 0 || selected >= _basicRecipes.Count) return;
-            var recipe = _basicRecipes[selected];
-            var parts = CraftingPolicy.IngredientStatus(counts, recipe);
-
-            float lineH = 20f * s;
-            float maxY = panel.Y + panel.Height - 44f * s;
-            float y = topY;
-
-            bool allOk = parts.Count > 0;
-            foreach (var p in parts) allOk &= p.Ok;
-            var statusColor = allOk ? theme.Accent : theme.Danger;
-            try
-            {
-                var status = new TextElement(
-                    allOk ? "FABRICAVEL (Enter)" : "FALTA MATERIAL",
-                    new PointF(panel.X + 25f * s, y),
-                    0.24f * s, statusColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                status.Draw();
-            }
-            catch { }
-            y += lineH;
-
-            foreach (var p in parts)
-            {
-                if (y + lineH > maxY) break;
-                var color = p.Ok ? theme.Accent : theme.Danger;
-                try
-                {
-                    var line = new TextElement(
-                        $"{ShortCell(InventoryLabels.DisplayName(p.Id))} {p.Have}/{p.Need}",
-                        new PointF(panel.X + 25f * s, y),
-                        0.22f * s, color, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                    line.Draw();
-                }
-                catch { }
-                y += lineH;
-            }
-        }
-
-        private void DrawSkills()
-        {
-            var progression = ProgressionSystem();
-            var theme = _theme;
-            float s = theme.Scale;
-            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
-
-            var state = progression != null ? progression.State : null;
-            var config = progression != null ? progression.Config : null;
-            int free = state != null ? state.FreePoints : 0;
-            int level = state != null ? state.Level : 1;
-            MenuChrome.DrawPanel(theme, panel, "SKILLS", $"Nv {level} | Pts livres: {free} (+Enter)", "Setas navega | Enter +1 ponto | C aba | I fecha");
-
-            if (progression == null) return;
-
-            float gap = 15f * s;
-            float ox = panel.X + 25f * s;
-            float oy = panel.Y + 64f * s;
-            float availW = panel.Width - 50f * s;
-            float availH = panel.Height - 64f * s - 44f * s;
-            float slot = MenuGeometry.FitSlot(availW, availH - 4f * 4f * s, SkillCols, SkillRows, gap);
-            if (slot <= 0) return;
-
-            var cells = MenuGeometry.GridCells(ox, oy, SkillCols, SkillRows, slot, gap);
-            SlotGrid.Draw(theme, cells, _skillCursor);
-
-            for (int i = 0; i < SkillCount; i++)
-            {
-                var skill = (Progression.SkillId)i;
-                int pts = 0;
-                if (state != null) state.Skills.TryGetValue(skill.ToString(), out pts);
-                int max = config != null ? config.SkillMax : 10;
-                bool selected = i == _skillCursor;
-                bool maxed = pts >= max;
-                var cell = cells[i];
-                var nameColor = theme.Text;
-                float skillIcon = slot - 54f * s;
-                if (skillIcon > 0)
-                {
-                    var icon = Progression.SkillLabels.IconFile(skill);
-                    if (icon != null)
-                    {
-                        _icons.Draw(icon,
-                            cell.X + (slot - skillIcon) / 2f, cell.Y + 6f * s,
-                            skillIcon, Color.FromArgb(255, 255, 255, 255));
-                    }
-                }
-
-                try
-                {
-                    var name = new TextElement(
-                        ShortCell(Progression.SkillLabels.DisplayName(skill)),
-                        new PointF(cell.X + 8f * s, cell.Y + slot - 46f * s),
-                        0.24f * s, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                    name.Draw();
-                    var sub = new TextElement(
-                        $"{pts}/{max}" + (maxed ? " MAX" : string.Empty),
-                        new PointF(cell.X + 8f * s, cell.Y + slot - 24f * s),
-                        0.22f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                    sub.Draw();
-                }
-                catch { }
-            }
-
-            var sel = (Progression.SkillId)_skillCursor;
-            int selPts = 0;
-            if (state != null) state.Skills.TryGetValue(sel.ToString(), out selPts);
-            int selMax = config != null ? config.SkillMax : 10;
-            double bonus = progression.SkillBonus(sel);
-            float dy = oy + SkillRows * slot + (SkillRows - 1) * gap + 10f * s;
-            try
-            {
-                var effect = new TextElement(
-                    Progression.SkillLabels.Effect(sel),
-                    new PointF(panel.X + 25f * s, dy),
-                    0.22f * s, theme.Text, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                effect.Draw();
-                var info = new TextElement(
-                    $"Bonus atual: +{bonus:P0} | Custo: 1 pt" + (selPts >= selMax ? " (MAX)" : free <= 0 ? " (sem pontos)" : string.Empty),
-                    new PointF(panel.X + 25f * s, dy + 22f * s),
-                    0.22f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                info.Draw();
-            }
-            catch { }
-
-            DrawRankStrip(theme, panel, dy + 44f * s, s, progression);
-        }
-
-        private void DrawRankStrip(MenuTheme theme, RectangleF panel, float topY, float s, Progression.ProgressionManager progression)
-        {
-            if (string.IsNullOrEmpty(_rankDir) || progression == null) return;
-            var prog = Progression.ProgressionPolicy.GetLevelProgress(progression.State, progression.Config);
-
-            float icon = 40f * s;
-            float gap = 10f * s;
-            float barW = panel.Width - 50f * s - 2f * icon - 2f * gap;
-            if (barW <= 0) return;
-            float ix = panel.X + 25f * s;
-            float bx = ix + icon + gap;
-
-            try
-            {
-                string cur = System.IO.Path.Combine(_rankDir, "rank_" + prog.Level + ".png");
-                if (System.IO.File.Exists(cur))
-                {
-                    var curIcon = new CustomSprite(cur, new SizeF(icon, icon), new PointF(ix, topY), Color.FromArgb(255, 255, 255, 255));
-                    curIcon.Draw();
-                }
-
-                string next = System.IO.Path.Combine(_rankDir, "rank_" + (prog.Level + 1) + ".png");
-                if (System.IO.File.Exists(next))
-                {
-                    var nextIcon = new CustomSprite(next, new SizeF(icon, icon), new PointF(bx + barW + gap, topY), Color.FromArgb(160, 255, 255, 255));
-                    nextIcon.Draw();
-                }
-
-                float barH = 14f * s;
-                float barY = topY + (icon - barH) / 2f;
-                new ContainerElement(new PointF(bx, barY), new SizeF(barW, barH), theme.Slot).Draw();
-                float fillW = barW * (float)prog.Fraction;
-                if (fillW > 0.5f)
-                {
-                    new ContainerElement(new PointF(bx, barY), new SizeF(fillW, barH), theme.Accent).Draw();
-                }
-
-                var label = new TextElement(
-                    $"Nv {prog.Level} - {prog.Into}/{prog.Needed} XP",
-                    new PointF(bx + barW / 2f, barY),
-                    0.22f * s, theme.Text, GTA.UI.Font.ChaletLondon, Alignment.Center, false, true);
-                label.Draw();
-            }
-            catch { }
-        }
-
-        private void DrawAchievements()
-        {
-            var progression = ProgressionSystem();
-            var theme = _theme;
-            float s = theme.Scale;
-            var panel = MenuGeometry.Panel(theme.PanelWidth, theme.PanelHeight, s);
-
-            var defs = Progression.AchievementDefs.All;
-            int unlocked = 0;
-            if (progression != null)
-            {
-                foreach (var d in defs)
-                {
-                    if (progression.State.Achievements.ContainsKey(d.Id)) unlocked++;
-                }
-            }
-
-            int pages = Math.Max(1, _achView.PageCount(defs.Length));
-            MenuChrome.DrawPanel(theme, panel, "CONQUISTAS", $"{unlocked}/{defs.Length}", "Setas navega | PgUp/PgDn pagina | C aba | I fecha");
-
-            float gap = 15f * s;
-            float ox = panel.X + 25f * s;
-            float oy = panel.Y + 64f * s;
-            float availW = panel.Width - 50f * s;
-            float availH = panel.Height - 64f * s - 44f * s;
-            float slot = MenuGeometry.FitSlot(availW, availH - 4f * 22f * s, AchCols, AchRows, gap);
-            if (slot <= 0) return;
-
-            var cells = MenuGeometry.GridCells(ox, oy, AchCols, AchRows, slot, gap);
-            int start = _achView.Page * _achView.PageSize;
-            int visible = Math.Min(_achView.PageSize, defs.Length - start);
-            if (visible < 0) visible = 0;
-
-            SlotGrid.Draw(theme, cells, _achView.Cursor);
-
-            float achIcon = slot - 54f * s;
-            for (int i = 0; i < visible; i++)
-            {
-                var def = defs[start + i];
-                var cell = cells[i];
-                bool done = progression != null && progression.State.Achievements.ContainsKey(def.Id);
-                bool selected = i == _achView.Cursor;
-                var nameColor = selected || done ? theme.Text : theme.Muted;
-                if (achIcon > 0 && !string.IsNullOrEmpty(def.Icon))
-                {
-                    _icons.Draw(def.Icon,
-                        cell.X + (slot - achIcon) / 2f, cell.Y + 6f * s,
-                        achIcon, Color.FromArgb(255, 255, 255, 255));
-                }
-
-                try
-                {
-                    var name = new TextElement(
-                        (done ? "[x] " : "[ ] ") + ShortCell(def.Name),
-                        new PointF(cell.X + 8f * s, cell.Y + slot - 46f * s),
-                        0.22f * s, nameColor, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                    name.Draw();
-                }
-                catch { }
-            }
-
-            int selIndex = _achView.SelectedIndex(defs.Length);
-            if (selIndex < 0 || selIndex >= defs.Length) return;
-            var sel = defs[selIndex];
-            bool selDone = progression != null && progression.State.Achievements.ContainsKey(sel.Id);
-            var progress = Progression.AchievementProgressPolicy.Get(
-                sel.Id,
-                progression?.State,
-                CurrentFollowerCount(),
-                CurrentShelterLevel());
-            float dy = oy + AchRows * slot + (AchRows - 1) * gap + 10f * s;
-            try
-            {
-                var desc = new TextElement(
-                    sel.Description,
-                    new PointF(panel.X + 25f * s, dy),
-                    0.22f * s, theme.Text, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                desc.Draw();
-                var flag = new TextElement(
-                    selDone ? "DESBLOQUEADO" : "BLOQUEADO",
-                    new PointF(panel.X + 25f * s, dy + 22f * s),
-                    0.22f * s, selDone ? theme.Accent : theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                flag.Draw();
-                var progressLabel = new TextElement(
-                    $"Progresso: {progress.Current}/{progress.Target}",
-                    new PointF(panel.X + 25f * s, dy + 44f * s),
-                    0.20f * s, theme.Muted, GTA.UI.Font.ChaletLondon, Alignment.Left, false, true);
-                progressLabel.Draw();
-
-                float barWidth = panel.Width - 50f * s;
-                float barY = dy + 66f * s;
-                float barHeight = 7f * s;
-                new ContainerElement(new PointF(panel.X + 25f * s, barY), new SizeF(barWidth, barHeight), theme.Slot).Draw();
-                float fillWidth = barWidth * (float)progress.Fraction;
-                if (fillWidth > 0.5f)
-                    new ContainerElement(new PointF(panel.X + 25f * s, barY), new SizeF(fillWidth, barHeight), theme.Accent).Draw();
-            }
-            catch { }
-        }
-
         private int CurrentFollowerCount()
         {
             try
@@ -2065,16 +1524,6 @@ namespace Extinction.Loot
                 return _shelterManager != null ? _shelterManager.Level : 1;
             }
             catch { return 1; }
-        }
-
-        private static void DrawLine(string text, float cx, float topY, float textScale, Color color)
-        {
-            try
-            {
-                var txt = new TextElement(text, new PointF(cx, topY), textScale, color, GTA.UI.Font.ChaletLondon, Alignment.Center, false, true);
-                txt.Draw();
-            }
-            catch { }
         }
 
         private bool ActivatePlacement(string id)
@@ -2146,11 +1595,5 @@ namespace Extinction.Loot
         }
 
         public void Shutdown() { }
-
-        private string ShortCell(string name)
-        {
-            int max = _gridCols <= 5 ? 14 : _gridCols <= 6 ? 12 : 10;
-            return InventoryLabels.Short(name, max);
-        }
     }
 }

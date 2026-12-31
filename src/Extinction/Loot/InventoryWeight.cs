@@ -77,7 +77,8 @@ namespace Extinction.Loot
                 case "DUCTTAPE": return 0.2;
                 case "EMPTYBOTTLE": return 0.2;
                 case "CHLORINE": return 0.3;
-                case "GOLD": return 0.05;
+                case "GOLD": return 0.0;
+                case "GUNCLEANER": return 0.2;
                 case "ELECTRONICS": return 0.3;
                 case "PARKMETER": return 4.0;
                 case "LOCKPICK": return 0.2;

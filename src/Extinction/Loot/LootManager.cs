@@ -889,7 +889,9 @@ namespace Extinction.Loot
                 default:
                     {
                         if (survival == null) return null;
-                        if (survival.Inventory.Get(item.Id) >= survival.Inventory.MaxPerItem)
+                        // Ouro e carteira: sem peso, sem limite de stack (acumulável livremente).
+                        bool isWallet = string.Equals(item.Id, "GOLD", StringComparison.OrdinalIgnoreCase);
+                        if (!isWallet && survival.Inventory.Get(item.Id) >= survival.Inventory.MaxPerItem)
                         {
                             full = true;
                             Notify.Show("Mochila cheia!");
@@ -906,7 +908,14 @@ namespace Extinction.Loot
                             Core.GameAudio.Error(_context.Configuration);
                             return null;
                         }
-                        survival.Inventory.Add(item.Id, 1);
+                        if (isWallet)
+                        {
+                            survival.Inventory.AddWithMaximum(item.Id, 1, int.MaxValue);
+                        }
+                        else
+                        {
+                            survival.Inventory.Add(item.Id, 1);
+                        }
                         return "+1 " + InventoryLabels.DisplayName(item.Id);
                     }
             }

@@ -49,6 +49,12 @@ namespace Extinction.Shelter
         private string _activeCharacterKey = Core.CharacterProfilePolicy.DefaultKey;
         private bool _profileLoaded;
         private Prop _tentProp;
+        private long _lastMaintenanceMs;
+        private int _maintenanceScrap = 10;
+        private int _maintenanceMetal = 5;
+        private int _maintenancePlank = 5;
+        private int _maintenanceCloth = 5;
+        private long _maintenanceIntervalMs = 86400000;
         private Blip _shelterBlip;
         private Prop _workbenchProp;
         private bool _hasWorkbench;
@@ -201,6 +207,11 @@ namespace Extinction.Shelter
             _sleepEnemyRadius = Math.Max(10f, (float)cfg.GetDouble("Shelter", "SleepEnemyRadius", 50.0));
             _sleepHours = Math.Max(1, Math.Min(12, cfg.GetInt("Shelter", "SleepHours", 8)));
             _sleepWarnBlip = cfg.GetBool("Shelter", "SleepWarnBlip", true);
+            _maintenanceScrap = Math.Max(0, cfg.GetInt("ShelterMaintenance", "MaintenanceScrap", 10));
+            _maintenanceMetal = Math.Max(0, cfg.GetInt("ShelterMaintenance", "MaintenanceMetal", 5));
+            _maintenancePlank = Math.Max(0, cfg.GetInt("ShelterMaintenance", "MaintenancePlank", 5));
+            _maintenanceCloth = Math.Max(0, cfg.GetInt("ShelterMaintenance", "MaintenanceCloth", 5));
+            _maintenanceIntervalMs = Math.Max(60000, cfg.GetInt("ShelterMaintenance", "MaintenanceIntervalMs", 86400000));
             var configPath = cfg.FilePath;
             _baseSavePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_shelter.ini") : null;
             _savePath = _baseSavePath;
@@ -2314,6 +2325,65 @@ namespace Extinction.Shelter
                 }
             }
             catch { }
+
+            try { TickShelterMaintenance(nowMs); } catch { }
+        }
+
+        private void TickShelterMaintenance(long nowMs)
+        {
+            if (!HasShelter) return;
+            if (_lastMaintenanceMs == 0) _lastMaintenanceMs = nowMs;
+            if (Core.GameClock.ElapsedMs(nowMs, _lastMaintenanceMs) < _maintenanceIntervalMs) return;
+            _lastMaintenanceMs = nowMs;
+
+            var survival = _context.Services.Resolve<Survival.SurvivalManager>();
+            if (survival == null) return;
+
+            // Try to pay maintenance from shelter storage first, then player inventory.
+            bool paid = TryPayFromStorage(_maintenanceScrap, _maintenanceMetal, _maintenancePlank, _maintenanceCloth);
+            if (!paid)
+            {
+                var inv = survival.Inventory;
+                if (inv.Get("SCRAP") >= _maintenanceScrap
+                    && inv.Get("METAL") >= _maintenanceMetal
+                    && inv.Get("PLANK") >= _maintenancePlank
+                    && inv.Get("CLOTH") >= _maintenanceCloth)
+                {
+                    inv.Consume("SCRAP", _maintenanceScrap);
+                    inv.Consume("METAL", _maintenanceMetal);
+                    inv.Consume("PLANK", _maintenancePlank);
+                    inv.Consume("CLOTH", _maintenanceCloth);
+                    paid = true;
+                }
+            }
+
+            if (!paid)
+            {
+                // Shelter goes inactive: cannot sleep or use chest until maintained.
+                Logger.Info("Shelter maintenance unpaid; deactivating shelter.");
+                Notify.Show("Abrigo inativo: falha na manutencao!");
+                HasShelter = false;
+            }
+            else
+            {
+                Logger.Info("Shelter maintenance paid.");
+            }
+        }
+
+        private bool TryPayFromStorage(int scrap, int metal, int plank, int cloth)
+        {
+            int s, m, p, c;
+            if (!_storage.TryGetValue("SCRAP", out s) || s < scrap) return false;
+            if (!_storage.TryGetValue("METAL", out m) || m < metal) return false;
+            if (!_storage.TryGetValue("PLANK", out p) || p < plank) return false;
+            if (!_storage.TryGetValue("CLOTH", out c) || c < cloth) return false;
+            _storage["SCRAP"] = s - scrap;
+            _storage["METAL"] = m - metal;
+            _storage["PLANK"] = p - plank;
+            _storage["CLOTH"] = c - cloth;
+            StorageVersion++;
+            SaveShelter();
+            return true;
         }
 
         private void TickManualGates(long nowMs)

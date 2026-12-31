@@ -28,7 +28,6 @@ namespace Extinction.World
         public const string BottleId = "EmptyBottle";
         public const string LockpickId = "Lockpick";
 
-        private const float ScanRadius = 150f;
         private const long DrainIntervalMs = 1000;
         private const long PumpScanIntervalMs = 250;
 
@@ -41,7 +40,6 @@ namespace Extinction.World
         private readonly HashSet<int> _lowWarned = new HashSet<int>();
         private readonly HashSet<int> _alarmFired = new HashSet<int>();
         private long _lastDrainMs;
-        private long _lastPruneMs;
         private long _lastPumpScanMs;
         private string _pumpPrompt;
 
@@ -125,56 +123,56 @@ namespace Extinction.World
             _lastDrainMs = nowMs;
             double dtSec = Math.Max(0.2, Math.Min(5.0, dtMs / 1000.0));
 
-            if (Core.GameClock.ElapsedMs(nowMs, _lastPruneMs) > 10000) { _lastPruneMs = nowMs; Prune(player); }
-            DrainNearby(player, dtSec);
+            // Drena APENAS o veículo que o player está dirigindo. Nunca escaneia
+            // nem drena todos os carros do raio (era a causa do consumo em massa
+            // de combustível de veículos próximos).
+            if (inVehicle)
+            {
+                var current = player.CurrentVehicle;
+                if (current != null && current.Exists() && NeedsFuel(current))
+                {
+                    DrainVehicle(current, dtSec);
+                }
+            }
         }
 
-        private void DrainNearby(Ped player, double dtSec)
+        private void DrainVehicle(Vehicle veh, double dtSec)
         {
             try
             {
-                var seen = new HashSet<int>();
-                foreach (var veh in GTA.World.GetNearbyVehicles(player.Position, ScanRadius))
+                if (veh == null || !veh.Exists() || veh.IsDead) return;
+                if (!NeedsFuel(veh)) return;
+                float speed = 0f;
+                bool engineOn = false;
+                try { speed = veh.Speed; engineOn = veh.IsEngineRunning; } catch { }
+                if (!engineOn && speed < 0.5f) return;
+                var vc = Classify(veh);
+                double drain = FuelPolicy.DrainPerSec(speed, vc, _config) * dtSec;
+                if (drain <= 0) return;
+                float fuel = 0f;
+                try { fuel = veh.FuelLevel; } catch { return; }
+                fuel = (float)FuelPolicy.Clamp(fuel - drain, _config);
+                try { veh.FuelLevel = fuel; } catch { }
+                if (FuelPolicy.IsEmpty(fuel))
                 {
-                    try
+                    try { Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, false, true, false); } catch { }
+                    if (_emptyWarned.Add(veh.Handle))
                     {
-                        if (veh == null || !veh.Exists() || veh.IsDead) continue;
-                        if (!NeedsFuel(veh)) continue;
-                        seen.Add(veh.Handle);
-                        float speed = 0f;
-                        bool engineOn = false;
-                        try { speed = veh.Speed; engineOn = veh.IsEngineRunning; } catch { }
-                        if (!engineOn && speed < 0.5f) continue;
-                        var vc = Classify(veh);
-                        double drain = FuelPolicy.DrainPerSec(speed, vc, _config) * dtSec;
-                        if (drain <= 0) continue;
-                        float fuel = 0f;
-                        try { fuel = veh.FuelLevel; } catch { continue; }
-                        fuel = (float)FuelPolicy.Clamp(fuel - drain, _config);
-                        try { veh.FuelLevel = fuel; } catch { }
-                        if (FuelPolicy.IsEmpty(fuel))
-                        {
-                            try { Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, false, true, false); } catch { }
-                            if (_emptyWarned.Add(veh.Handle))
-                            {
-                                UI.Notify.Show("Sem gasolina! Motor morto.");
-                                Logger.Info("Vehicle out of fuel (engine killed).");
-                            }
-                        }
-                        else if (FuelPolicy.IsLow(fuel, _config))
-                        {
-                            if (_lowWarned.Add(veh.Handle)) UI.Notify.Show("Combustível baixo!");
-                        }
-                        else
-                        {
-                            _lowWarned.Remove(veh.Handle);
-                            _emptyWarned.Remove(veh.Handle);
-                        }
+                        UI.Notify.Show("Sem gasolina! Motor morto.");
+                        Logger.Info("Vehicle out of fuel (engine killed).");
                     }
-                    catch { }
+                }
+                else if (FuelPolicy.IsLow(fuel, _config))
+                {
+                    if (_lowWarned.Add(veh.Handle)) UI.Notify.Show("Combustível baixo!");
+                }
+                else
+                {
+                    _lowWarned.Remove(veh.Handle);
+                    _emptyWarned.Remove(veh.Handle);
                 }
             }
-            catch (Exception ex) { Logger.Debug("Fuel drain failed: {0}", ex.Message); }
+            catch { }
         }
 
         private void CheckAlarm(Vehicle current)
@@ -195,22 +193,6 @@ namespace Extinction.World
                 catch { }
                 UI.Notify.Show("Alarme disparou! Corra!");
                 Logger.Info("Car alarm triggered (noise emitted).");
-            }
-            catch { }
-        }
-
-        private void Prune(Ped player)
-        {
-            try
-            {
-                var nearby = new HashSet<int>();
-                foreach (var veh in GTA.World.GetNearbyVehicles(player.Position, ScanRadius))
-                {
-                    try { if (veh != null && veh.Exists()) nearby.Add(veh.Handle); } catch { }
-                }
-                _emptyWarned.RemoveWhere(h => !nearby.Contains(h));
-                _lowWarned.RemoveWhere(h => !nearby.Contains(h));
-                _alarmFired.RemoveWhere(h => !nearby.Contains(h));
             }
             catch { }
         }

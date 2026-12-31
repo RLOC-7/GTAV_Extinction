@@ -287,6 +287,41 @@ namespace Extinction.Progression
             }
         }
 
+        /// <summary>
+        /// Remove XP do jogador (penalidade de morte), recalculando o nível
+        /// a partir do XP restante. Habilidades (skills) NUNCA são afetadas.
+        /// </summary>
+        public bool RemoveXp(int amount)
+        {
+            if (amount <= 0) return false;
+            _state.TotalXp = Math.Max(0, _state.TotalXp - amount);
+            RecalculateLevel();
+            SaveNow(Environment.TickCount);
+            Logger.Info("XP removido: -{0} (total={1}, nivel={2}).", amount, _state.TotalXp, _state.Level);
+            return true;
+        }
+
+        /// <summary>
+        /// Reconstroi Level e XpIntoLevel a partir do TotalXp acumulado, usando
+        /// a mesma curva de XP de ProgressionPolicy. Usado apenas para penalidade
+        /// de morte (descer de nivel quando o XP restante nao sustenta o atual).
+        /// </summary>
+        private void RecalculateLevel()
+        {
+            int remaining = _state.TotalXp;
+            int level = 1;
+            while (true)
+            {
+                int needed = ProgressionPolicy.XpForLevel(level, _config.XpBase, _config.XpExponent);
+                if (remaining < needed) break;
+                remaining -= needed;
+                level++;
+                if (level > 1000) break;
+            }
+            _state.Level = Math.Max(1, level);
+            _state.XpIntoLevel = remaining;
+        }
+
         private void OnZoneChanged(string name, Zones.ZoneThreat threat)
         {
             try

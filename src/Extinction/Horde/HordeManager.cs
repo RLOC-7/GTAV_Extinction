@@ -274,24 +274,41 @@ namespace Extinction.Horde
             };
 
             var centerThreat = Zones.ZonePolicy.ResolveCurrentZone(center.Value, _zoneManager?.Zones)?.Threat ?? Zones.ZoneThreat.Low;
+            int failedGround = 0, failedLegal = 0, failedType = 0, failedQueue = 0;
             for (var i = 0; i < size; i++)
             {
+                // Se o pipeline/teto global está cheio, parar de tentar: enfileirar
+                // mais membros só iria falhar todos (CanEnqueue rejeita quando
+                // AliveCount + Queued + Pending >= MaxGlobal). Parar cedo preserva
+                // os membros já enfileirados e deixa a horda rolar com o que couber.
+                if (_zombieManager != null && _zombieManager.AvailableSpawnHeadroom <= 0)
+                {
+                    break;
+                }
+
                 WorldPosition? memberPosition = null;
-                for (int attempt = 0; attempt < 4; attempt++)
+                bool groundOk = false;
+                for (int attempt = 0; attempt < MaxSpawnPickAttempts; attempt++)
                 {
                     var candidate = PickMemberPosition(center.Value, _hordeConfig.Radius);
                     try
                     {
-                        if (_zombieManager != null && !_zombieManager.IsSpawnLegal(candidate)) continue;
+                        if (_zombieManager != null && !_zombieManager.IsSpawnLegal(candidate))
+                        {
+                            failedLegal++;
+                            continue;
+                        }
                     }
                     catch { }
+                    groundOk = true;
                     memberPosition = candidate;
                     break;
                 }
-                if (memberPosition == null) continue;
+                if (!groundOk || memberPosition == null) continue;
                 var typeConfig = ZombieTypeConfigParser.PickForThreat(_zombieManager.ZombieTypes, _random.NextDouble(), centerThreat);
                 if (typeConfig == null)
                 {
+                    failedType++;
                     continue;
                 }
 
@@ -299,6 +316,18 @@ namespace Extinction.Horde
                 {
                     horde.PendingSpawnCount++;
                 }
+                else
+                {
+                    failedQueue++;
+                }
+            }
+
+            if (horde.PendingSpawnCount == 0)
+            {
+                Logger.Warning(
+                    "Horde {0} could not queue any members at {1}. size={2} failures(ground={3}, legal={4}, type={5}, queue={6}).",
+                    horde.Id, center.Value, size, failedGround, failedLegal, failedType, failedQueue);
+                return false;
             }
 
             if (horde.PendingSpawnCount == 0)

@@ -318,7 +318,10 @@ namespace Extinction.Zombies
             try
             {
                 ClearTasks();
-                Ped.Ragdoll(4000, RagdollType.Relax);
+                // Ragdoll de longa duração para o zumbi ficar no chão como um
+                // ped morto natural, até ser despawnado pelo sistema. 4000 ms
+                // era insuficiente e deixava o cadáver "em pé" ou estranho.
+                Ped.Ragdoll(600000, RagdollType.Relax);
                 TryPlayDeathMoan();
             }
             catch (Exception ex)

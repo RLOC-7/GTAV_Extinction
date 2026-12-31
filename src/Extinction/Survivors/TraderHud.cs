@@ -39,6 +39,8 @@ namespace Extinction.Survivors
             _offers.Clear();
             foreach (var key in cfg.GetKeys("Trader"))
             {
+                if (key.Equals("SellRate", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("SellMaxPerItem", StringComparison.OrdinalIgnoreCase)) continue;
                 int price = cfg.GetInt("Trader", key, 0);
                 if (price <= 0) continue;
                 _offers.Add(new KeyValuePair<string, int>(key, price));
@@ -135,7 +137,9 @@ namespace Extinction.Survivors
             if (!IsOpen) return;
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists() || player.IsDead) { Close(); return; }
-            RefreshViewport(Environment.TickCount);
+
+            long nowMs = Environment.TickCount;
+            RefreshViewport(nowMs);
             Draw();
         }
 

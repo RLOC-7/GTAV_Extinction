@@ -12,7 +12,7 @@ namespace Extinction.Tests
             Assert.Equal(0.5, InventoryWeight.UnitKg("CannedFood"));
             Assert.Equal(0.5, InventoryWeight.UnitKg("WATERBOTTLE"));
             Assert.Equal(2.0, InventoryWeight.UnitKg("Medkit"));
-            Assert.Equal(0.05, InventoryWeight.UnitKg("Gold"));
+            Assert.Equal(0.0, InventoryWeight.UnitKg("Gold"));
             Assert.Equal(0.02, InventoryWeight.UnitKg("AMMO:PISTOL"));
             Assert.Equal(3.0, InventoryWeight.UnitKg("WEAPON_KNIFE"));
             Assert.Equal(2.5, InventoryWeight.UnitKg("BUILD_WALL"));
@@ -31,7 +31,7 @@ namespace Extinction.Tests
                 { "Gold", 100 }
             };
 
-            Assert.Equal(4 * 0.5 + 100 * 0.05, InventoryWeight.TotalKg(counts), 6);
+            Assert.Equal(4 * 0.5 + 100 * 0.0, InventoryWeight.TotalKg(counts), 6);
             Assert.Equal(0.0, InventoryWeight.TotalKg(null));
         }
 

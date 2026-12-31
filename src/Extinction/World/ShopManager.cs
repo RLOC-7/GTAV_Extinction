@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Extinction.Core;
+using Extinction.Loot;
 using Extinction.UI;
 using GTA;
 using GTA.Math;
@@ -440,6 +441,82 @@ namespace Extinction.World
                 return true;
             }
             catch (Exception ex) { Logger.Debug("Shop interact failed: {0}", ex.Message); return false; }
+        }
+
+        /// <summary>
+        /// Sells <paramref name="count"/> units of <paramref name="itemId"/> to the trader,
+        /// crediting gold to the player's wallet (weightless, unlimited stack).
+        /// Requires the player to be near an unlocked shop. Returns false if the item
+        /// cannot be sold, the player doesn't have enough, or no shop is nearby.
+        /// </summary>
+        public bool TrySellItem(string itemId, int count)
+        {
+            if (string.IsNullOrEmpty(itemId) || count <= 0) return false;
+            if (!ShopPolicy.CanSell(itemId)) return false;
+
+            var player = GamePlayer.TryGetPed();
+            if (player == null || !player.Exists() || player.IsDead) return false;
+
+            // Must be near an unlocked shop to trade.
+            bool nearUnlockedShop = false;
+            foreach (var kv in _shops)
+            {
+                var s = kv.Value;
+                if (s == null || !_unlocked.Contains(s.Key)) continue;
+                float dx = player.Position.X - s.X;
+                float dy = player.Position.Y - s.Y;
+                float dz = player.Position.Z - s.Z;
+                if (Math.Sqrt(dx * dx + dy * dy + dz * dz) <= DoorInteractM)
+                {
+                    nearUnlockedShop = true;
+                    break;
+                }
+            }
+            if (!nearUnlockedShop) return false;
+
+            var survival = Survival();
+            if (survival == null) return false;
+            int have = survival.Inventory.Get(itemId);
+            if (have < count) return false;
+
+            var cfg = _context.Configuration;
+            int buyPrice = cfg != null ? cfg.GetInt("Trader", itemId, 0) : 0;
+            double sellRate = cfg != null ? cfg.GetDouble("Trader", "SellRate", 0.3) : 0.3;
+            int specificSell = cfg != null ? cfg.GetInt("Trader.Sell", itemId, -1) : -1;
+
+            int unitPrice;
+            if (specificSell > 0)
+                unitPrice = specificSell;
+            else
+                unitPrice = ShopPolicy.GetSellPrice(buyPrice, sellRate);
+
+            if (unitPrice <= 0) return false;
+
+            int totalGold = unitPrice * count;
+
+            // Consume items.
+            for (int i = 0; i < count; i++)
+            {
+                if (!survival.Inventory.Consume(itemId, 1)) return false;
+            }
+
+            // Credit gold to the weightless wallet (unlimited stack).
+            survival.Inventory.AddWithMaximum("GOLD", totalGold, int.MaxValue);
+
+            Logger.Info("Shop: sold {0}x {1} for {2} gold.", count, itemId, totalGold);
+            Notify.Show($"Vendeu {count}x {InventoryLabels.DisplayName(itemId)} por {totalGold} ouro.");
+            Core.GameAudio.Select(_context.Configuration);
+            return true;
+        }
+
+        private Survival.SurvivalManager Survival()
+        {
+            try
+            {
+                if (_survival == null) _survival = _context.Services.Resolve<Survival.SurvivalManager>();
+                return _survival;
+            }
+            catch { return null; }
         }
 
         private static WorldPosition ToWorld(Vector3 v)

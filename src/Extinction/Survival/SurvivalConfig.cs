@@ -51,6 +51,11 @@ namespace Extinction.Survival
         public bool RespawnRandom = true;
         public double MorphineHealPercent = 30.0;
 
+        // Tempo (ms) que o mod aguarda apos detectar IsDead antes de reviver
+        // e teleportar o player, evitando interferir na tela de carregamento
+        // nativa do hospital (prevenindo carregamento infinito apos a morte).
+        public long DeathRespawnCooldownMs = 3000;
+
         public FatigueMode FatigueMode = FatigueMode.Custom;
         public double StaminaRegenBoost = 8.0;
         public bool SprintLockedWhenExhausted = true;

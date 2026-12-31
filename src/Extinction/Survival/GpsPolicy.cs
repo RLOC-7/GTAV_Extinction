@@ -18,9 +18,13 @@ namespace Extinction.Survival
         }
 
         /// <summary>Minimap-aligned anchor plus safe-area and user offsets.</summary>
-        public static PointF GpsLayout(float offsetX, float offsetY, float safeInsetX = 0f, float safeInsetY = 0f)
+        public static PointF GpsLayout(float scale, float offsetX, float offsetY = 0f, float safeInsetX = 0f, float safeInsetY = 0f)
         {
-            return new PointF(16f + safeInsetX + offsetX, 496f + safeInsetY + offsetY);
+            // Same X as minimap (20px base) so GPS sits directly above the minimap.
+            return new PointF(20f * scale + safeInsetX + offsetX, 496f + safeInsetY + offsetY);
         }
+
+        /// <summary>GPS panel width matching the minimap width (240 base px).</summary>
+        public static float GpsWidth(float scale) => HudPolicy.MinimapWidth * scale;
     }
 }

@@ -30,6 +30,7 @@ namespace Extinction.Noise
         private long _flareUntilMs;
         private long _lastFlareEmitMs;
         private WorldPosition _flarePos;
+        private Survival.SurvivalManager _survivalManager;
 
         /// <summary>Initializes the noise system bound to a game context.</summary>
         public NoiseManager(GameContext context)
@@ -77,6 +78,8 @@ namespace Extinction.Noise
             Enabled = _config.Enabled;
             Bus = new NoiseEventBus(128, _config.EventLifetimeMs);
 
+            try { _survivalManager = _context.Services.Resolve<Survival.SurvivalManager>(); } catch { }
+
             Logger.Info(
                 "Noise system initialized (enabled={0}, gunshot={1}m, footstep={2}m, vehicle={3}m, hearing={4}m).",
                 Enabled,
@@ -108,16 +111,24 @@ namespace Extinction.Noise
             float stealthScale = StealthNoiseScale();
             var shooting = player.IsShooting;
             var weaponName = CurrentWeaponName(player);
-            if (shooting && !_wasShooting && Core.GameClock.ElapsedMs(nowMs, _lastGunshotMs) >= _config.GunshotCooldownMs)
+            bool shootingEdge = shooting && !_wasShooting;
+            if (shootingEdge && Core.GameClock.ElapsedMs(nowMs, _lastGunshotMs) >= _config.GunshotCooldownMs)
             {
                 double radius = CurrentWeaponSuppressed(player)
                     ? _config.SilencerRadius
                     : WeaponNoisePolicy.GunshotRadius(weaponName, _config.GunshotRadius);
                 Emit(NoiseType.Gunshot, position, (float)radius * stealthScale);
                 _lastGunshotMs = nowMs;
+
+                // Weapon durability wear on shot.
+                if (_survivalManager != null && !string.IsNullOrEmpty(weaponName))
+                {
+                    string weaponId = "WEAPON_" + weaponName.ToUpperInvariant();
+                    var isHeavy = WeaponNoisePolicy.IsHeavyWeapon(weaponName);
+                    _survivalManager.WearWeapon(weaponId, isHeavy);
+                }
             }
 
-            bool shootingEdge = shooting && !_wasShooting;
             _wasShooting = shooting;
 
             if (FlareNoisePolicy.ShouldStart(weaponName, shootingEdge))

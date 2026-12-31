@@ -108,9 +108,11 @@ namespace Extinction.Survival
         }
 
         /// <summary>
-        /// Fuel bar under the minimap (bottom-left), as wide as the map
-        /// with a small gap. Bottom-anchored so it never leaves the canvas;
-        /// follows the shared OffsetX/Y (F10 moves it too).
+        /// Fuel bar merged directly below the GPS panel (bottom-left area), as wide as
+        /// the minimap. The GPS panel bottom is at 496 + 22*scale, so the fuel bar
+        /// starts right under it with a tight 2*scale gap, making them look glued.
+        /// The whole GPS + fuel bar block sits a few pixels above the expanded minimap.
+        /// Follows the shared OffsetX/Y (F10 moves it too).
         /// </summary>
         public static BarGeometry FuelBarLayout(
             float scale,
@@ -126,7 +128,12 @@ namespace Extinction.Survival
             float w = MinimapWidth * scale;
             float h = 6f * scale;
             float x = 20f * scale + safeInsetX + offsetX;
-            float y = screenHeight - 8f * scale - h - safeInsetY + offsetY;
+
+            // GPS panel: top at 496-4*scale, height 26*scale -> bottom at 496+22*scale.
+            // Place fuel bar immediately below with a tight 2*scale gap (glued look).
+            float gpsPanelBottom = 496f + 22f * scale;
+            float y = gpsPanelBottom + 2f * scale + safeInsetY + offsetY;
+
             return new BarGeometry
             {
                 X = x,
@@ -138,6 +145,63 @@ namespace Extinction.Survival
                 IconX = x,
                 IconY = y
             };
+        }
+
+        /// <summary>
+        /// Layout compartilhado para o bloco GPS + barra de combustível. Ambos usam
+        /// a mesma posição base (logo acima do minimapa, canto inferior esquerdo),
+        /// mesma largura (largura do minimapa) e mesmos offsets, de modo que se
+        /// movem juntos quando o jogador ajusta a HUD pelo F10.
+        ///
+        /// GPS panel fica logo acima, barra de combustível grudada embaixo com gap
+        /// de 2*scale. O bloco inteiro fica 1 pixel acima do minimapa expandido.
+        /// </summary>
+        public static (RectangleF GpsPanel, BarGeometry FuelBar) GpsFuelBlockLayout(
+            float scale,
+            float offsetX,
+            float offsetY,
+            string layout,
+            float screenHeight = 720f,
+            float safeInsetX = 0f,
+            float safeInsetY = 0f)
+        {
+            var emptyGps = RectangleF.Empty;
+            var emptyBar = new BarGeometry();
+            if (layout != "IconOnlyRight") return (emptyGps, emptyBar);
+
+            float w = MinimapWidth * scale;
+            float gpsH = 26f * scale;
+            float fuelH = 6f * scale;
+            float gap = 2f * scale;
+            float x = 20f * scale + safeInsetX + offsetX;
+
+            // GPS panel: posicionado acima do minimapa.
+            // Top = 496 - 4*scale, Height = 26*scale -> Bottom = 496 + 22*scale.
+            float gpsPanelTop = 496f - 4f * scale + safeInsetY + offsetY;
+            float gpsPanelBottom = gpsPanelTop + gpsH;
+
+            var gpsPanel = new RectangleF(
+                x - 6f * scale,
+                gpsPanelTop,
+                w,
+                gpsH);
+
+            // Fuel bar grudada imediatamente abaixo do GPS (gap de 2*scale).
+            float fuelY = gpsPanelBottom + gap;
+
+            var fuelBar = new BarGeometry
+            {
+                X = x,
+                Y = fuelY,
+                Width = w,
+                Height = fuelH,
+                LabelX = x + w / 2f,
+                LabelY = fuelY + fuelH / 2f,
+                IconX = x,
+                IconY = fuelY
+            };
+
+            return (gpsPanel, fuelBar);
         }
 
         public static BarGeometry BadgeLayout(

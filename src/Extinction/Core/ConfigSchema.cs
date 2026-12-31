@@ -244,7 +244,7 @@ namespace Extinction.Core
             Flag("CriticalBlocksSprint");
             Num("InitialBandages", 0.0, 100.0); Num("InitialAntibiotics", 0.0, 100.0);
             Num("MorphineHealPercent", 0.0, 100.0); Flag("RespawnRandom");
-            Flag("BackpackVisualEnabled"); Text("BackpackVisualProp");
+            Ms("DeathRespawnCooldownMs"); Flag("BackpackVisualEnabled"); Text("BackpackVisualProp");
             Num("BackpackParachuteTint", -1.0, 13.0);
             Num("BackpackVisualComponent", -1.0, 11.0);
             Num("BackpackVisualDrawable", -1.0, 500.0); Num("BackpackVisualTexture", 0.0, 50.0);
@@ -257,8 +257,9 @@ namespace Extinction.Core
             Num("BackpackRotX", -360.0, 360.0); Num("BackpackRotY", -360.0, 360.0); Num("BackpackRotZ", -360.0, 360.0);
 
             Add("FreemodePlayer");
-            Flag("Enabled"); Text("MaleModel"); Text("FemaleModel");
+            Flag("Enabled"); Text("MaleModel"); Text("FemaleModel"); Text("PreferredGender", "Male", "Female", "None");
             Flag("PreserveInventory"); Flag("PreserveHealth"); Ms("SpawnDelayMs");
+            Flag("AutoRestoreAppearance"); Num("DeathPenaltyXpPercent", 0.0, 100.0); Flag("DeathClearInventoryOnNewLife");
 
             Add("SafeArea");
             Num("HealPerSec", 0.0, 1000.0); Ms("CombatGraceMs"); Dist("TentRadius");
@@ -315,6 +316,30 @@ namespace Extinction.Core
 
             Add("Shelter");
             Dist("SleepEnemyRadius"); Num("SleepHours", 0.0, 24.0); Flag("SleepWarnBlip");
+
+            Add("ShelterHud");
+            Num("GridCols", 1.0, 8.0); Num("GridRows", 1.0, 6.0);
+            Num("SlotWidth", 60.0, 200.0); Num("SlotHeight", 80.0, 220.0);
+            Num("SlotGapX", 0.0, 30.0); Num("SlotGapY", 0.0, 30.0);
+            Num("SlotStartY", 40.0, 200.0);
+            Num("PanelWidth", 300.0, 900.0); Num("PanelGap", 0.0, 60.0);
+            Num("DragThreshold", 1.0, 40.0); Num("DoubleClickMs", 100.0, 1000.0);
+            Num("OverlayAlpha", 128.0, 255.0); Num("StorageRadius", 1.0, 10.0);
+
+            Add("RotaVHud");
+            Flag("Enabled");
+            Num("GapAboveMinimapPx", 0.0, 1000.0);
+
+            Add("RotaVGps");
+            Flag("Enabled"); Flag("ShowCityName"); Flag("ShowZoneName"); Flag("ShowStreetName");
+            Flag("ShowCompass"); Flag("ShowCoordinates"); Flag("ShowWaypoint");
+
+            Add("RotaVFuel");
+            Flag("Enabled"); Flag("SegmentedFuelBar"); Flag("ShowPercentage");
+            Flag("ShowRange"); Flag("ShowWarningText"); Flag("ShowVehicleLabel");
+            Flag("ShowSpeed"); Flag("ShowGear"); Flag("UseMph");
+            Text("Style", "bar", "compact");
+            Num("LowThreshold", 0.0, 100.0); Num("CriticalThreshold", 0.0, 100.0);
 
             Add("Progression");
             Flag("Enabled"); Num("XpBase", 1.0, 1000000.0); Num("XpExponent", 0.0, 10.0);
@@ -446,6 +471,22 @@ namespace Extinction.Core
             Text("Result"); Num("Count", 1.0, 1000000.0); Flag("Basic"); Text("Station");
 
             Add("Trader", true);
+            Add("Trader.Sell", true);
+
+            Add("WeaponDurability", true);
+            Num("InitialDurability", 0.0, 100.0);
+            Num("WearPerShot", 0.0, 10.0);
+            Num("WearPerShotHeavy", 0.0, 10.0);
+            Num("RepairPerKit", 0.0, 100.0);
+            Num("RepairScrapCost", 0.0, 1000.0);
+            Num("RepairMetalCost", 0.0, 1000.0);
+
+            Add("ShelterMaintenance", true);
+            Num("MaintenanceScrap", 0.0, 10000.0);
+            Num("MaintenanceMetal", 0.0, 10000.0);
+            Num("MaintenancePlank", 0.0, 10000.0);
+            Num("MaintenanceCloth", 0.0, 10000.0);
+            Ms("MaintenanceIntervalMs");
 
             Add("Vehicles", true);
             Text("VehicleStorageKey", "B");

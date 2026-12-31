@@ -93,6 +93,12 @@ namespace Extinction.Survival
         private Dictionary<string, int> _lastArsenalSnapshot = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private int _lastArmorSnapshot = -1;
         private long _lastSaveMs;
+        private readonly Dictionary<string, double> _weaponDurability = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        private double _durabilityWearPerShot = WeaponDurabilityPolicy.WearPerShotStandard;
+        private double _durabilityWearPerShotHeavy = WeaponDurabilityPolicy.WearPerShotHeavy;
+        private double _durabilityRepairPerKit = WeaponDurabilityPolicy.RepairPerKit;
+        private int _durabilityRepairScrapCost = WeaponDurabilityPolicy.RepairScrapCost;
+        private int _durabilityRepairMetalCost = WeaponDurabilityPolicy.RepairMetalCost;
         private int _savedInventoryVersion = -1;
         private string _savedVitals = string.Empty;
         private Zones.ZoneManager _zoneManager;
@@ -153,7 +159,8 @@ namespace Extinction.Survival
                 CriticalBlocksSprint = cfg.GetBool("Survival", "CriticalBlocksSprint", true),
                 InitialBandages = cfg.GetInt("Survival", "InitialBandages", 1),
                 InitialAntibiotics = cfg.GetInt("Survival", "InitialAntibiotics", 0),
-                RespawnRandom = cfg.GetBool("Survival", "RespawnRandom", true)
+                RespawnRandom = cfg.GetBool("Survival", "RespawnRandom", true),
+                DeathRespawnCooldownMs = Math.Max(0, cfg.GetInt("Survival", "DeathRespawnCooldownMs", 3000))
             };
 
             _backpackVisualEnabled = cfg.GetBool("Survival", "BackpackVisualEnabled", true);
@@ -173,6 +180,12 @@ namespace Extinction.Survival
 
             _safeHealPerSec = Math.Max(0, cfg.GetDouble("SafeArea", "HealPerSec", 1.4));
             _safeCombatGraceMs = Math.Max(0, cfg.GetInt("SafeArea", "CombatGraceMs", 10000));
+
+            _durabilityWearPerShot = Math.Max(0, cfg.GetDouble("WeaponDurability", "WearPerShot", WeaponDurabilityPolicy.WearPerShotStandard));
+            _durabilityWearPerShotHeavy = Math.Max(0, cfg.GetDouble("WeaponDurability", "WearPerShotHeavy", WeaponDurabilityPolicy.WearPerShotHeavy));
+            _durabilityRepairPerKit = Math.Max(0, cfg.GetDouble("WeaponDurability", "RepairPerKit", WeaponDurabilityPolicy.RepairPerKit));
+            _durabilityRepairScrapCost = Math.Max(0, cfg.GetInt("WeaponDurability", "RepairScrapCost", WeaponDurabilityPolicy.RepairScrapCost));
+            _durabilityRepairMetalCost = Math.Max(0, cfg.GetInt("WeaponDurability", "RepairMetalCost", WeaponDurabilityPolicy.RepairMetalCost));
 
             var configPath = cfg.FilePath;
             _baseSavePath = !string.IsNullOrEmpty(configPath) ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(configPath), "extinction_save.ini") : null;
@@ -217,13 +230,27 @@ namespace Extinction.Survival
                     if (!_wasDead)
                     {
                         _wasDead = true;
-                        InstantRespawn(player, nowMs);
+                        Logger.Debug("Player death detected; awaiting native respawn (hospital). Effects will be applied after the player is alive again.");
                     }
+
+                    // Nao mexer no player enquanto a tela de Wasted / carregamento
+                    // do hospital estiver ativa. Isso evita carregamento infinito
+                    // causado por REVIVE_INJURED_PED ou teleporte durante a
+                    // transicao de morte do GTA V Story Mode.
                     return;
                 }
             }
             catch { return; }
-            _wasDead = false;
+
+            // Player vivo. Se estava marcado como morto, acabou de renascer
+            // naturalmente (hospital). Aplicar efeitos de ressurreicao agora,
+            // ja fora da tela de carregamento.
+            if (_wasDead)
+            {
+                _wasDead = false;
+                ApplyPostRespawnEffects(player, nowMs);
+                return;
+            }
             if (!_arsenalMigrationInitialized)
             {
                 _pendingArsenal = MigrateUnequippedArsenal(SnapshotArsenal(player));
@@ -1230,6 +1257,11 @@ namespace Extinction.Survival
 
             if (plan.AddWeapon && _inventory.Add(weaponId, 1) != currentWeaponCount + 1)
                 return false;
+            if (plan.AddWeapon)
+            {
+                // Newly acquired weapons start at full durability.
+                _weaponDurability[weaponId] = WeaponDurabilityPolicy.DefaultDurability;
+            }
             if (plan.AmmoToStore > 0 && _inventory.AddWithMaximum(ammoId, plan.AmmoToStore, ammoLimit) != currentAmmo + plan.AmmoToStore)
             {
                 if (plan.AddWeapon) _inventory.Consume(weaponId, 1);
@@ -1416,8 +1448,110 @@ namespace Extinction.Survival
             return new WeaponLoadoutSaveData
             {
                 TintIndex = existing.TintIndex,
-                Components = new List<uint>(existing.Components)
+                Components = new List<uint>(existing.Components),
+                Durability = existing.Durability
             };
+        }
+
+        /// <summary>
+        /// Returns the current durability (0..100) of a weapon, or the default
+        /// if the weapon is not tracked.
+        /// </summary>
+        public double GetWeaponDurability(string weaponId)
+        {
+            if (string.IsNullOrEmpty(weaponId)) return WeaponDurabilityPolicy.DefaultDurability;
+            if (_weaponDurability.TryGetValue(weaponId, out var d)) return d;
+            return WeaponDurabilityPolicy.DefaultDurability;
+        }
+
+        /// <summary>
+        /// Whether a weapon can be used (durability > 0).
+        /// </summary>
+        public bool IsWeaponUsable(string weaponId)
+        {
+            return WeaponDurabilityPolicy.IsUsable(GetWeaponDurability(weaponId));
+        }
+
+        /// <summary>
+        /// Applies wear to a weapon after a shot. Returns the new durability.
+        /// </summary>
+        public double WearWeapon(string weaponId, bool isHeavy)
+        {
+            if (string.IsNullOrEmpty(weaponId)) return WeaponDurabilityPolicy.DefaultDurability;
+            var current = GetWeaponDurability(weaponId);
+            var next = WeaponDurabilityPolicy.ComputeWear(weaponId, current, isHeavy);
+            _weaponDurability[weaponId] = next;
+            SaveNow(Environment.TickCount);
+            return next;
+        }
+
+        /// <summary>
+        /// Repairs a weapon consuming GunCleaner + scrap + metal. Returns the
+        /// RepairResult with details of what was consumed.
+        /// </summary>
+        public RepairResult RepairWeapon(string weaponId)
+        {
+            var result = new RepairResult
+            {
+                CurrentDurability = GetWeaponDurability(weaponId),
+                AvailableRepairKits = _inventory.Get("GunCleaner"),
+                AvailableScrap = _inventory.Get("SCRAP"),
+                AvailableMetal = _inventory.Get("METAL")
+            };
+
+            if (!WeaponDurabilityPolicy.IsUsable(result.CurrentDurability) && result.CurrentDurability <= 0)
+            {
+                // Even broken weapons can be repaired.
+            }
+
+            var repair = WeaponDurabilityPolicy.ComputeRepair(
+                result.CurrentDurability,
+                result.AvailableRepairKits,
+                result.AvailableScrap,
+                result.AvailableMetal);
+
+            if (!repair.Success)
+            {
+                result.Success = false;
+                result.Message = repair.Message;
+                return result;
+            }
+
+            // Consume materials.
+            if (!_inventory.Consume("GunCleaner", repair.KitsConsumed))
+            {
+                result.Success = false;
+                result.Message = "Falha ao consumir limpa armas!";
+                return result;
+            }
+            if (!_inventory.Consume("SCRAP", repair.ScrapConsumed))
+            {
+                // Rollback cleaner.
+                _inventory.Add("GunCleaner", repair.KitsConsumed);
+                result.Success = false;
+                result.Message = "Sucata insuficiente para reparo!";
+                return result;
+            }
+            if (!_inventory.Consume("METAL", repair.MetalConsumed))
+            {
+                // Rollback cleaner and scrap.
+                _inventory.Add("GunCleaner", repair.KitsConsumed);
+                _inventory.Add("SCRAP", repair.ScrapConsumed);
+                result.Success = false;
+                result.Message = "Metal insuficiente para reparo!";
+                return result;
+            }
+
+            _weaponDurability[weaponId] = repair.ResultingDurability;
+            SaveNow(Environment.TickCount);
+
+            result.Success = true;
+            result.ResultingDurability = repair.ResultingDurability;
+            result.KitsConsumed = repair.KitsConsumed;
+            result.ScrapConsumed = repair.ScrapConsumed;
+            result.MetalConsumed = repair.MetalConsumed;
+            result.Message = null;
+            return result;
         }
 
         /// <summary>
@@ -1451,6 +1585,13 @@ namespace Extinction.Survival
                 if (!TryParseWeapon(id, out weaponHash) || weaponHash == WeaponHash.Unarmed) return false;
                 id = Core.WeaponNames.ToId(Enum.GetName(typeof(WeaponHash), weaponHash));
                 if (IsWeaponEquipped(id)) return false;
+                if (!IsWeaponUsable(id))
+                {
+                    Logger.Info("Trader: {0} is broken and cannot be equipped.", id);
+                    Notify.Show("Arma quebrada! Repare antes de usar.");
+                    Core.GameAudio.Error(_context.Configuration);
+                    return false;
+                }
             }
 
             int slot = targetSlotIndex == -1 ? _equipmentSlots.Equip(id) : -1;
@@ -2318,24 +2459,36 @@ namespace Extinction.Survival
             _ivTargetBlood = -1;
         }
 
-        private void InstantRespawn(Ped player, long nowMs)
+        private void ApplyPostRespawnEffects(Ped player, long nowMs)
         {
             try
             {
-                Function.Call(Hash.REVIVE_INJURED_PED, player);
+                // O jogador ja renasceu naturalmente (hospital). Nao chamamos
+                // REVIVE_INJURED_PED aqui para evitar interferir na tela de
+                // carregamento do GTA V Story Mode.
                 player.Health = player.MaxHealth;
                 player.Armor = 0;
                 Game.Player.WantedLevel = 0;
             }
-            catch (Exception ex) { Logger.Debug("Instant revive failed: {0}", ex.Message); }
+            catch (Exception ex) { Logger.Debug("Post-respawn heal failed: {0}", ex.Message); }
+
             CureAll();
             _ironUntilMs = 0;
             _vitUntilMs = 0;
             _ivTargetBlood = -1;
-            TeleportToRandomLand(player, nowMs);
-            _spawnRestored = true; // já teleportou acima: pula o spawn salvo no próximo tick
+
+            if (_config.RespawnRandom)
+            {
+                TeleportToRandomLand(player, nowMs);
+                Logger.Info("Respawned at random land (post-respawn).");
+            }
+            else
+            {
+                Logger.Info("Respawned at native hospital position (post-respawn).");
+            }
+
+            _spawnRestored = true;
             SaveNow(nowMs);
-            Logger.Info("Respawned: vitals, bleeding and infection reset.");
             try { Notify.Show("Voce morreu - status resetados"); } catch { }
             Core.GameAudio.Error(_context.Configuration);
         }

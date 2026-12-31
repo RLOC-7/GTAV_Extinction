@@ -249,7 +249,12 @@ are present the new key wins.
 ### 10. Shelter (`Extinction.Shelter`)
 
 - `ShelterManager`: tenda/workbench/peças (`Buildable` + `IsDoor`/`IsContainer`), fantasma de posicionamento, baú (`Deposit`/`Withdraw`, armas com munição), `ShelterPolicy` puro; save `extinction_shelter.ini`.
-- `ShelterHud`: painéis Main/Bau/Bancada desenhados (`MenuChrome`, `MenuGeometry`, `GridNav`), `ChestView` (2 lados, quantidades).
+- `ShelterHud`: tela dividida herdando `FrontendHudBase` (canvas virtual 1920×1080, origem/escala centrais, `FrontendToSpriteScale`, safe-area via `FrontendViewportService`). Abre em uma **página inicial com 5 opções** (Dormir, Baú, Bancada, Melhorar, Recolher) desenhadas como cards; cada opção abre sua própria UI, sem sobreposição:
+  - **Main**: página inicial com 5 cards, navegação por setas, Enter seleciona.
+  - **Chest**: tela dividida MOCHILA (esquerda, com 6 filtros de categoria) / BAÚ (direito, capacidade própria `StorageCapPerItem = 25×Level`). Drag-and-drop entre painéis, confirmação de quantidade em overlay opaco (`1`/`-1`/`+1`/`TODOS`/`CONFIRMAR`/`CANCELAR`), armas transferem direto, PgUp/PgDn paginam preservando a página, Backspace volta para o Main, Esc fecha.
+  - **Workbench**: grade de receitas no mesmo grid da mochila (slots 5×4, canvas 1920×1080, `DrawFrontendSlot`), painel direito com detalhe de ingredientes e status de craftabilidade, Enter fabrica.
+  - **Upgrade**: nível atual, custo de materiais para o próximo nível, Enter melhora.
+  - **Pickup**: confirmação para desmontar o abrigo e devolver a Tenda.
 
 ### 11. Survivors (`Extinction.Survivors`)
 
@@ -279,3 +284,4 @@ are present the new key wins.
 
 - `Notify`/`NotifyHud` (fila com `NotifyQueue` pura), `MenuChrome`/`MenuGeometry`, `GameAudio` (`[Audio]`).
 - F10 `SystemMenuHud` (LemonUI: infecção/blackout, Veículos, Party, HUD e status) é a entrada única; `DebugMenuHud` fica dentro dele como submenu Administração (Zumbis/Eventos/Player/Itens/Mundo, `event <nome>`). Ambos usam `UI/MenuShell` (tema grafite e cinza, ações, anti-overlap via `MenuShellState` puro).
+- `RotaVHud` (`EveryFrame`): HUD estilo RotaV HUD Studio integrado ao sistema existente. Desenha GPS e medidor de combustível usando natives diretos do SHVDN (`DRAW_RECT` / `SET_TEXT_*`) com coordenadas 0-1, calculando a âncora do minimapa vanilla via `GET_ACTUAL_SCREEN_RESOLUTION`, `GET_SAFE_ZONE_SIZE` e `GET_ASPECT_RATIO`. GPS aparece apenas quando o player tem o item GPS (`SurvivalManager.HasGps`); barra de combustível aparece apenas dentro de veículo. GPS e combustível ficam grudados acima do minimapa vanilla com a mesma largura. Controlado exclusivamente pelo menu F10 (HUD > GPS + Combustível), sem tecla F7. Substitui completamente o antigo `GpsHud` e a barra de combustível do `SurvivalHud`. Sem cursor do mouse na tela.

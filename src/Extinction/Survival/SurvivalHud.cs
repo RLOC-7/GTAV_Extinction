@@ -14,7 +14,6 @@ namespace Extinction.Survival
         private SurvivalHudConfig _config = new SurvivalHudConfig();
         private MenuTheme _theme = MenuTheme.Default();
         private SurvivalManager _survivalManager;
-        private World.VehicleFuelManager _fuelManager;
 
         private string _hpIconPath;
         private string _foodIconPath;
@@ -90,8 +89,7 @@ namespace Extinction.Survival
                 IconScale = (float)cfg.GetDouble("Hud", "IconScale", 1.0),
                 Layout = cfg.GetString("Hud", "Layout", "IconOnlyRight"),
                 IconMode = cfg.GetString("Hud", "IconMode", "Percent"),
-                HideVanillaBars = cfg.GetBool("Hud", "HideVanillaBars", true),
-                FuelBar = cfg.GetBool("Hud", "FuelBar", true)
+                HideVanillaBars = cfg.GetBool("Hud", "HideVanillaBars", true)
             };
             _config.Scale = Math.Max(0.5f, Math.Min(2f, _config.Scale));
             _config.Opacity = Math.Max(0, Math.Min(255, _config.Opacity));
@@ -202,10 +200,6 @@ namespace Extinction.Survival
             {
                 _survivalManager = _context.Services.Resolve<SurvivalManager>();
             }
-            if (_fuelManager == null)
-            {
-                try { _fuelManager = _context.Services.Resolve<World.VehicleFuelManager>(); } catch { }
-            }
 
             var player = GamePlayer.TryGetPed();
             if (player == null || !player.Exists()) return;
@@ -255,8 +249,6 @@ namespace Extinction.Survival
                         break;
                 }
             }
-
-            DrawFuelBar(nowMs);
 
             if (bleedStacks > 0)
             {
@@ -328,9 +320,6 @@ namespace Extinction.Survival
         public float HudSafeInsetX => _hudSafeInsetX;
         public float HudSafeInsetY => _hudSafeInsetY;
 
-        /// <summary>Live fuel-bar switch (for the F10 HUD menu).</summary>
-        public bool FuelBarEnabled => _config.FuelBar;
-
         /// <summary>Moves the HUD live and persists to extinction.ini.</summary>
         public void NudgeHud(float dx, float dy)
         {
@@ -355,13 +344,6 @@ namespace Extinction.Survival
             PersistHud();
         }
 
-        /// <summary>Toggles the fuel bar live and persists.</summary>
-        public void ToggleFuelBar()
-        {
-            _config.FuelBar = !_config.FuelBar;
-            PersistHud();
-        }
-
         private void PersistHud()
         {
             try
@@ -373,7 +355,6 @@ namespace Extinction.Survival
                 content = Core.IniFile.SetValue(content, "Hud", "OffsetX", _config.OffsetX.ToString("0.0", invariant));
                 content = Core.IniFile.SetValue(content, "Hud", "OffsetY", _config.OffsetY.ToString("0.0", invariant));
                 content = Core.IniFile.SetValue(content, "Hud", "Scale", _config.Scale.ToString("0.0", invariant));
-                content = Core.IniFile.SetValue(content, "Hud", "FuelBar", _config.FuelBar ? "true" : "false");
                 Core.SaveFiles.WriteAtomic(path, content);
             }
             catch (Exception ex) { Logger.Debug("HUD persist failed: {0}", ex.Message); }
@@ -403,52 +384,6 @@ namespace Extinction.Survival
                     Logger.Warning("HUD viewport detection failed; using 1280x720 defaults: {0}", ex.Message);
                     _viewportWarningLogged = true;
                 }
-            }
-        }
-
-        /// <summary>
-        /// Full-width fuel bar below the icon row, shown only while driving
-        /// a fueled vehicle. Replaces the legacy text gauge position.
-        /// </summary>
-        private void DrawFuelBar(long nowMs)
-        {
-            if (!_config.FuelBar || _config.Layout != "IconOnlyRight") return;
-            if (_fuelManager == null) return;
-            double fraction;
-            try
-            {
-                if (!_fuelManager.TryGetPlayerFuel(out fraction)) return;
-            }
-            catch { return; }
-            fraction = HudPolicy.Clamp01(fraction);
-            var g = HudPolicy.FuelBarLayout(
-                _config.Scale, _config.OffsetX, _config.OffsetY, _config.Layout,
-                _hudViewportHeight, _hudSafeInsetX, _hudSafeInsetY);
-            if (g.Width <= 0f) return;
-
-            var bg = new ContainerElement(new PointF(g.X, g.Y), new SizeF(g.Width, g.Height), _theme.Slot);
-            try { bg.Draw(); } catch { }
-
-            float fillW = HudPolicy.FillWidth(g.Width, fraction);
-            if (fillW > 0.001f)
-            {
-                var fill = new ContainerElement(new PointF(g.X, g.Y), new SizeF(fillW, g.Height),
-                    Color.FromArgb(_config.Opacity, HudPolicy.BarColor(fraction)));
-                try { fill.Draw(); } catch { }
-            }
-
-            if (_config.ShowValues)
-            {
-                var pctText = $"{(int)Math.Round(fraction * 100)}%";
-                float pctScale = 0.22f * _config.Scale;
-                var pctPos = new PointF(g.LabelX, g.LabelY);
-                try
-                {
-                    var txt = new TextElement(pctText, pctPos, pctScale, _theme.Text,
-                        GTA.UI.Font.ChaletLondon, Alignment.Center, true, true);
-                    txt.Draw();
-                }
-                catch { }
             }
         }
 

@@ -29,6 +29,21 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 ## Sobrevivência e loot
 - [X] Fome/sede/fadiga drenam; barras e ícones sem piscar.
 - [X] Sem Mapa/GPS: sem minimapa; com GPS: radar + coordenadas sobre o mapa.
+- [X] GPS e barra de combustível ficam grudados no canto inferior esquerdo, mesmo layout e largura do minimapa.
+- [X] Barra de combustível fica logo abaixo do GPS (gap mínimo), não mais no bottom da tela.
+- [X] GPS e barra de combustível se movem juntos ao ajustar `[Hud] OffsetX/OffsetY` pelo F10.
+- [X] 16:9, 16:10 e ultrawide: GPS e barra de combustível respeitam safe-area sem serem cortados.
+- [X] RotaV HUD: carrega e desenha sem erros no log.
+- [X] RotaV HUD: GPS aparece apenas quando o player tem o item GPS no inventário (a pé e dentro do veículo).
+- [X] RotaV HUD: GPS mostra cidade, zona, rua, coordenadas X Y Z, bússola e velocidade dentro do veículo.
+- [X] RotaV HUD: barra de combustível aparece apenas dentro de veículo, com barra de preenchimento e alcance estimado.
+- [X] RotaV HUD: barra de combustível muda de cor (verde→amarelo→vermelho) conforme o nível baixa (25%/10%).
+- [X] RotaV HUD: controle via menu F10 (HUD > GPS + Combustível), sem tecla F7.
+- [X] RotaV HUD: sem cursor do mouse na tela (não interfere na mira).
+- [X] RotaV HUD: sem linha fina branca acima do minimapa.
+- [X] RotaV HUD: GPS e combustível grudados acima do minimapa vanilla, mesma largura do minimapa.
+- [X] RotaV HUD: texto legível com drop shadow e cores do estúdio (fundo escuro, acento laranja, texto branco/cinza).
+- [X] GPS antigo (GpsHud) e barra de combustível antiga (SurvivalHud.DrawFuelBar) removidos - somente o novo RotaV HUD está ativo.
 - [X] Loot `E` em corpo/veículo/spot/prateleira; esfola animal só com faca; 2ª faca saqueada = "(já tem)" sem balas; `AMMO:*` do inventário recarrega.
 - [ ] Prateleiras 24/7 (props `v_ret_247shelves01..05`): prompt ao chegar a até 1,5 m; `E` saqueia 1 item (70% `CannedFood` / 30% `WaterBottle`), toca a animação de furto, vira o jogador para a prateleira e a prateleira não pode ser saqueada de novo na sessão; mochila cheia mantém a prateleira disponível.
 - [X] Mochila, trader (paginado), baú, bancada e F10 abrem no veículo.
@@ -112,6 +127,18 @@ S2 F10 > Administração forçando 1 evento por vez (Mundo e eventos + Por event
 - [X] Equipar a Mochila no slot do personagem, confirmar 60 kg e +50 slots por item, e que persiste após `reloadscripts`.
 - [X] `PgDn` + duplo clique/arraste move o item correto da página atual (não volta para a página 1).
 - [X] Filtros de categoria da mochila funcionam no painel MOCHILA do inventário do veículo.
+- [X] Baú do abrigo (`E` na caixa): abre em **página inicial com 5 opções** (Dormir, Baú, Bancada, Melhorar, Recolher) como cards.
+- [X] Selecionar "Baú" na página inicial abre a tela dividida MOCHILA/BAÚ com painel direito mostrando capacidade própria (ex: 100 slots nv 1, evolui com nível).
+- [X] Filtros de categoria (Todas/Suprimentos/Médico/Armas/Ferramentas/Materiais) funcionam no painel esquerdo (mochila) do baú do abrigo.
+- [X] Arrastar item da mochila para o baú (ou vice-versa) abre confirmação de quantidade opaca com `1`/`-1`/`+1`/`TODOS`/`CONFIRMAR`/`CANCELAR`.
+- [X] Digitar quantidade + ENTER move; Backspace apaga; ESC cancela; `TODOS` move o máximo disponível respeitando o cap do baú.
+- [X] Arma no baú: retirar/guardar não abre confirmação de quantidade e não duplica munição.
+- [X] Selecionar "Dormir" na página inicial cura e salva o jogo; "Recolher" desmonta o abrigo; "Melhorar" mostra custo e aplica upgrade; "Bancada" abre grade de receitas no mesmo grid da mochila (slots 5x4, canvas 1920x1080).
+- [X] Backspace volta da tela de baú/craft/upgrade/pickup para a página inicial; Esc fecha completamente.
+- [X] `B`/`Backspace`/`Esc` fecha o HUD do abrigo sem sobreposição com inventário de veículo ou mochila.
+- [X] `PgUp`/`PgDn` paginam preservando a página do painel focado (mochila ou baú).
+- [X] `reloadscripts` com HUD do abrigo aberto: sem crash, sem save loss, HUD fecha limpo.
+- [X] 16:9, 16:10 e ultrawide: nada cortado pelas bordas do baú do abrigo (safe-area).
 - [X] Veículo de rua auto-vinculado guarda itens na primeira inserção; persiste por placa+modelo entre sessões.
 - [X] Veículo salvo na garagem mantém o inventário ao dar respawn/reattach.
 - [x] Guardar itens no carro, conferir em `logs/extinction.log` a linha `Vehicle storages saved (...) -> <caminho>` e que `config/extinction_vehicle_storages.ini` foi criado; dar `reloadscripts` e reabrir `B`: itens continuam lá.

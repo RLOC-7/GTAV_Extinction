@@ -32,6 +32,7 @@ namespace Extinction.Survival
     {
         public int TintIndex = -1;
         public List<uint> Components = new List<uint>();
+        public double Durability = Core.WeaponDurabilityPolicy.DefaultDurability;
     }
 
     public static class SurvivalSave
@@ -93,6 +94,8 @@ namespace Extinction.Survival
                         sb.Append(component.ToString(CultureInfo.InvariantCulture));
                         first = false;
                     }
+                    sb.Append('|');
+                    sb.Append(kv.Value.Durability.ToString(CultureInfo.InvariantCulture));
                     sb.AppendLine();
                 }
             }
@@ -212,7 +215,7 @@ namespace Extinction.Survival
                     if (key.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase))
                     {
                         var parts = value.Split('|');
-                        if (parts.Length == 2
+                        if (parts.Length >= 2
                             && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var tintIndex)
                             && tintIndex >= -1)
                         {
@@ -224,6 +227,13 @@ namespace Extinction.Survival
                                 if (uint.TryParse(rawComponent, NumberStyles.Integer, CultureInfo.InvariantCulture, out var component)
                                     && component != 0 && seen.Add(component))
                                     loadout.Components.Add(component);
+                            }
+                            // Durability is optional (3rd field) for backward compatibility with older saves.
+                            if (parts.Length >= 3
+                                && double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var durability)
+                                && durability >= 0.0 && durability <= 100.0)
+                            {
+                                loadout.Durability = durability;
                             }
                             data.WeaponLoadouts[key.ToUpperInvariant()] = loadout;
                             recognized = true;

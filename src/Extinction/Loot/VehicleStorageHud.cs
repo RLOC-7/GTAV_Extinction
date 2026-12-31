@@ -859,7 +859,7 @@ namespace Extinction.Loot
                 }
 
                 DisableControls();
-                UpdateFrontendLayoutCore();
+                UpdateFrontendLayoutCore(Environment.TickCount);
                 HandleFrontendPointer();
                 DrawHud();
                 Hud.CursorSprite = CursorSprite.Normal;
@@ -1068,11 +1068,11 @@ namespace Extinction.Loot
 
             var panel = FrontendRect(QtyPanelX, QtyPanelY, QtyPanelW, QtyPanelH);
             FrontendRectDraw(panel, Color.FromArgb(255, 18, 20, 24));
-            FrontendBorder(panel, Color.FromArgb(255, 212, 218, 226), 1.5f);
+            FrontendBorder(panel, FrontSelectedBorder, 1.5f);
 
             // Cabecalho.
             FrontendText("QUANTIDADE A MOVER", _frontendOriginX + (QtyPanelX + 30f) * _frontendScale,
-                _frontendOriginY + (QtyPanelY + 20f) * _frontendScale, 0.42f, Color.FromArgb(255, 240, 242, 245),
+                _frontendOriginY + (QtyPanelY + 20f) * _frontendScale, 0.42f, _theme.Text,
                 Font.ChaletComprimeCologne, Alignment.Left);
 
             string itemLabel = InventoryLabels.DisplayName(_qtyItemId ?? "?");
@@ -1083,7 +1083,7 @@ namespace Extinction.Loot
             // Campo de valor com alto contraste (fundo claro, texto escuro).
             var valueBox = FrontendRect(QtyPanelX + 30f, QtyPanelY + 112f, QtyPanelW - 60f, 78f);
             FrontendRectDraw(valueBox, Color.FromArgb(255, 235, 238, 242));
-            FrontendBorder(valueBox, Color.FromArgb(255, 212, 218, 226), 1.5f);
+            FrontendBorder(valueBox, FrontSelectedBorder, 1.5f);
             FrontendText(CurrentQty().ToString(), _frontendOriginX + (QtyPanelX + QtyPanelW * 0.5f) * _frontendScale,
                 _frontendOriginY + (QtyPanelY + 126f) * _frontendScale, 0.62f, Color.FromArgb(255, 12, 14, 18),
                 Font.ChaletComprimeCologne, Alignment.Center);
@@ -1111,10 +1111,10 @@ namespace Extinction.Loot
             var rect = QtyButtonRect(button);
             bool hovered = rect.Contains(FrontendCursor());
             Color fill = primary
-                ? Color.FromArgb(255, 226, 230, 236)
+                ? FrontActionBgEnabled
                 : hovered ? Color.FromArgb(255, 62, 68, 78) : Color.FromArgb(255, 40, 44, 52);
-            Color border = hovered ? Color.FromArgb(255, 240, 242, 245) : Color.FromArgb(255, 120, 128, 140);
-            Color text = primary ? Color.FromArgb(255, 12, 14, 18) : Color.FromArgb(255, 240, 242, 245);
+            Color border = hovered ? _theme.Text : Color.FromArgb(255, 120, 128, 140);
+            Color text = primary ? FrontActionTextEnabled : _theme.Text;
 
             FrontendRectDraw(rect, fill);
             FrontendBorder(rect, border, 1f);

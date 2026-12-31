@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Windows.Forms;
 using Extinction.Core;
 using Extinction.Debug;
+using Extinction.RotaVHud;
 using Extinction.Horde;
 using Extinction.Noise;
 using Extinction.Survival;
@@ -298,10 +299,6 @@ namespace Extinction
                     ctx => new UI.NotifyHud(ctx),
                     new[] { typeof(UI.NotifyHud) }),
                 new SystemDescriptor(
-                    "Gps",
-                    ctx => new Survival.GpsHud(ctx),
-                    new[] { typeof(Survival.GpsHud) }),
-                new SystemDescriptor(
                     "Zones",
                     ctx => new ZoneManager(ctx),
                     new[] { typeof(ZoneManager) }),
@@ -333,6 +330,10 @@ namespace Extinction
                     "Fuel",
                     ctx => new World.VehicleFuelManager(ctx),
                     new[] { typeof(World.VehicleFuelManager) }),
+                new SystemDescriptor(
+                    "RotaVHud",
+                    ctx => new RotaVHud.RotaVHudManager(ctx),
+                    new[] { typeof(RotaVHud.RotaVHudManager) }),
                 new SystemDescriptor(
                     "DistantTraffic",
                     ctx => new World.DistantTraffic(ctx),

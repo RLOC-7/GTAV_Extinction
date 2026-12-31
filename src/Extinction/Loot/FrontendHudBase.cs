@@ -42,6 +42,29 @@ namespace Extinction.Loot
         protected static readonly Color FrontThirst = Color.FromArgb(255, 143, 174, 196);
         protected static readonly Color FrontStamina = Color.FromArgb(255, 155, 191, 168);
 
+        /// <summary>Background of an enabled action button.</summary>
+        protected static readonly Color FrontActionBgEnabled = Color.FromArgb(255, 226, 230, 236);
+        /// <summary>Background of an enabled hovered action button.</summary>
+        protected static readonly Color FrontActionBgEnabledHover = Color.FromArgb(255, 245, 247, 250);
+        /// <summary>Background of a disabled action button.</summary>
+        protected static readonly Color FrontActionBgDisabled = Color.FromArgb(140, 24, 27, 31);
+        /// <summary>Text of an enabled action button.</summary>
+        protected static readonly Color FrontActionTextEnabled = Color.FromArgb(255, 10, 11, 13);
+        /// <summary>Text of a disabled action button.</summary>
+        protected static readonly Color FrontActionTextDisabled = Color.FromArgb(255, 92, 99, 110);
+
+        /// <summary>Slot border color for weapon / ammo items.</summary>
+        protected static readonly Color FrontItemColorWeapon = Color.FromArgb(255, 202, 181, 139);
+        /// <summary>Slot border color for equipment items.</summary>
+        protected static readonly Color FrontItemColorEquipment = Color.FromArgb(255, 154, 177, 196);
+        /// <summary>Slot border color for default / material items.</summary>
+        protected static readonly Color FrontItemColorDefault = Color.FromArgb(255, 155, 191, 168);
+
+        /// <summary>Background of progress bar tracks.</summary>
+        protected static readonly Color FrontBarBg = Color.FromArgb(40, 255, 255, 255);
+        /// <summary>Background of a selected frontend tab.</summary>
+        protected static readonly Color FrontTabSelectedBg = Color.FromArgb(255, 34, 38, 45);
+
         /// <summary>Categorias de filtro compartilhadas entre mochila e veiculo.</summary>
         protected static readonly string[] FrontendCategoryNames =
             { "Todos", "Suprimentos", "Médico", "Armas", "Ferramentas", "Materiais" };
@@ -49,12 +72,18 @@ namespace Extinction.Loot
         protected readonly GameContext Context;
         protected MenuTheme _theme = MenuTheme.Default();
         protected readonly ItemIconCache _frontendIcons = new ItemIconCache();
+        protected readonly FrontendViewportService _viewport = new FrontendViewportService();
 
         protected float _frontendWidth = 1920f;
         protected float _frontendHeight = 1080f;
         protected float _frontendScale = 1f;
         protected float _frontendOriginX;
         protected float _frontendOriginY;
+
+        protected float _lastAspect = -1f;
+        protected float _lastThemeScale = -1f;
+        protected float _lastSafeInsetX = -1f;
+        protected float _lastSafeInsetY = -1f;
 
         protected FrontendHudBase(GameContext context)
         {
@@ -66,16 +95,38 @@ namespace Extinction.Loot
         /// <summary>
         /// Calcula canvas, escala e origem centrais. subclasses calculam
         /// seus retangulos especificos apos chamar este metodo.
+        ///
+        /// A origem e deslocada pelos insets de safe area para que nenhum
+        /// elemento fique cortado nas bordas em 16:9, 16:10 ou ultrawide.
         /// </summary>
-        protected void UpdateFrontendLayoutCore()
+        protected void UpdateFrontendLayoutCore(long nowMs)
         {
-            float aspect = GTA.UI.Screen.AspectRatio;
+            bool viewportChanged = _viewport.Refresh(nowMs);
+            float aspect = _viewport.AspectRatio;
             if (aspect <= 0.1f) aspect = 16f / 9f;
+            float themeScale = _theme.Scale;
+
+            // Dirty flag: recalcula canvas/escala/origem apenas quando
+            // aspect ratio, escala do tema ou safe insets mudam.
+            if (!viewportChanged
+                && _lastAspect == aspect
+                && _lastThemeScale == themeScale)
+                return;
+
+            _lastAspect = aspect;
+            _lastThemeScale = themeScale;
+            _lastSafeInsetX = _viewport.SafeInsetX;
+            _lastSafeInsetY = _viewport.SafeInsetY;
+
             _frontendHeight = 1080f;
             _frontendWidth = _frontendHeight * aspect;
-            _frontendScale = Math.Max(0.65f, Math.Min(1f, _theme.Scale));
-            _frontendOriginX = (_frontendWidth - FrontendWidth * _frontendScale) * 0.5f;
-            _frontendOriginY = (_frontendHeight - FrontendHeight * _frontendScale) * 0.5f;
+            _frontendScale = Math.Max(0.65f, Math.Min(1f, themeScale));
+
+            // Origem central mais os insets de safe area.
+            float scaledW = FrontendWidth * _frontendScale;
+            float scaledH = FrontendHeight * _frontendScale;
+            _frontendOriginX = (_frontendWidth - scaledW) * 0.5f + _viewport.SafeInsetX;
+            _frontendOriginY = (_frontendHeight - scaledH) * 0.5f + _viewport.SafeInsetY;
         }
 
         protected RectangleF FrontendRect(float x, float y, float width, float height)
@@ -141,10 +192,10 @@ namespace Extinction.Loot
 
         protected void FrontendAction(RectangleF rect, string label, bool enabled, bool hovered)
         {
-            FrontendRectDraw(rect, enabled ? hovered ? Color.FromArgb(255, 245, 247, 250) : Color.FromArgb(255, 226, 230, 236) : Color.FromArgb(140, 24, 27, 31));
+            FrontendRectDraw(rect, enabled ? hovered ? FrontActionBgEnabledHover : FrontActionBgEnabled : FrontActionBgDisabled);
             FrontendBorder(rect, enabled ? FrontSelectedBorder : FrontBorder, 1f);
             FrontendText(label, rect.X + rect.Width / 2f, rect.Y + 8f * _frontendScale, 0.27f,
-                enabled ? Color.FromArgb(255, 10, 11, 13) : Color.FromArgb(255, 92, 99, 110), Font.ChaletLondon, Alignment.Center);
+                enabled ? FrontActionTextEnabled : FrontActionTextDisabled, Font.ChaletLondon, Alignment.Center);
         }
 
         protected void FrontendLevelBar(RectangleF card, int level, int max)
@@ -227,14 +278,14 @@ namespace Extinction.Loot
         protected static Color FrontColorForItem(string itemId, InventoryManager manager)
         {
             if (itemId.StartsWith("WEAPON_", StringComparison.OrdinalIgnoreCase) || itemId.StartsWith("AMMO:", StringComparison.OrdinalIgnoreCase))
-                return Color.FromArgb(255, 202, 181, 139);
+                return FrontItemColorWeapon;
             if (itemId.IndexOf("BANDAGE", StringComparison.OrdinalIgnoreCase) >= 0
                 || itemId.IndexOf("MED", StringComparison.OrdinalIgnoreCase) >= 0
                 || itemId.IndexOf("SALINE", StringComparison.OrdinalIgnoreCase) >= 0)
                 return FrontHealth;
             if (manager != null && manager.TryGetItem(itemId, out var item) && item.Type == InventoryItemType.Equipment)
-                return Color.FromArgb(255, 154, 177, 196);
-            return Color.FromArgb(255, 155, 191, 168);
+                return FrontItemColorEquipment;
+            return FrontItemColorDefault;
         }
 
         protected static int FrontendCategory(InventoryItem item)

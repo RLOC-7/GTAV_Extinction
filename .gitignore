@@ -31,6 +31,7 @@ config/extinction_progression_*.ini
 config/extinction_system.ini
 config/extinction_shops.ini
 docs/SP_ZombiesMod
+docs/gta-v-mod
 
 # Local session notes (opencode resume handles, never commit)
 /sessões.txt

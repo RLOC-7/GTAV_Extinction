@@ -83,6 +83,12 @@ namespace Extinction.Tests
             Assert.True(issues.Count == 0, "Problemas de integridade nas receitas: " + string.Join("; ", issues));
         }
 
+        // Chaves de [Trader] e [Trader.Sell] que são config de economia, não itens de jogo.
+        private static readonly HashSet<string> TraderConfigKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "SellRate", "SellMaxPerItem"
+        };
+
         [Fact]
         public void ShippedIniLootAndTraderReferOnlyKnownItems()
         {
@@ -92,10 +98,14 @@ namespace Extinction.Tests
             foreach (var section in config.GetSectionNames())
             {
                 if (section.StartsWith("Loot.", StringComparison.OrdinalIgnoreCase)
-                    || section.Equals("Trader", StringComparison.OrdinalIgnoreCase))
+                    || section.Equals("Trader", StringComparison.OrdinalIgnoreCase)
+                    || section.Equals("Trader.Sell", StringComparison.OrdinalIgnoreCase))
                 {
                     foreach (var key in SectionKeys(config, section))
                     {
+                        // Pula chaves de config de economia que não são itens de jogo.
+                        if (TraderConfigKeys.Contains(key)) continue;
+
                         int qty = config.GetInt(section, key, 0);
                         if (qty <= 0) continue;
                         bool validAmmoEntry = section.Equals("Loot.Ammo", StringComparison.OrdinalIgnoreCase)

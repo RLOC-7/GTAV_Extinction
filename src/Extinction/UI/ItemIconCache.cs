@@ -7,13 +7,15 @@ using GTA.UI;
 namespace Extinction.UI
 {
     /// <summary>
-    /// Caches item icon sprites per file so grid cells don't reload PNGs
-    /// every frame. Position/size are set per draw; a missing file falls
-    /// back to text (never throws).
+    /// Caches item icon sprites per file and size so grid cells don't reload
+    /// PNGs every frame. Position/color are set per draw; size is part of the
+    /// cache key so the same icon drawn at different sizes in one frame never
+    /// conflicts. A missing file falls back to text (never throws).
     /// </summary>
     public sealed class ItemIconCache
     {
-        private readonly Dictionary<string, CustomSprite> _sprites = new Dictionary<string, CustomSprite>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, CustomSprite> _sprites =
+            new Dictionary<string, CustomSprite>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string _dir;
 
@@ -41,9 +43,13 @@ namespace Extinction.UI
         {
             if (string.IsNullOrEmpty(file) || string.IsNullOrEmpty(_dir) || size <= 0) return false;
             if (_missing.Contains(file)) return false;
+
+            // Size is part of the cache key (rounded to int) so the same icon
+            // drawn at different sizes in one frame never conflicts.
+            var key = file + "|" + (int)Math.Round(size);
             try
             {
-                if (!_sprites.TryGetValue(file, out var spr))
+                if (!_sprites.TryGetValue(key, out var spr))
                 {
                     var path = Path.Combine(_dir, file);
                     if (!IsValidPng(path))
@@ -53,7 +59,7 @@ namespace Extinction.UI
                     }
 
                     spr = new CustomSprite(path, new SizeF(size, size), new PointF(x, y), color);
-                    _sprites[file] = spr;
+                    _sprites[key] = spr;
                 }
 
                 spr.Position = new PointF(x, y);

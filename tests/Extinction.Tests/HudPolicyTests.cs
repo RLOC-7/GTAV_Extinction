@@ -219,13 +219,14 @@ namespace Extinction.Tests
         }
 
         [Fact]
-        public void FuelBarSitsUnderMinimap()
+        public void FuelBarSitsUnderGps()
         {
             var bar = HudPolicy.FuelBarLayout(1f, 0f, 0f, "IconOnlyRight");
             Assert.Equal(20f, bar.X, 3);
             Assert.Equal(HudPolicy.MinimapWidth, bar.Width, 3);
             Assert.Equal(6f, bar.Height, 3);
-            Assert.Equal(706f, bar.Y, 3);
+            // GPS bottom at 496 + 22 = 518, plus tight 2px gap -> 520.
+            Assert.Equal(520f, bar.Y, 3);
             Assert.Equal(bar.X + bar.Width / 2f, bar.LabelX, 3);
             Assert.True(bar.Y + bar.Height <= 720f);
         }
@@ -235,7 +236,8 @@ namespace Extinction.Tests
         {
             var bar = HudPolicy.FuelBarLayout(1f, 0f, 0f, "IconOnlyRight", 720f, 86f, 36f);
             Assert.Equal(106f, bar.X, 3);
-            Assert.Equal(670f, bar.Y, 3);
+            // 496 + 22 + 2 + 36 = 556
+            Assert.Equal(556f, bar.Y, 3);
         }
 
         [Fact]

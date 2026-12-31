@@ -1968,6 +1968,7 @@ namespace Extinction.Zombies
             {
                 ped.DiesOnLowHealth = true;
                 ped.CanPlayGestures = false;
+                ped.CanRagdoll = true;
             }
             catch (Exception ex)
             {

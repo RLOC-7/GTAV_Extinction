@@ -36,6 +36,7 @@ namespace Extinction.Loot
                 case "MAP": return "Mapa";
                 case "GPS": return "GPS";
                 case "REPAIRKIT": return "Kit reparo";
+                case "GUNCLEANER": return "Limpa armas";
                 case "ALCOHOL": return "Alcool";
                 case "BATTERY": return "Bateria";
                 case "PLASTIC": return "Plastico";

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using Extinction.Core;
 using Extinction.Vehicles;
 using GTA;
@@ -133,7 +135,11 @@ namespace Extinction.World
                     Tint = TryGetTint(veh),
                     Plate = TryGetPlate(veh),
                     Stored = false,
-                    Kind = GaragePolicy.KindFor(SafeVehicleType(veh))
+                    Kind = GaragePolicy.KindFor(SafeVehicleType(veh)),
+                    Mods = CaptureMods(veh),
+                    Turbo = IsToggleModOn(veh, 18),
+                    XenonLights = IsToggleModOn(veh, 22),
+                    CustomTires = IsToggleModOn(veh, 23)
                 };
                 TrackLive(index, veh);
                 // Vincula o inventário do veículo ao slot da garagem (persistência de itens).
@@ -303,6 +309,110 @@ namespace Extinction.World
             try { veh.FuelLevel = Math.Max(0f, Math.Min(100f, fuel)); } catch { }
         }
 
+        /// <summary>Captura as customizações/tuning do veículo em uma string compacta.</summary>
+        private static string CaptureMods(Vehicle veh)
+        {
+            try
+            {
+                var parts = new List<string>();
+                parts.Add("kit:" + GetVehicleMod(veh, -1)); // mod kit
+                foreach (var comp in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 23 })
+                {
+                    parts.Add("c" + comp + ":" + GetVehicleMod(veh, comp));
+                }
+                parts.Add("turbo:" + (IsToggleModOn(veh, 18) ? 1 : 0));
+                parts.Add("xenon:" + (IsToggleModOn(veh, 22) ? 1 : 0));
+                parts.Add("customtires:" + (IsToggleModOn(veh, 23) ? 1 : 0));
+                parts.Add("wheeltype:" + (int)GetWheelType(veh));
+                return string.Join("|", parts);
+            }
+            catch { return string.Empty; }
+        }
+
+        /// <summary>Aplica customizações/tuning salvos a um veículo recriado.</summary>
+        private static void ApplyMods(Vehicle veh, string mods, bool turbo, bool xenon, bool customTires)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(mods))
+                {
+                    foreach (var part in mods.Split('|'))
+                    {
+                        if (string.IsNullOrEmpty(part)) continue;
+                        var kv = part.Split(':');
+                        if (kv.Length != 2) continue;
+                        var name = kv[0];
+                        if (!int.TryParse(kv[1], out var index)) continue;
+                        try
+                        {
+                            if (name == "kit")
+                            {
+                                SetVehicleModKit(veh, index);
+                                continue;
+                            }
+                            if (name.StartsWith("c") && name.Length > 1)
+                            {
+                                if (int.TryParse(name.Substring(1), out var comp))
+                                    SetVehicleMod(veh, comp, index);
+                                continue;
+                            }
+                            switch (name)
+                            {
+                                case "wheeltype": SetWheelType(veh, (VehicleWheelType)index); break;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                SetToggleMod(veh, 18, turbo);
+                SetToggleMod(veh, 22, xenon);
+                SetToggleMod(veh, 23, customTires);
+            }
+            catch { }
+        }
+
+        private static int GetVehicleMod(Vehicle veh, int componentIndex)
+        {
+            try { return Function.Call<int>(Hash.GET_VEHICLE_MOD, veh, componentIndex); }
+            catch { return -1; }
+        }
+
+        private static void SetVehicleMod(Vehicle veh, int componentIndex, int modIndex)
+        {
+            try { Function.Call(Hash.SET_VEHICLE_MOD, veh, componentIndex, modIndex, false); }
+            catch { }
+        }
+
+        private static void SetVehicleModKit(Vehicle veh, int kitIndex)
+        {
+            try { Function.Call(Hash.SET_VEHICLE_MOD_KIT, veh, kitIndex); }
+            catch { }
+        }
+
+        private static bool IsToggleModOn(Vehicle veh, int modIndex)
+        {
+            try { return Function.Call<bool>(Hash.IS_TOGGLE_MOD_ON, veh, modIndex); }
+            catch { return false; }
+        }
+
+        private static void SetToggleMod(Vehicle veh, int modIndex, bool on)
+        {
+            try { Function.Call(Hash.TOGGLE_VEHICLE_MOD, veh, modIndex, on); }
+            catch { }
+        }
+
+        private static VehicleWheelType GetWheelType(Vehicle veh)
+        {
+            try { return Function.Call<VehicleWheelType>(Hash.GET_VEHICLE_WHEEL_TYPE, veh); }
+            catch { return VehicleWheelType.Sport; }
+        }
+
+        private static void SetWheelType(Vehicle veh, VehicleWheelType type)
+        {
+            try { Function.Call(Hash.SET_VEHICLE_WHEEL_TYPE, veh, (int)type); }
+            catch { }
+        }
+
         private void ApplyLooks(Vehicle veh, GarageSlot slot)
         {
             try
@@ -368,6 +478,7 @@ namespace Extinction.World
                 veh.BodyHealth = slot.Body;
                 TryApplyFuel(veh, slot.Fuel);
                 ApplyLooks(veh, slot);
+                ApplyMods(veh, slot.Mods, slot.Turbo, slot.XenonLights, slot.CustomTires);
                 slot.Stored = false;
                 slot.X = veh.Position.X;
                 slot.Y = veh.Position.Y;
@@ -399,6 +510,10 @@ namespace Extinction.World
                     try { slot.Engine = veh.EngineHealth; } catch { }
                     try { slot.Body = veh.BodyHealth; } catch { }
                     slot.Fuel = TryGetFuel(veh);
+                    slot.Mods = CaptureMods(veh);
+                    slot.Turbo = IsToggleModOn(veh, 18);
+                    slot.XenonLights = IsToggleModOn(veh, 22);
+                    slot.CustomTires = IsToggleModOn(veh, 23);
                 }
                 catch { }
                 // Only mark stored when the live car is actually gone;
@@ -603,8 +718,15 @@ namespace Extinction.World
                     try { slot.Engine = veh.EngineHealth; } catch { }
                     try { slot.Body = veh.BodyHealth; } catch { }
                     slot.Fuel = TryGetFuel(veh);
+                    slot.Mods = CaptureMods(veh);
+                    slot.Turbo = IsToggleModOn(veh, 18);
+                    slot.XenonLights = IsToggleModOn(veh, 22);
+                    slot.CustomTires = IsToggleModOn(veh, 23);
                 }
                 catch { }
+                // Sempre aplique as customizações salvas ao reanexar, para garantir
+                // que tuning esteja correto mesmo quando o veículo já existe no mundo.
+                ApplyMods(veh, slot.Mods, slot.Turbo, slot.XenonLights, slot.CustomTires);
                 TrackLive(index, veh);
                 // Restaura o inventário do veículo vinculado a este slot.
                 if (_storageManager != null)
@@ -664,6 +786,7 @@ namespace Extinction.World
                 veh.BodyHealth = slot.Body;
                 TryApplyFuel(veh, slot.Fuel);
                 ApplyLooks(veh, slot);
+                ApplyMods(veh, slot.Mods, slot.Turbo, slot.XenonLights, slot.CustomTires);
                 TrackLive(index, veh);
                 // Restaura o inventário do veículo vinculado a este slot.
                 if (_storageManager != null)
@@ -939,6 +1062,12 @@ namespace Extinction.World
             public bool Stored;
             public GarageVehicleKind Kind = GarageVehicleKind.Land;
             public string StorageId = string.Empty; // Vincula ao inventário persistente do veículo.
+
+            // Customizações / tuning do veículo.
+            public string Mods = string.Empty;   // "kit:2|spoiler:3|engine:4|..." (componente:indice)
+            public bool Turbo;
+            public bool XenonLights;
+            public bool CustomTires;
         }
     }
 }

@@ -28,6 +28,12 @@ namespace Extinction.World
         public GarageVehicleKind Kind = GarageVehicleKind.Land;
         public float Fuel = 100f;
         public string StorageId = string.Empty; // Vincula ao inventário persistente do veículo.
+
+        // Customizações / tuning do veículo.
+        public string Mods = string.Empty;   // "kit:2|spoiler:3|engine:4|..." (componente:indice)
+        public bool Turbo;
+        public bool XenonLights;
+        public bool CustomTires;
     }
 
     /// <summary>Persisted position of the garage meter prop.</summary>
@@ -74,6 +80,11 @@ namespace Extinction.World
                 sb.AppendLine("Fuel=" + slot.Fuel.ToString(CultureInfo.InvariantCulture));
                 if (!string.IsNullOrEmpty(slot.StorageId))
                     sb.AppendLine("StorageId=" + slot.StorageId);
+                if (!string.IsNullOrEmpty(slot.Mods))
+                    sb.AppendLine("Mods=" + slot.Mods);
+                sb.AppendLine("Turbo=" + (slot.Turbo ? "true" : "false"));
+                sb.AppendLine("Xenon=" + (slot.XenonLights ? "true" : "false"));
+                sb.AppendLine("CustomTires=" + (slot.CustomTires ? "true" : "false"));
             }
             if (spot != null)
             {
@@ -136,6 +147,17 @@ namespace Extinction.World
                 if (fuel < 0) fuel = 0f;
                 string storageId = string.Empty;
                 sec.TryGetValue("StorageId", out storageId);
+                string mods = string.Empty;
+                sec.TryGetValue("Mods", out mods);
+                bool turbo = false;
+                sec.TryGetValue("Turbo", out var turboRaw);
+                if (turboRaw != null) bool.TryParse(turboRaw, out turbo);
+                bool xenon = false;
+                sec.TryGetValue("Xenon", out var xenonRaw);
+                if (xenonRaw != null) bool.TryParse(xenonRaw, out xenon);
+                bool customTires = false;
+                sec.TryGetValue("CustomTires", out var ctRaw);
+                if (ctRaw != null) bool.TryParse(ctRaw, out customTires);
                 slots[index] = new GarageSlotData
                 {
                     ModelHash = hash,
@@ -150,7 +172,11 @@ namespace Extinction.World
                     Stored = stored,
                     Kind = kind,
                     Fuel = fuel,
-                    StorageId = storageId ?? string.Empty
+                    StorageId = storageId ?? string.Empty,
+                    Mods = mods ?? string.Empty,
+                    Turbo = turbo,
+                    XenonLights = xenon,
+                    CustomTires = customTires
                 };
                 found = true;
             }

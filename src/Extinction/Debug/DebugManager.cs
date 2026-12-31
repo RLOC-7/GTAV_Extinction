@@ -241,14 +241,14 @@ namespace Extinction.Debug
             if (shelter != null && shelter.IsOpen)
             {
                 if (key == InventoryCloseKey || key == InventoryKey) { shelter.Close(); Core.GameAudio.Back(_context.Configuration); return true; }
-                if (key == Keys.Q) { shelter.CycleChestQty(); Core.GameAudio.Move(_context.Configuration); return true; }
                 if (key == Keys.Up) { shelter.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
                 if (key == Keys.Down) { shelter.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
-                if (key == Keys.Left) { shelter.HandleLeftRight(-1); Core.GameAudio.Move(_context.Configuration); return true; }
-                if (key == Keys.Right) { shelter.HandleLeftRight(1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.Left) { shelter.MoveCursor(-1); Core.GameAudio.Move(_context.Configuration); return true; }
+                if (key == Keys.Right) { shelter.MoveCursor(1); Core.GameAudio.Move(_context.Configuration); return true; }
                 if (key == Keys.PageUp) { shelter.ChangePage(-1); Core.GameAudio.Move(_context.Configuration); return true; }
                 if (key == Keys.PageDown) { shelter.ChangePage(1); Core.GameAudio.Move(_context.Configuration); return true; }
-                if (key == Keys.Enter) { shelter.Select(); Core.GameAudio.Select(_context.Configuration); return true; }
+                if (key == Keys.Enter) { shelter.TrySelect(); Core.GameAudio.Select(_context.Configuration); return true; }
+                if (key == Keys.Back) { shelter.ReturnToMain(); Core.GameAudio.Back(_context.Configuration); return true; }
                 return false;
             }
 
